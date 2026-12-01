@@ -73,7 +73,9 @@ function readConnectedJson(node) {
 // renamed ("07 (1).png"), and the row then keeps the original name in `source` for the filename output.
 async function uploadPicture(file) {
   const form = new FormData();
-  form.append("image", file);
+  // The bare name: a file from a folder picker is otherwise sent as "folder/01.png" (its webkitRelativePath),
+  // and ComfyUI would try to write into a subfolder that does not exist.
+  form.append("image", file, file.name);
   form.append("type", "input");
   form.append("subfolder", SUBFOLDER);
   const api = window.comfyAPI?.api?.api;
@@ -96,7 +98,7 @@ function ensureStyles() {
   s.textContent = `
   .itl-ib{display:flex;flex-direction:column;width:100%;box-sizing:border-box;
     font:12px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif;color:#d3d3d0;padding:1px 0}
-  .itl-ib-content{display:flex;flex-direction:column;gap:6px;width:100%}
+  .itl-ib-content{display:flex;flex-direction:column;gap:6px;width:100%;padding-bottom:4px}
   .itl-ib.ib-over .itl-ib-content{outline:1px dashed #46b4e6;outline-offset:2px;border-radius:8px}
   .itl-ib .ib-head{display:flex;justify-content:space-between;padding:0 2px;font-size:10.5px;color:#8b8b86}
   .itl-ib .ib-head .img{color:#46b4e6}.itl-ib .ib-head .pos{color:#5cae6d}.itl-ib .ib-head .neg{color:#c86b6b}
@@ -137,6 +139,8 @@ function ensureStyles() {
   .itl-ib textarea:focus{border-color:#46b4e6}
   .itl-ib .ib-field.pos textarea{border-left:2px solid #5cae6d}
   .itl-ib .ib-field.neg textarea{border-left:2px solid #c86b6b}
+  .itl-ib .ib-foot{text-align:center;color:#8b8b86;font-size:10.5px;padding:1px 0 0}
+  .itl-ib .ib-foot::before{content:"▾ "}
   .itl-ib .ib-trash{align-self:center;flex:none;color:#6d6d68;font-size:13px;cursor:pointer;padding:2px}
   .itl-ib .ib-trash:hover{color:#c86b6b}
   `;
@@ -224,7 +228,7 @@ app.registerExtension({
       let lastFitH = 0, lastW = 0;
       const ro = new ResizeObserver(() => {
         const w = contentEl.clientWidth;
-        if (w && w !== lastW) { lastW = w; growAll(); }
+        if (w && w !== lastW) { lastW = w; growAll(); node._ibUpdateFoot?.(); }
         const h = contentEl.scrollHeight;
         if (h && h !== lastFitH) { lastFitH = h; fitToContent(); }
       });
@@ -320,7 +324,6 @@ app.registerExtension({
           img.alt = C.rowLabel(row);
           img.addEventListener("load", () => {
             pic.title = `${C.rowLabel(row)} · ${img.naturalWidth}×${img.naturalHeight}`;
-            if (row._missing) { row._missing = false; el.classList.remove("ib-missing"); }
           });
           img.addEventListener("error", () => {
             row._missing = true;
@@ -368,7 +371,25 @@ app.registerExtension({
           rowEls.push(el);
         });
         contentEl.appendChild(list);
-        requestAnimationFrame(() => { growAll(); markCurrent(); });
+
+        // Under a list that scrolls: how many rows are out of sight, so a cut-off row never looks like the end.
+        const foot = document.createElement("div");
+        foot.className = "ib-foot";
+        const updateFoot = () => {
+          const overflow = list.scrollHeight > list.clientHeight + 1;
+          foot.style.display = overflow ? "" : "none";
+          if (!overflow) return;
+          const top = list.scrollTop, bottom = top + list.clientHeight;
+          // A row counts as seen when at least half of it is in view.
+          const seen = rowEls.filter((el) => Math.min(el.offsetTop + el.offsetHeight, bottom) - Math.max(el.offsetTop, top) >= el.offsetHeight / 2);
+          if (!seen.length) { foot.textContent = `${rowEls.length} rows - the list scrolls`; return; }
+          const first = rowEls.indexOf(seen[0]) + 1, last = rowEls.indexOf(seen[seen.length - 1]) + 1;
+          foot.textContent = `rows ${first} to ${last} of ${rowEls.length} - the list scrolls`;
+        };
+        list.addEventListener("scroll", updateFoot, { passive: true });
+        contentEl.appendChild(foot);
+        node._ibUpdateFoot = updateFoot;
+        requestAnimationFrame(() => { growAll(); markCurrent(); updateFoot(); });
       }
       node._ibRender = render;
 
@@ -484,9 +505,26 @@ app.registerExtension({
       });
       clearBtn.serialize = false;
 
-      const checkBtn = node.addWidget("button", "🔍 Check for images", null, () => {
+      // Ask ComfyUI whether each row's file is still there. The thumbnails alone can't tell: the browser keeps a
+      // picture it has shown in memory even after the file is deleted from input/.
+      async function probeMissing() {
+        const api = window.comfyAPI?.api?.api;
+        await Promise.all(node._ibRows.map(async (row, k) => {
+          try {
+            const url = viewUrl(row);
+            const opts = { method: "HEAD", cache: "no-store" };
+            const res = api?.fetchApi ? await api.fetchApi(url, opts) : await fetch(url, opts);
+            row._missing = res.status === 404;
+          } catch { /* network trouble: leave the row as it is */ }
+          rowEls[k]?.classList.toggle("ib-missing", !!row._missing);
+        }));
+      }
+
+      const checkBtn = node.addWidget("button", "🔍 Check for images", null, async () => {
+        if (!node._ibRows.length) { setStatus("❌ " + C.checkSummary([]).text, "#e0555a"); return; }
+        setStatus("Checking the pictures…", "#8a8a8a");
+        await probeMissing();
         const sum = C.checkSummary(node._ibRows, missingRows());
-        if (!node._ibRows.length) { setStatus("❌ " + sum.text, "#e0555a"); return; }
         setIndex(node, 0);
         setStatus(`${sum.ok ? "✅" : "⚠"} ${sum.text} (index reset to 0)`, sum.ok ? "#46b4e6" : "#e0a03c");
       });
