@@ -101,6 +101,9 @@ function readConnectedJson(node) {
   return { ok: false, error: "Source node has no readable text value (only static text/primitive nodes can be imported)." };
 }
 
+// Width of a freshly added node, in px. The positive box takes two thirds of the text width.
+const DEFAULT_WIDTH = 640;
+
 // One shared stylesheet for every Prompt Batch editor on the graph.
 function ensureStyles() {
   if (document.getElementById("itl-pb-style")) return;
@@ -123,11 +126,12 @@ function ensureStyles() {
     background:#333331;color:#8b8b86;font:600 11px/20px ui-monospace,Consolas,monospace;text-align:center}
   .itl-pb .pb-fields{display:flex;gap:7px;flex:1;min-width:0}
   .itl-pb .pb-field{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  .itl-pb .pb-field.pos{flex:2}
   .itl-pb .pb-lbl{font-size:9px;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
   .itl-pb .pb-field.pos .pb-lbl{color:#5cae6d}.itl-pb .pb-field.neg .pb-lbl{color:#c86b6b}
-  .itl-pb textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:88px;
+  .itl-pb textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:104px;
     background:#1a1a19;border:1px solid #33332f;border-radius:5px;padding:5px 7px;
-    color:#d3d3d0;font:11.5px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif;outline:none}
+    color:#d3d3d0;font:13px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif;outline:none}
   .itl-pb textarea:focus{border-color:#46b4e6}
   .itl-pb .pb-field.pos textarea{border-left:2px solid #5cae6d}
   .itl-pb .pb-field.neg textarea{border-left:2px solid #c86b6b}
@@ -173,6 +177,11 @@ app.registerExtension({
       const node = this;
       const jsonW = findWidget(node, "prompts_json");
       hideWidget(jsonW);
+
+      // A freshly added node starts wide enough to read its prompts: at ComfyUI's default width the
+      // two boxes of a row were about 120 px each. A saved workflow restores its own size afterwards
+      // (configure runs after onNodeCreated), so existing workflows keep the width they were saved with.
+      if ((node.size?.[0] || 0) < DEFAULT_WIDTH) node.setSize([DEFAULT_WIDTH, node.size?.[1] || 200]);
 
       // Rows are the source of truth (array of {positive, negative}); jsonW is the serialized mirror.
       node._pbRows = [];
