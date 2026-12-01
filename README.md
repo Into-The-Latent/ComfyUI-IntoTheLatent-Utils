@@ -257,6 +257,58 @@ error at run time.
 If the index ever overshoots the list (more runs than prompts), it clamps to the last prompt instead of
 erroring.
 
+### ITL Image Batch
+
+The **picture twin of ITL Prompt Batch**: every row is **one picture with its positive and negative
+prompt beside it**, and each queued run gives out one row. Made for image-edit batches: 50 photos through
+an edit workflow, each with its prompt, and each result saved under the number of its photo (`07.png` in,
+`07` out).
+
+**Outputs:** `image` (the row's picture at its own size, EXIF rotation applied), `mask` (from the alpha
+channel, as Load Image), `positive`, `negative`, `filename` (the picture's name without its ending — wire
+it into a save node's `filename_prefix`) and `index`.
+
+![ITL Image Batch](assets/ImageBatch.png)
+
+#### The ritual
+
+1. **Add the pictures.** **➕ Add Images** picks several pictures (or drop them onto the node);
+   **📁 Add Folder** takes every `.png`, `.jpg`, `.jpeg` and `.webp` directly in a folder, in natural name
+   order (`2.png` before `10.png`; subfolders are left out). The pictures are uploaded once into ComfyUI's
+   `input/itl_image_batch` folder, so a saved workflow still finds them after a restart. There is no limit
+   of 10: the list scrolls inside the node, 50 rows work.
+2. **Fill the prompts.** Type them into the rows, or wire a text node with a JSON list into `json_in` and
+   press **📥 Read from JSON** (see below). The prompt boxes grow with their text.
+3. Press **🔍 Check for images**: it counts the rows, names rows without a positive prompt or with a
+   picture that is gone from `input/`, resets the index to 0 and says how many runs to queue.
+4. Set ComfyUI's **queue/run count** to that number and run. The amber row is the one the next run uses.
+
+**⠿** reorders a row, **🗑** removes it, **🗑 Clear All** empties the list (click twice).
+**Reset index at batch start** works as in Prompt Batch. A row whose picture is gone is marked red and
+stops the run with a sentence that names it.
+
+#### Read from JSON
+
+It fills the prompt boxes of the rows that exist; it never adds or removes rows (rows come from
+pictures). Three forms, checked in this order:
+
+```json
+[ {"image": "03.png", "positive": "... keep the dents in the helmet."},
+  {"image": "07",     "positive": "... keep the white tail tip."} ]
+```
+
+1. **By picture name** — an entry with `image` goes to the row with that picture. Case and the ending are
+   ignored (`03`, `03.png` and `03.PNG` all match `03.png`). Entries that match no row are listed in the
+   status line.
+2. **One prompt for all** — a list with exactly one entry fills every row:
+   `[{"positive": "Turn this photo into a frame from a cel-shaded 3D video game."}]`
+3. **By order** — otherwise prompt 1 goes to row 1, prompt 2 to row 2, and so on. Left-over prompts or
+   rows are counted in the status line; left-over rows keep their text.
+
+The entries are the ones ITL Prompt Batch reads (`positive` required, `negative` optional, a bare string
+is positive only, `{"prompts": [...]}` is accepted), so a list written for Prompt Batch works here
+unchanged.
+
 ### ITL Multi Loaders (Image, Audio & Video)
 
 Drop **multiple files onto one node** and every file gets its **own output socket** — wire each
