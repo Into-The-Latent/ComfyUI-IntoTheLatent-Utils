@@ -107,10 +107,10 @@ A section "ITL Image Batch" after "ITL Prompt Batch": what it is for, the ritual
 - Videos and audio.
 - Reading a prompt from a text file beside each picture (`07.txt` for `07.png`). Useful for captions later; its own issue.
 - Setting ComfyUI's queue count from the button.
-- Making the prompt boxes of ITL Prompt Batch itself bigger. Same complaint, but its own change.
 - Reading this node's prompts in the Save Civitai Metadata tracer, as it does for ITL Prompt Batch.
 - The example workflow for the video (`Qwen2-1- 4. Batch Image-edit`). It belongs to the video's project, not to this pack.
 
 ## Notes
 - Version: a new node is a minor bump (1.14.0 to 1.15.0). Do not bump in the PR; merging must not publish. That is the owner's call at release time.
 - Naming: the Multi Loader design note keeps "Batch" for the index-walk pattern of this pack. This node is that pattern, so "Image Batch" is the right name.
+- This PR also carries `2026-12-01-prompt-batch-box-size.md`: the prompt boxes of ITL Prompt Batch itself get the same room (the owner folded it in after the handoff).
