@@ -137,6 +137,9 @@ picture and `edit_info`. `margin` is how far an edit may reach beyond its box: r
 off. The picture passes through unchanged when *protect the rest* is off in the edit node, or when the whole picture was
 to change.
 
+For a before/after view, connect `original` and `image` to an image comparer. Do not take the `image` output of the edit
+node for it: the removed things are already blurred away there.
+
 ### ITL MOSS-Image Prompt Builder
 
 The same bbox editor as the Ideogram 4 Prompt Builder — canvas, Overview, parenting, groups, templates,

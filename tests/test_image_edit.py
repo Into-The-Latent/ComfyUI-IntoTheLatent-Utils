@@ -116,6 +116,15 @@ def test_a_replaced_file_runs_again(folders):
     assert Node.fingerprint_inputs(picture="") == "none" and Node.fingerprint_inputs(picture='{"name": "gone.png"}') in ("missing", "none")
 
 
+@pytest.mark.parametrize("protect", [True, False])
+def test_the_original_comes_out_untouched_for_a_comparer(folders, protect):
+    from nodes.image_edit import ITLImageEditProtect
+    out = _edit(picture=PICTURE, protect=protect, elements_data=json.dumps([REMOVE]))
+    image, original = ITLImageEditProtect.execute(torch.zeros(1, 672, 992, 3), out.result[4]).result
+    assert original.shape == image.shape == (1, 672, 992, 3)
+    assert torch.allclose(original[0, 250, 370], torch.tensor([10, 120, 230]) / 255, atol=0.02)      # the blue square is still there
+
+
 def test_both_nodes_are_registered_under_their_ids():
     from nodes.image_edit import ITLIdeogram46ImageEdit, ITLImageEditProtect
     for node, name in ((ITLIdeogram46ImageEdit, "ITLIdeogram46ImageEdit"), (ITLImageEditProtect, "ITLImageEditProtect")):

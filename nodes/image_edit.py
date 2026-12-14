@@ -187,7 +187,9 @@ Puts your original back everywhere outside the edits, so an edit cannot change a
 
 Goes between VAE Decode and Save Image: image is the finished edit, edit_info comes from
 ITL Ideogram 4.6 Image Edit. The picture passes through unchanged when "protect the rest" is off there,
-or when the whole picture was to change.""",
+or when the whole picture was to change.
+
+original is your picture before the edit, for an image comparer.""",
             inputs=[
                 io.Image.Input("image", tooltip="The decoded edit."),
                 EditInfo.Input("edit_info", tooltip="From ITL Ideogram 4.6 Image Edit."),
@@ -199,15 +201,20 @@ or when the whole picture was to change.""",
                 io.Boolean.Input("match_colours", default=True, advanced=True,
                                  tooltip="Take back the slight colour shift of the model, so no edge shows."),
             ],
-            outputs=[io.Image.Output(display_name="image")],
+            outputs=[
+                io.Image.Output(display_name="image"),
+                io.Image.Output(display_name="original", tooltip="Your picture before the edit, in the same size. For an image "
+                                                                 "comparer: the edit node's own image output already has "
+                                                                 "the Remove areas blurred."),
+            ],
         )
 
     @classmethod
     def execute(cls, image, edit_info, margin=0.02, feather=0.02, match_colours=True) -> io.NodeOutput:
-        if not edit_info["protect"]:
-            return io.NodeOutput(image)
         source = edit_info["source"]
+        if not edit_info["protect"]:
+            return io.NodeOutput(image, _tensor(source))
         height, width = source.shape[:2]
         out = [core.protect(source, core.resize(frame[..., :3].detach().cpu().float().numpy(), width, height),
                             edit_info["boxes"], margin, feather, match_colours) for frame in image]
-        return io.NodeOutput(torch.from_numpy(np.stack(out)))
+        return io.NodeOutput(torch.from_numpy(np.stack(out)), _tensor(source))

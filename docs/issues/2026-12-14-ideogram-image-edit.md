@@ -42,6 +42,7 @@ The third member of the shared box editor (a spec in `registerLayoutSpec`, as th
 ### Node "ITL Image Edit Protect" (`ITLImageEditProtect`)
 Takes the decoded result and `edit_info`, and puts the source back everywhere outside the edits: margin, soft edge,
 colours matched at the edge. Does nothing when the switch is off or when the whole picture was to change.
+Second output `original`: the source before the edit, for a before/after view in an image comparer.
 
 ### Prompt Builder
 One new button, "Edit this picture", that sends the node's last result to the edit node of the same workflow.
