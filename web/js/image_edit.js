@@ -37,6 +37,9 @@ function injectStyle() {
     .itl-edit-tool.active { border-color:var(--c); box-shadow:inset 0 0 0 1px var(--c); background:#2e3336; color:#fff; }
     .itl-edit-run { background:#0b6fb8; border-color:#46b4e6; color:#fff; font-weight:600; }
     .itl-edit-msg { color:#e6a23c; font:12px sans-serif; flex:0 0 auto; padding:0 2px; }
+    .itl-edit .itl-ideo-ltext { font:12px sans-serif; }
+    .itl-edit .itl-ideo-lrow { gap:4px; padding-right:2px; }
+    .itl-edit .itl-ideo-lbtn { padding:2px; }
     .itl-edit-msg:empty { display:none; }
     .itl-edit-empty { position:absolute; inset:0; z-index:5; border:2px dashed #4a4a4a; border-radius:8px; background:#141414; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#999; font:14px sans-serif; text-align:center; padding:10px; }
     .itl-edit-empty small { font-size:12px; color:#777; }
@@ -73,7 +76,7 @@ async function fetchFile(url, name) {
 
 function setup(ed) {
   const { node, findW, wrap, bar, cvBox, cvRow, canvasEl, explorerEl, stopProp } = ed;
-  injectStyle();
+  injectStyle(); wrap.classList.add("itl-edit");
   const pictureW = findW("picture"), wW = findW("width"), hW = findW("height");
   const props = node.properties;
   const tool = () => (E.TOOLS.includes(props.itlTool) ? props.itlTool : "add");
@@ -342,7 +345,7 @@ function setup(ed) {
   }
 
   let count = node._boxes.length, typed = 0, link = null, paused = false;
-  const later = () => { clearTimeout(typed); typed = setTimeout(() => { if (!disposed) remember(); }, 800); };
+  const later = () => { clearTimeout(typed); typed = setTimeout(() => { if (!disposed) { remember(); ed.renderExplorer(); } }, 800); };
   // Only for the editor, so they must not count as a change of the node: the same edit would be made twice.
   for (const [n, v] of [["width", 1024], ["height", 1024], ["bg_brightness", 100]]) { const w = findW(n); if (w) w.serializeValue = () => v; }
   requestAnimationFrame(() => { syncTools(); refresh(); onRunDone(); });
@@ -408,7 +411,7 @@ registerLayoutSpec({
   descHint: (b) => HINTS[E.toolOf(b)],
   rowLabel: (b) => (b.type === "remove" ? "Remove" + (b.desc ? " — " + b.desc : "") : null),
   noPalette: true, seeThrough: true, alwaysSidecar: true, templateDir: "itl/image_edit/templates",
-  defaults: { showBoxText: false, explorerW: 230 }, dockHeight: 720,
+  defaults: { showBoxText: false, explorerW: 270 }, dockHeight: 720,
   paletteLabel: "", maxElemColors: 0, maxStyleColors: 0, tokenCap: 2048,
   outHint: "The box as the model gets it, on a 0-1000 grid: ymin, xmin, ymax, xmax — editable",
   outBbox: E.bboxOf,

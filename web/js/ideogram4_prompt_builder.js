@@ -3568,7 +3568,7 @@ app.registerExtension({
 
       if (spec.setup) ext = spec.setup({ node, findW, wrap, bar, cvBox, cvRow, canvasEl, explorerEl, styleBar, mouseN, stopProp, boxColor,
         commit, drawCanvas, fitCanvas, selectOnly, loadBg, flushChange, buildCaptionObject, stringifyCaption, makeUUID,
-        isDisabled, closeInlineEditor, renderPanel }) || {};
+        isDisabled, closeInlineEditor, renderPanel, renderExplorer }) || {};
 
       // Initial layout (deferred so size/last_y settle). NEVER set height here — it must stay whatever
       // ComfyUI restored (touching it was the "height resets on reload/copy-paste" bug); only nudge a default width.
