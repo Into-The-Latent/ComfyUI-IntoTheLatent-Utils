@@ -20,8 +20,9 @@ let copiedBoxes = null;      // internal clipboard for copy/paste of regions (ar
 
 // Track the most recent generated image so it can be grabbed as a background.
 let lastResultImage = null;
-const resultsByNode = new Map();   // execution id of an output node -> its last image
-let resultsOf = null;              // the workflow (graph id) they belong to
+// "<workflow id>|<execution id of an output node>" -> its last image. Node ids repeat in every workflow, and several can
+// be open in tabs, so the workflow is part of the key.
+const resultsByNode = new Map();
 // What the Image Edit node (image_edit.js) adds: a "send" for the Prompt Builder's button, and calls after each run.
 export const editLink = { send: null };
 export const runListeners = new Set();
@@ -32,8 +33,8 @@ try {
     const imgs = e?.detail?.output?.images;
     if (!Array.isArray(imgs) || !imgs.length) return;
     lastResultImage = imgs[imgs.length - 1];
-    resultsOf = rootGraph()?.id ?? null;
-    for (const id of [e.detail.node, e.detail.display_node]) if (id != null) resultsByNode.set(String(id), lastResultImage);
+    const flow = e.detail.workflow_id ?? rootGraph()?.id;   // older versions don't say which
+    for (const id of [e.detail.node, e.detail.display_node]) if (id != null) resultsByNode.set(`${flow}|${id}`, lastResultImage);
   });
   // Grab the full-res final once the prompt completes — independent of sampler previews, so it works
   // even when sampling preview is disabled.
@@ -59,13 +60,15 @@ export function downstreamNodes(node) {
 // not known here.
 export function lastResultOf(node) {
   // An output node inside a subgraph reports as "12:5": 12 is the subgraph node that hangs here.
-  const inside = (n) => (n.isSubgraphNode?.() ? [...resultsByNode].filter(([id]) => id.startsWith(`${n.id}:`)).map(([, img]) => img) : []);
-  const found = downstreamNodes(node).flatMap((n) => [resultsByNode.get(String(n.id)), ...inside(n)]).filter(Boolean);
+  const flow = flowOf(node), inside = (n) => (n.isSubgraphNode?.() ? [...resultsByNode].filter(([id]) => id.startsWith(`${flow}|${n.id}:`)).map(([, img]) => img) : []);
+  const found = downstreamNodes(node).flatMap((n) => [resultsByNode.get(`${flow}|${n.id}`), ...inside(n)]).filter(Boolean);
   return found.length ? found[found.length - 1] : (isRoot(node.graph) ? null : lastResultImage);
 }
 export const anyResult = () => lastResultImage;
 export const rootGraph = () => app.rootGraph || app.graph;
-export const isRoot = (g) => !g || g === rootGraph();
+// Asked of the graph itself: the node may sit in a tab that is not on screen.
+export const isRoot = (g) => !g || (g.isRootGraph ?? g === rootGraph());
+export const flowOf = (node) => (node.graph?.rootGraph ?? rootGraph())?.id;
 export function resultViewUrl(img) {
   const p = new URLSearchParams({ filename: img.filename || "", subfolder: img.subfolder || "", type: img.type || "output" });
   return "/view?" + p.toString();
@@ -556,9 +559,6 @@ function injectStyle() {
 
 app.registerExtension({
   name: "ITL.LayoutPromptBuilder",
-
-  // Another workflow reuses the same node ids. Ctrl+Z comes by here too, with the workflow's own id: results stay.
-  beforeConfigureGraph(data) { if (!data?.id || data.id !== resultsOf) { resultsByNode.clear(); resultsOf = data?.id ?? null; } },
 
   async beforeRegisterNodeDef(nodeType, nodeData) {
     const spec = SPECS.get(nodeData?.name);                   // one editor, one spec per node type

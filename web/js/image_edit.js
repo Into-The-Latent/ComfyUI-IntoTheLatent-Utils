@@ -4,7 +4,7 @@
 // GPL-3.0), and everything that only an edit needs: the four tools and the brush, getting a picture in, undo, the last
 // result, "What the model gets" and "Run this edit". Captions come from image_edit_core.js, which mirrors
 // nodes/image_edit_core.py. Specification: docs/issues/2026-12-14-ideogram-image-edit.md.
-import { registerLayoutSpec, runListeners, lastResultOf, anyResult, resultViewUrl, downstreamNodes, editLink, rootGraph, isRoot } from "./ideogram4_prompt_builder.js";
+import { registerLayoutSpec, runListeners, lastResultOf, anyResult, resultViewUrl, downstreamNodes, editLink, rootGraph, isRoot, flowOf } from "./ideogram4_prompt_builder.js";
 import * as E from "./image_edit_core.js";
 import * as LF from "./layout_formats.js";
 const { app } = window.comfyAPI.app;
@@ -222,10 +222,10 @@ function setup(ed) {
   let steps = [snapshot()], at = 0, undoing = false;
   const changed = () => snapshot() !== steps[at];
   const canUndo = () => at > 0 || changed();
-  const key = () => `${rootGraph()?.id}:${node.id}`;
+  const key = () => `${flowOf(node)}:${node.id}`;
   function keep() { HISTORY.set(key(), { steps, at }); }
   function remember() {
-    if (undoing || !changed()) return;
+    if (undoing || node._drawing || node._placing || stroke || !changed()) return;   // nothing half done
     steps = [...steps.slice(0, at + 1), snapshot()].slice(-UNDO_MAX); at = steps.length - 1; keep();
   }
   function recall() {
@@ -235,6 +235,7 @@ function setup(ed) {
     if (now !== EMPTY) keep();                             // the empty state says nothing about where it belongs
   }
   function undo() {
+    if (node._placing) { node._placing = false; canvasEl.style.cursor = "crosshair"; }   // a copy still on the cursor
     if (!canUndo()) return;
     jobs++;
     if (!changed()) at--;                                  // else: typed text that is not a step yet goes first
@@ -346,8 +347,9 @@ function setup(ed) {
   runListeners.add(onRunDone);
   function missing() {
     if (!wired() && !stored()) return ["There is no picture yet."];
+    const told = node.inputs?.some((i) => i.name === "instruction" && i.link != null);      // it comes in by wire
     const open = E.problems(node._boxes);
-    return open.length || E.activeEdits(node._boxes).length || (findW("instruction")?.value || "").trim() ? open
+    return open.length || E.activeEdits(node._boxes).length || told || (findW("instruction")?.value || "").trim() ? open
       : ["Draw an edit on the picture, or say what should change in the whole picture."];
   }
   function runEdit() {
@@ -401,9 +403,10 @@ function setup(ed) {
     onTouch: () => { undoBtn.disabled = false; drawSent(); later(); },
     onSources: (sources) => {                              // called when any input changes, or the loader's own picture
       const s = sources.find((x) => x.url && !x.isVideo), now = node.inputs?.[imageSlot()]?.link ?? null, from = wire();
-      const loader = from && node.graph?._nodes.find((n) => String(n.id) === from[0])?.widgets?.some((w) => w.name === "image" && w.value);
-      direct = !!s && !!loader;
-      if (now !== link) { if (!direct) shown = ""; link = now; }
+      const loader = from && node.graph?._nodes.find((n) => String(n.id) === from[0]);
+      const loads = !!loader && !loader.isSubgraphNode?.() && !!loader.widgets?.some((w) => w.name === "image" && w.value);
+      direct = !!s && loads;
+      if (now !== link) { if (now !== null) jobs++; if (!direct) shown = ""; link = now; }   // a picture still loading comes too late
       if (direct) { if (s.url !== shown) show(s.url); }
       else if (s && !shown && !same(SOURCES.get(key())?.wire, from)) show(s.url);   // a node's preview of its last run, until a run brings the real one
       else refresh();
@@ -414,11 +417,11 @@ function setup(ed) {
       const s = m?.itl_source?.[0];
       if (!s || !wired()) return;
       SOURCES.set(key(), { url: resultViewUrl(s), wire: wire() });
-      if (!direct) show(resultViewUrl(s));
+      if (!direct || !shown) show(resultViewUrl(s));          // also when the page could not show the loader's file
     },
     wants: (src) => !disposed && src === shown,
     onPicture: () => { empty.style.display = "none"; syncTools(); drawSent(); },
-    onPictureError: () => { if (wired()) { SOURCES.delete(key()); showEmpty(RUN_ONCE); } else showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
+    onPictureError: () => { if (wired()) { SOURCES.delete(key()); showEmpty(direct ? "The page can't show the picture of the connected node. Run once to see it here." : RUN_ONCE); } else showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
     save: (o) => { o.picture = pictureW?.value || ""; },
     restore: (o) => {
       if (pictureW && typeof o?.picture === "string") pictureW.value = o.picture;
