@@ -123,6 +123,8 @@ def test_the_original_comes_out_untouched_for_a_comparer(folders, protect):
     image, original = ITLImageEditProtect.execute(torch.zeros(1, 672, 992, 3), out.result[4]).result
     assert original.shape == image.shape == (1, 672, 992, 3)
     assert torch.allclose(original[0, 250, 370], torch.tensor([10, 120, 230]) / 255, atol=0.02)      # the blue square is still there
+    original.zero_()                                             # a later node that writes into it must not reach the cached source
+    assert out.result[4]["source"].max() > 0.5
 
 
 def test_both_nodes_are_registered_under_their_ids():

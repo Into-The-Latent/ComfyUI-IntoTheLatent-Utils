@@ -203,7 +203,7 @@ original is your picture before the edit, for an image comparer.""",
             ],
             outputs=[
                 io.Image.Output(display_name="image"),
-                io.Image.Output(display_name="original", tooltip="Your picture before the edit, in the same size. For an image "
+                io.Image.Output(display_name="original", tooltip="Your picture before the edit, in the size it was edited at. For an image "
                                                                  "comparer: the edit node's own image output already has "
                                                                  "the Remove areas blurred."),
             ],
@@ -213,8 +213,8 @@ original is your picture before the edit, for an image comparer.""",
     def execute(cls, image, edit_info, margin=0.02, feather=0.02, match_colours=True) -> io.NodeOutput:
         source = edit_info["source"]
         if not edit_info["protect"]:
-            return io.NodeOutput(image, _tensor(source))
+            return io.NodeOutput(image, _tensor(source.copy()))         # a copy: edit_info stays cached
         height, width = source.shape[:2]
         out = [core.protect(source, core.resize(frame[..., :3].detach().cpu().float().numpy(), width, height),
                             edit_info["boxes"], margin, feather, match_colours) for frame in image]
-        return io.NodeOutput(torch.from_numpy(np.stack(out)), _tensor(source))
+        return io.NodeOutput(torch.from_numpy(np.stack(out)), _tensor(source.copy()))
