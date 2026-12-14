@@ -30,7 +30,7 @@ jobs:
     if: ${{ github.repository_owner == 'Into-The-Latent' }}
     runs-on: ubuntu-latest
     outputs:
-      alert: ${{ steps.ask.outputs.blocked == 'true' && (inputs.version != '' || github.event_name == 'pull_request' || steps.told.outputs.cache-hit != 'true') }}
+      alert: ${{ steps.ask.outputs.blocked == 'true' && (inputs.version != '' || steps.told.outputs.cache-hit != 'true') }}
       version: ${{ steps.ask.outputs.version }}
       reason: ${{ steps.ask.outputs.reason }}
     steps:
