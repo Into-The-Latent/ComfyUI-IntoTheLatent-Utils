@@ -101,6 +101,8 @@ scene-graph **Overview**, region **parenting**, and named **groups** layered on 
 Draw on a picture what should change, and **Ideogram 4.6** changes it there. The node writes the instruction caption
 with the box numbers, so you never type one. Needs ComfyUI 0.48.0 or newer.
 
+![ITL Ideogram 4.6 Image Edit](assets/ImageEdit.png)
+
 | Tool | What you do |
 |---|---|
 | **Add** | Drag a box where something new should be, and say what. |
