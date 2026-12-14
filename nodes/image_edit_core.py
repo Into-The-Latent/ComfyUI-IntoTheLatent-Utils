@@ -178,15 +178,21 @@ def _membrane(image, hole):
         c = np.pad(image, pad + ((0, 0),), mode="edge") * w
         w, c = (v[0::2, 0::2] + v[1::2, 0::2] + v[0::2, 1::2] + v[1::2, 1::2] for v in (w, c))
         coarse = _membrane(c / np.maximum(w, 1e-6), w[..., 0] == 0)
-        up = np.stack([np.asarray(Image.fromarray(coarse[..., k], mode="F").resize((width, height), Image.BILINEAR))
-                       for k in range(3)], -1)
-        fill = np.where(hole[..., None], up, image)
+        size = (coarse.shape[1] * 2, coarse.shape[0] * 2)    # of the padded picture, so odd sizes don't shift
+        up = np.stack([np.asarray(Image.fromarray(coarse[..., k], mode="F").resize(size, Image.BILINEAR)) for k in range(3)], -1)
+        fill = np.where(hole[..., None], up[:height, :width], image)
         steps = 12
-    ys, xs = np.nonzero(hole)
-    top, left, down, right = np.maximum(ys - 1, 0), np.maximum(xs - 1, 0), np.minimum(ys + 1, height - 1), np.minimum(xs + 1, width - 1)
+    rows, cols = np.flatnonzero(hole.any(1)), np.flatnonzero(hole.any(0))
+    if not len(rows):
+        return np.asarray(image, dtype=np.float32)
+    win = (slice(max(0, rows[0] - 1), rows[-1] + 2), slice(max(0, cols[0] - 1), cols[-1] + 2))
+    part, inside = np.array(fill[win], dtype=np.float32), hole[win][..., None]
     for _ in range(steps):
-        fill[ys, xs] = (fill[top, xs] + fill[down, xs] + fill[ys, left] + fill[ys, right]) / 4
-    return fill.astype(np.float32)
+        p = np.pad(part, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        part = np.where(inside, (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) * 0.25, part)
+    fill = np.array(fill, dtype=np.float32)
+    fill[win] = part
+    return fill
 
 
 def clear_removals(image, boxes):

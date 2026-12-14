@@ -72,6 +72,17 @@ t("the soft fill continues a wall with a light fall-off", () => {
   assert.ok(E.softFill(new Uint8ClampedArray(30 * 30 * 4), new Uint8Array(900).fill(1), 30, 30).every(Number.isFinite));
 });
 
+t("the soft fill gives the colours of the Python core, at an odd size and at the border", () => {
+  const g = JSON.parse(readFileSync(new URL("../golden_soft_fill.json", import.meta.url), "utf8")), { w, h } = g;
+  const px = new Float32Array(w * h * 3), hole = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; hole[i] = (y >= 10 && y < 41 && x >= 33 && x < 70) || (y >= 50 && x < 12) ? 1 : 0;
+    px.set(hole[i] ? [1, 1, 1] : [x / w, y / h, (x + y) / (w + h)], i * 3);
+  }
+  const out = E.softFill(px, hole, w, h);
+  for (const [[y, x], want] of g.points) want.forEach((v, k) => assert.ok(Math.abs(out[(y * w + x) * 3 + k] - v) < 0.01, `${y},${x}: ${out[(y * w + x) * 3 + k]} / ${v}`));
+});
+
 t("thin keeps the ends and the shape of a slowly drawn curve", () => {
   const arc = Array.from({ length: 2001 }, (_, i) => [0.5 + 0.2 * Math.cos(i / 2000 * Math.PI), 0.5 + 0.2 * Math.sin(i / 2000 * Math.PI)]);
   const out = E.thin(arc);

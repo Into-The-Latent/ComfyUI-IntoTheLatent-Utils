@@ -87,6 +87,18 @@ def test_remove_blurs_the_thing_away_and_touches_nothing_else():
     assert np.array_equal(core.clear_removals(src, [box("add", desc="a")]), src)
 
 
+def test_the_fill_matches_the_golden_points_of_the_editor():
+    g = json.loads((pathlib.Path(__file__).parent / "golden_soft_fill.json").read_text(encoding="utf-8"))
+    y, x = np.mgrid[0:g["h"], 0:g["w"]].astype(np.float32)
+    a, hole = np.stack([x / g["w"], y / g["h"], (x + y) / (g["w"] + g["h"])], -1), np.zeros((g["h"], g["w"]), bool)
+    hole[10:41, 33:70] = hole[50:, :12] = True
+    a[hole] = 1
+    out = core._membrane(a, hole)
+    for (row, col), want in g["points"]:
+        assert np.abs(out[row, col] - want).max() < 0.01
+    assert np.array_equal(out[~hole], a[~hole])
+
+
 def test_remove_at_the_border_and_over_the_whole_picture():
     src = np.full((90, 130, 3), 0.3, np.float32)
     src[:30, :40] = 1.0

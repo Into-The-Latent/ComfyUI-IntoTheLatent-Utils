@@ -32,6 +32,7 @@ try {
     const imgs = e?.detail?.output?.images;
     if (!Array.isArray(imgs) || !imgs.length) return;
     lastResultImage = imgs[imgs.length - 1];
+    resultsOf = rootGraph()?.id ?? null;
     for (const id of [e.detail.node, e.detail.display_node]) if (id != null) resultsByNode.set(String(id), lastResultImage);
   });
   // Grab the full-res final once the prompt completes — independent of sampler previews, so it works
@@ -54,9 +55,12 @@ export function downstreamNodes(node) {
   return out;
 }
 // The last picture made from this node, so two branches of one workflow don't mix: the farthest output node behind it,
-// null without one. An output inside a subgraph has an id this walk can't see: there it is the last picture of any kind.
+// null without one. For a node that sits inside a subgraph itself it is the last picture of any kind: there the ids are
+// not known here.
 export function lastResultOf(node) {
-  const found = downstreamNodes(node).map((n) => resultsByNode.get(String(n.id))).filter(Boolean);
+  // An output node inside a subgraph reports as "12:5": 12 is the subgraph node that hangs here.
+  const inside = (n) => (n.isSubgraphNode?.() ? [...resultsByNode].filter(([id]) => id.startsWith(`${n.id}:`)).map(([, img]) => img) : []);
+  const found = downstreamNodes(node).flatMap((n) => [resultsByNode.get(String(n.id)), ...inside(n)]).filter(Boolean);
   return found.length ? found[found.length - 1] : (isRoot(node.graph) ? null : lastResultImage);
 }
 export const anyResult = () => lastResultImage;
