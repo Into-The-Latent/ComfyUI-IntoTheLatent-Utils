@@ -1,0 +1,394 @@
+// ITL Ideogram 4.6 Image Edit — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0.
+//
+// The edit spec for the shared box editor in ideogram4_prompt_builder.js (derived from ComfyUI-KJNodes by Kijai,
+// GPL-3.0), and everything that only an edit needs: the four tools and the brush, getting a picture in, undo, the last
+// result, "What the model gets" and "Run this edit". Captions come from image_edit_core.js, which mirrors
+// nodes/image_edit_core.py. Specification: docs/issues/2026-12-14-ideogram-image-edit.md.
+import { registerLayoutSpec, runListeners, lastResultOf, resultViewUrl, downstreamNodes, editLink } from "./ideogram4_prompt_builder.js";
+import * as E from "./image_edit_core.js";
+import * as LF from "./layout_formats.js";
+const { app } = window.comfyAPI.app;
+
+const NODE = "ITLIdeogram46ImageEdit", SUBFOLDER = "itl_image_edit", UNDO_MAX = 50;
+const HISTORY = new Map();         // node id -> its undo steps; a state from another workflow is never found in them
+const HINTS = {
+  add: "What should be here? For example: a red vintage bicycle standing on the cobbles",
+  change: "How should it look? For example: the dog now wears a red knitted scarf",
+  text: "How should the letters look? (optional)",
+  remove: "What is behind it? (optional) Empty: the model fills the spot with what is around it",
+};
+
+const el = (tag, cls, text, title) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  if (title) e.title = title;
+  return e;
+};
+
+function injectStyle() {
+  if (document.getElementById("itl-edit-style")) return;
+  const s = el("style"); s.id = "itl-edit-style";
+  s.textContent = `
+    .itl-edit-row { display:flex; gap:6px; align-items:center; flex:0 0 auto; flex-wrap:wrap; font:11px sans-serif; color:#aaa; user-select:none; }
+    .itl-edit-tools { display:flex; gap:4px; padding:3px; background:#202020; border:1px solid #333; border-radius:6px; }
+    .itl-edit-tool { display:flex; align-items:center; gap:6px; background:#2a2a2a; border:1px solid #444; border-radius:5px; color:#ccc; font:13px sans-serif; padding:4px 11px; cursor:pointer; }
+    .itl-edit-tool i { width:11px; height:11px; border-radius:2px; background:var(--c); }
+    .itl-edit-tool.active { border-color:var(--c); box-shadow:inset 0 0 0 1px var(--c); background:#2e3336; color:#fff; }
+    .itl-edit-run { background:#0b6fb8; border-color:#46b4e6; color:#fff; font-weight:600; }
+    .itl-edit-msg { color:#e6a23c; font:12px sans-serif; flex:0 0 auto; padding:0 2px; }
+    .itl-edit-msg:empty { display:none; }
+    .itl-edit-empty { position:absolute; inset:0; z-index:5; border:2px dashed #4a4a4a; border-radius:8px; background:#141414; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#999; font:14px sans-serif; text-align:center; padding:10px; }
+    .itl-edit-empty small { font-size:12px; color:#777; }
+    .itl-edit-over .itl-edit-empty, .itl-ideo-wrap.itl-edit-over .itl-ideo-canvas { outline:2px solid #46b4e6; outline-offset:-2px; }
+    .itl-edit-last { flex:0 0 auto; border-top:1px solid #333; padding:5px; display:flex; flex-direction:column; gap:4px; font:11px sans-serif; color:#aaa; }
+    .itl-edit-last img { width:100%; max-height:190px; object-fit:contain; border-radius:4px; display:block; background:#111; }
+    .itl-ideo-explorer.collapsed .itl-edit-last { display:none; }
+    .itl-edit-sent { flex:0 0 auto; display:flex; gap:8px; background:#202020; border:1px solid #333; border-radius:4px; padding:6px; height:210px; box-sizing:border-box; }
+    .itl-edit-sent canvas { max-height:100%; max-width:45%; object-fit:contain; border-radius:4px; align-self:center; }
+    .itl-edit-sent pre { margin:0; flex:1; overflow:auto; font:11px/1.45 monospace; color:#bcd; white-space:pre-wrap; user-select:text; }
+  `;
+  document.head.appendChild(s);
+}
+
+const viewUrl = (p) => `/view?filename=${encodeURIComponent(p.name)}&type=input&subfolder=${encodeURIComponent(p.subfolder || "")}`;
+
+// One copy in input/itl_image_edit through the endpoint the stock upload widget uses, so a saved workflow finds it again.
+async function upload(file) {
+  const form = new FormData();
+  form.append("image", file, file.name || "picture.png");
+  form.append("type", "input"); form.append("subfolder", SUBFOLDER);
+  const res = await app.api.fetchApi("/upload/image", { method: "POST", body: form });
+  if (res.status !== 200) throw new Error(`ComfyUI did not take the picture (HTTP ${res.status})`);
+  const d = await res.json();
+  return { name: d.name, subfolder: d.subfolder ?? SUBFOLDER, type: "input" };
+}
+async function fetchFile(url, name) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`the picture is gone (HTTP ${res.status})`);
+  const blob = await res.blob();
+  if (!blob.type.startsWith("image/")) throw new Error("that is not a picture");
+  return new File([blob], name, { type: blob.type });
+}
+
+function setup(ed) {
+  const { node, findW, wrap, bar, cvBox, cvRow, canvasEl, explorerEl, stopProp } = ed;
+  injectStyle();
+  const pictureW = findW("picture"), wW = findW("width"), hW = findW("height");
+  const props = node.properties;
+  const tool = () => (E.TOOLS.includes(props.itlTool) ? props.itlTool : "add");
+  const brushOn = () => tool() === "remove" && !!props.itlBrush;
+  const pen = () => Math.max(0.005, Math.min(0.3, props.itlPen || 0.05));
+  const imageSlot = () => node.inputs?.findIndex((i) => i.name === "image") ?? -1;
+  const wired = () => node.inputs?.[imageSlot()]?.link != null;
+  const stored = () => { try { const p = JSON.parse(pictureW?.value || "null"); return p?.name ? p : null; } catch (e) { return null; } };
+  let direct = false;            // the wire ends at a loader whose picture can be shown without a run
+  let shown = "";                // URL of the picture on the canvas
+  let disposed = false;
+
+  // ── toolbar ──
+  const row = el("div", "itl-edit-row"), tools = el("div", "itl-edit-tools"), toolBtns = {};
+  for (const k of E.TOOLS) {
+    const b = el("button", "itl-edit-tool", null, {
+      add: "Drag a box where something new should be", change: "Drag a box around a thing and say how it should look",
+      text: "Drag a box around words (or an empty spot) and type what should stand there", remove: "Drag a box over a thing, it goes away" }[k]);
+    const dot = el("i"); if (k === "remove") dot.style.borderRadius = "50%";
+    b.style.setProperty("--c", E.COLORS[k]); b.append(dot, E.LABELS[k]);
+    stopProp(b); b.addEventListener("click", () => { props.itlTool = k; syncTools(); });
+    toolBtns[k] = b; tools.appendChild(b);
+  }
+  const shape = el("span", "itl-edit-row"), boxBtn = el("button", "itl-ideo-btn", "box"), brushBtn = el("button", "itl-ideo-btn", "brush", "Paint over odd shapes. A stroke that touches the selected one is added to it.");
+  const size = el("input", null, null, "Brush size");
+  size.type = "range"; size.min = "1"; size.max = "20"; size.step = "0.5"; size.style.width = "80px";
+  for (const [b, on] of [[boxBtn, false], [brushBtn, true]]) { stopProp(b); b.addEventListener("click", () => { props.itlBrush = on; syncTools(); }); }
+  stopProp(size); size.addEventListener("input", () => { props.itlPen = Number(size.value) / 100; });
+  shape.append(boxBtn, brushBtn, size);
+  const gap = el("span"); gap.style.flex = "1";
+  const button = (text, title, fn, cls = "") => { const b = el("button", "itl-ideo-btn " + cls, text, title); stopProp(b); b.addEventListener("click", fn); return b; };
+  const undoBtn = button("↶ Undo", "Undo the last edit or a replaced picture (Ctrl+Z works too)", () => undo());
+  const newBtn = button("New picture", "Take the picture out and start over", () => { if (wired()) unwire(); setPicture(null); });
+  const sentBtn = button("What the model gets", "The painted picture and the caption, exactly as they are sent", () => { props.itlSent = !props.itlSent; syncTools(); drawSent(); requestAnimationFrame(ed.fitCanvas); });
+  const runBtn = button("▶ Run this edit", "Run only this edit, not the rest of the workflow", () => runEdit(), "itl-edit-run");
+  row.append(tools, shape, gap, undoBtn, newBtn, sentBtn, runBtn);
+  const msg = el("div", "itl-edit-msg");
+  wrap.insertBefore(row, bar); wrap.insertBefore(msg, bar);
+  const say = (t) => { msg.textContent = t || ""; requestAnimationFrame(ed.fitCanvas); };
+  function syncTools() {
+    for (const k of E.TOOLS) toolBtns[k].classList.toggle("active", k === tool());
+    shape.style.display = tool() === "remove" ? "" : "none";
+    boxBtn.classList.toggle("active", !props.itlBrush); brushBtn.classList.toggle("active", !!props.itlBrush);
+    size.style.display = props.itlBrush ? "" : "none"; size.value = String(pen() * 100);
+    sentBtn.classList.toggle("active", !!props.itlSent); sentEl.style.display = props.itlSent ? "" : "none";
+    undoBtn.disabled = !canUndo();
+    newBtn.disabled = !shown && !stored() && !wired();
+  }
+
+  // ── getting a picture in ──
+  cvBox.style.position = "relative";
+  const empty = el("div", "itl-edit-empty"), emptyText = el("div", null, "Drop a picture here"), emptyRow = el("div", "itl-edit-row");
+  const file = el("input"); file.type = "file"; file.accept = "image/*"; file.style.display = "none";
+  file.addEventListener("change", () => { const f = file.files?.[0]; file.value = ""; if (f) take(f); });
+  emptyRow.append(button("Open …", "Pick a picture from your disk", () => file.click()),
+    button("Take last result", "The last picture ComfyUI made", () => takeResult(lastResultOf(node))));
+  empty.append(emptyText, emptyRow, el("small", null, "or paste one with Ctrl+V, or connect a Load Image node to image"), file);
+  stopProp(empty); cvBox.appendChild(empty);
+  function showEmpty(text) { shown = ""; node._bgImg = null; emptyText.textContent = text || "Drop a picture here"; empty.style.display = ""; syncTools(); drawSent(); ed.drawCanvas(); }
+  function show(url) { shown = url; node._bgManual = true; ed.loadBg(url); }
+  function refresh() {                                     // what belongs on the canvas: the wire's picture, else the stored one
+    if (disposed) return;
+    if (wired()) { if (!direct && !shown) showEmpty("This picture comes out of a run. Run once to see it here."); return; }
+    const p = stored();
+    if (p) { const u = viewUrl(p); if (u !== shown) show(u); } else showEmpty();
+  }
+  function unwire() { direct = false; shown = ""; node.disconnectInput(imageSlot()); }
+  // A new picture: the old edits mean nothing on it. One undo step brings both back.
+  function setPicture(p) {
+    if (pictureW) pictureW.value = p ? JSON.stringify(p) : "";
+    node._boxes = []; ed.selectOnly(-1);
+    ed.commit(); refresh();
+  }
+  async function take(f) {
+    if (!f?.type?.startsWith("image/")) { say("That is not a picture."); return false; }
+    try {
+      say("Loading the picture …");
+      const p = await upload(f);
+      if (disposed) return false;
+      const hadWire = wired(); if (hadWire) unwire();
+      setPicture(p); say(hadWire ? "The wire on image was taken off, because this picture replaces it." : "");
+      return true;
+    } catch (e) { say("Could not load the picture: " + e.message); return false; }
+  }
+  async function takeResult(img) {
+    if (!img) { say("There is no result yet. Run the workflow first."); return false; }
+    try { return await take(await fetchFile(resultViewUrl(img), img.filename)); }
+    catch (e) { say("Could not load the picture: " + e.message); return false; }
+  }
+  node._itlReceive = takeResult;
+
+  const dropped = (e) => [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+  const hasFile = (e) => [...(e.dataTransfer?.types || [])].some((t) => t === "Files" || t === "text/uri-list");
+  for (const ev of ["dragenter", "dragover"]) wrap.addEventListener(ev, (e) => { if (hasFile(e)) { e.preventDefault(); e.stopPropagation(); wrap.classList.add("itl-edit-over"); } });
+  wrap.addEventListener("dragleave", (e) => { if (!wrap.contains(e.relatedTarget)) wrap.classList.remove("itl-edit-over"); });
+  wrap.addEventListener("drop", (e) => {                   // stopped here, else ComfyUI opens the workflow inside the PNG
+    wrap.classList.remove("itl-edit-over");
+    if (!hasFile(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    const f = dropped(e), uri = (e.dataTransfer.getData("text/uri-list") || "").split("\n").find((u) => u && u[0] !== "#");
+    if (f) { take(f); return; }
+    let u = null; try { u = uri && new URL(uri, location.href); } catch (x) {}
+    if (u && u.origin === location.origin) fetchFile(u.href, u.searchParams.get("filename") || "picture.png").then(take, (x) => say("Could not load the picture: " + x.message));
+    else say("Only a picture file can be dropped here.");
+  });
+  const onPaste = (e) => {                                 // only a picture, and only while this editor is in use
+    const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/"));
+    if (!f || !(wrap.matches(":hover") || wrap.contains(document.activeElement))) return;
+    e.preventDefault(); e.stopImmediatePropagation(); take(f);
+  };
+  document.addEventListener("paste", onPaste, true);
+
+  // ── undo ── a state is the edits plus the stored picture; every commit that changes it is one step. Ctrl+Z is
+  // ComfyUI's: it listens before any editor can and rebuilds the node, so the steps are kept outside of it (HISTORY)
+  // and a rebuilt node finds its place in them again.
+  const snapshot = () => JSON.stringify({ boxes: node._boxes, picture: pictureW?.value || "" });
+  let steps = [snapshot()], at = 0, undoing = false;
+  const canUndo = () => at > 0 || snapshot() !== steps[at];
+  function keep() { HISTORY.set(node.id, { steps, at }); }
+  function remember() {
+    const now = snapshot();
+    if (undoing || now === steps[at]) return;
+    steps = [...steps.slice(0, at + 1), now].slice(-UNDO_MAX); at = steps.length - 1; keep();
+  }
+  function recall() {
+    const now = snapshot(), old = HISTORY.get(node.id)?.steps || [], i = old.lastIndexOf(now);
+    if (i >= 0) { steps = old; at = i; } else { steps = [now]; at = 0; }
+    keep();
+  }
+  function undo() {
+    if (!canUndo()) return;
+    if (snapshot() === steps[at]) at--;                    // else: typed text that is not a step yet goes first
+    const s = JSON.parse(steps[at]);
+    undoing = true;
+    ed.closeInlineEditor();
+    node._boxes = s.boxes; if (pictureW) pictureW.value = s.picture;
+    ed.selectOnly(Math.min(node._activeIdx, s.boxes.length - 1));
+    ed.commit(); undoing = false; keep();
+    refresh(); syncTools();
+  }
+
+  // ── brush ──
+  let stroke = null;
+  const aspect = () => (wW?.value || 1) / (hW?.value || 1);
+  const touches = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  function startStroke(e, p) {
+    canvasEl.focus();
+    try { canvasEl.setPointerCapture(e.pointerId); } catch (x) {}
+    const at = [Math.max(0, Math.min(1, p.x)), Math.max(0, Math.min(1, p.y))];
+    const fresh = E.strokesToBox([[at]], pen(), aspect()), old = node._boxes[node._activeIdx];
+    const join = old && old.type === "remove" && old.strokes && !old.locked && old.brush === pen() && touches(old, fresh);
+    if (!join) {
+      node._boxes.push({ type: "remove", text: "", desc: "", palette: [], ...fresh });
+      ed.selectOnly(node._boxes.length - 1);
+    }
+    stroke = { id: e.pointerId, box: node._boxes[node._activeIdx], lines: join ? E.boxToStrokes(old) : [], line: [at] };
+    const move = (m) => {
+      if (m.pointerId !== stroke?.id) return;
+      const q = ed.mouseN(m);
+      stroke.line.push([Math.max(0, Math.min(1, q.x)), Math.max(0, Math.min(1, q.y))]);
+      fit(); ed.drawCanvas();
+    };
+    const up = (m) => {
+      if (m.pointerId !== stroke?.id) return;
+      for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) canvasEl.removeEventListener(n, f);
+      stroke.line = E.thin(stroke.line); fit(); stroke = null;
+      ed.commit();
+    };
+    const fit = () => Object.assign(stroke.box, E.strokesToBox([...stroke.lines, stroke.line], stroke.box.brush, aspect()));
+    for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) canvasEl.addEventListener(n, f);
+    fit(); ed.drawCanvas();
+  }
+  function paint(ctx, b, W, H) {                             // one path, so crossing strokes don't get darker
+    if (!b.strokes) { ctx.fillRect(b.x * W, b.y * H, b.w * W, b.h * H); return; }
+    ctx.lineWidth = b.brush * W; ctx.lineCap = ctx.lineJoin = "round"; ctx.beginPath();
+    for (const l of E.boxToStrokes(b)) l.forEach(([x, y], i) => { if (i) ctx.lineTo(x * W, y * H); else { ctx.moveTo(x * W, y * H); ctx.lineTo(x * W + 0.01, y * H); } });
+    ctx.stroke();
+  }
+
+  // ── what the model gets ──
+  const sentEl = el("div", "itl-edit-sent"), sentCv = el("canvas"), sentTx = el("pre");
+  sentEl.append(sentCv, sentTx); stopProp(sentEl); cvRow.after(sentEl);
+  let sentSoon = 0;
+  function drawSent() {
+    cancelAnimationFrame(sentSoon);
+    if (!props.itlSent) return;
+    sentSoon = requestAnimationFrame(() => {
+      const img = node._bgImg, W = 400, H = Math.max(1, Math.round(W / aspect()));
+      sentCv.width = W; sentCv.height = H;
+      const ctx = sentCv.getContext("2d");
+      if (img) ctx.drawImage(img, 0, 0, W, H); else { ctx.fillStyle = "#111"; ctx.fillRect(0, 0, W, H); }
+      ctx.save(); ctx.fillStyle = ctx.strokeStyle = E.PAINT;
+      for (const { box } of E.activeEdits(node._boxes)) if (box.type === "remove") paint(ctx, box, W, H);
+      ctx.restore();
+      const open = missing();
+      sentTx.textContent = (open.length ? "Still missing:\n" + open.join("\n") + "\n\n" : "") +
+        JSON.stringify(ed.buildCaptionObject(), null, 1).replace(/\[\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, "[$1, $2, $3, $4]");
+    });
+  }
+
+  // ── run, and the last result ──
+  const last = el("div", "itl-edit-last"), lastImg = el("img"), lastRow = el("div", "itl-edit-row");
+  last.style.display = "none"; lastImg.alt = "last result"; stopProp(last);
+  const big = button("Hold: show it big", "Compare it with the picture you edit", () => {});
+  let before = null;
+  const hold = (on) => { if (on && lastImg.naturalWidth) { before = node._bgImg; node._bgImg = lastImg; node._hideBoxes = true; } else if (before) { node._bgImg = before; before = null; node._hideBoxes = false; } ed.drawCanvas(); };
+  big.addEventListener("pointerdown", () => hold(true));
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) big.addEventListener(ev, () => hold(false));
+  lastRow.append(big, button("Go on with this picture", "Make the result the picture you edit next", () => takeResult(lastResultOf(node, true))));
+  last.append(el("span", null, "Last result"), lastImg, lastRow); explorerEl.appendChild(last);
+  function onRunDone() {
+    const img = lastResultOf(node, true);
+    if (!img) return;
+    lastImg.src = resultViewUrl(img); last.style.display = "";
+  }
+  runListeners.add(onRunDone);
+  function missing() {
+    if (!wired() && !stored()) return ["There is no picture yet."];
+    const open = E.problems(node._boxes);
+    return open.length || E.activeEdits(node._boxes).length || (findW("instruction")?.value || "").trim() ? open
+      : ["Draw an edit on the picture, or say what should change in the whole picture."];
+  }
+  function runEdit() {
+    const open = missing();
+    if (open.length) { say(open.join(" ")); return; }
+    const ends = downstreamNodes(node).filter((n) => n.constructor?.nodeData?.output_node && ![2, 4].includes(n.mode));
+    if (!ends.length) { say("Nothing is connected behind this node yet. It needs the Ideogram 4.6 nodes and a Save Image."); return; }
+    say("");
+    // Output nodes by id: ComfyUI then runs only what they need. Inside a subgraph the ids differ: the whole workflow runs.
+    app.queuePrompt(0, 1, node.graph === (app.rootGraph || app.graph) ? ends.map((n) => String(n.id)) : undefined);
+  }
+
+  let count = node._boxes.length, typed = 0;
+  requestAnimationFrame(() => { syncTools(); refresh(); });
+  return {
+    newLabel: tool,
+    cursor: () => {
+      if (!brushOn()) return null;
+      const d = Math.max(4, Math.min(120, Math.round(pen() * canvasEl.getBoundingClientRect().width)));
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${d}' height='${d}'%3E%3Ccircle cx='${d / 2}' cy='${d / 2}' r='${d / 2 - 1}' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") ${d / 2} ${d / 2}, crosshair`;
+    },
+    pointerDown: (e, p) => {
+      if (!node._bgImg) return true;                       // nothing to draw on
+      remember();                                          // text typed before this drag is a step of its own
+      if (!brushOn() || e.shiftKey || e.altKey) return false;
+      if (!stroke) startStroke(e, p);
+      return true;
+    },
+    fillBox: (ctx, b, { W, H, selected }) => {
+      if (b.type !== "remove") return false;
+      ctx.save(); ctx.globalAlpha = selected ? 0.65 : 0.5; ctx.fillStyle = ctx.strokeStyle = E.COLORS.remove;
+      paint(ctx, b, W, H); ctx.restore();
+      return true;
+    },
+    onCommit: () => {
+      remember(); syncTools(); drawSent();
+      const b = node._boxes[node._activeIdx];              // a box just drawn: go on typing
+      if (!undoing && node._boxes.length === count + 1 && b && b.type !== "remove" && !b.desc && !b.text) wrap.querySelector(".itl-ideo-panel textarea")?.focus();
+      count = node._boxes.length;
+      if (msg.textContent && !missing().length) say("");
+    },
+    onTouch: () => { undoBtn.disabled = false; drawSent(); clearTimeout(typed); typed = setTimeout(() => { if (!disposed) remember(); }, 800); },
+    onSources: (sources) => {
+      const s = sources.find((x) => x.url && !x.isVideo);
+      direct = !!s;
+      if (s) { if (s.url !== shown) show(s.url); } else { if (wired()) shown = ""; refresh(); }
+      syncTools();
+    },
+    onExecuted: (m) => { const s = m?.itl_source?.[0]; if (s && wired() && !direct) show(resultViewUrl(s)); },
+    onPicture: () => { empty.style.display = "none"; syncTools(); drawSent(); },
+    onPictureError: () => { if (!wired()) showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
+    save: (o) => { o.picture = pictureW?.value || ""; },
+    restore: (o) => {
+      if (pictureW && typeof o?.picture === "string") pictureW.value = o.picture;
+      recall(); count = node._boxes.length;
+      syncTools(); refresh();
+    },
+    dispose: () => { disposed = true; hold(false); document.removeEventListener("paste", onPaste, true); runListeners.delete(onRunDone); cancelAnimationFrame(sentSoon); },
+  };
+}
+
+registerLayoutSpec({
+  nodeName: NODE, format: "edit", title: "Ideogram 4.6 edit",
+  sceneFields: ["instruction"], sceneDefaults: {},
+  labels: E.TOOLS, defaultLabel: "add", nativeLabels: new Set(E.TOOLS), labelColors: E.COLORS,
+  toolbar: { coordToggle: false, orderToggle: false, ownPicture: true, hide: ["output", "groups", "clearCanvas"] },
+  hiddenWidgets: ["picture", "width", "height"],
+  words: { list: "Your edits", none: "No edits yet.", noneLong: "No edits yet. Pick a tool and drag on the picture.",
+    pick: "Click an edit to change it.", one: "edit", text: "The words, exactly as they should appear" },
+  descHint: (b) => HINTS[E.toolOf(b)],
+  rowLabel: (b) => (b.type === "remove" ? "Remove" + (b.desc ? " — " + b.desc : "") : null),
+  noPalette: true, seeThrough: true, alwaysSidecar: true, templateDir: "itl/image_edit/templates",
+  defaults: { showBoxText: false, explorerW: 230 }, dockHeight: 720,
+  paletteLabel: "", maxElemColors: 0, maxStyleColors: 0, tokenCap: 2048,
+  outHint: "The box as the model gets it, on a 0-1000 grid: ymin, xmin, ymax, xmax — editable",
+  outBbox: (b) => LF.normBbox(b),
+  outToBox: (nums) => {
+    const [y1, x1, y2, x2] = nums.map((n) => Math.max(0, Math.min(1000, n)));
+    return { x: Math.min(x1, x2) / 1000, y: Math.min(y1, y2) / 1000, w: Math.abs(x2 - x1) / 1000, h: Math.abs(y2 - y1) / 1000 };
+  },
+  sceneFromWidgets: ({ getW }) => ({ instruction: getW("instruction") || "" }),
+  build: (boxes, scene) => E.buildCaption(boxes, scene.instruction),
+  applyScene: (scene, { setWidgetVal }) => setWidgetVal("instruction", scene.instruction || ""),
+  detectFormat: E.detectFormat, importLayout: E.importLayout, toLabels: E.toLabels,
+  importPrompt: "Paste an Ideogram 4.6 instruction caption (JSON):",
+  importError: "Not an edit caption (needs 'instruction_caption').",
+  setup,
+});
+
+// "Edit this picture →" in the Ideogram 4 Prompt Builder: its last result goes to the edit node of the same workflow.
+editLink.send = async (from) => {
+  const targets = (from.graph?._nodes || []).filter((n) => n.type === NODE);
+  if (!targets.length) { window.alert("Add the node 'ITL Ideogram 4.6 Image Edit' to this workflow first, then press this button again."); return; }
+  const to = targets.find((n) => app.canvas?.selected_nodes?.[n.id]) || targets[0];
+  const img = lastResultOf(from);
+  if (!img) { window.alert("There is no result yet. Run the workflow first."); return; }
+  if (await to._itlReceive?.(img)) app.canvas?.centerOnNode?.(to);
+};

@@ -18,6 +18,7 @@ from .nodes.moss_image_style_wizard import ITLMossImageStyleWizard
 from .nodes.resolution_selector import ITLResolutionSelector
 from .nodes.prompt_batch import ITLPromptBatch
 from .nodes.image_batch import ITLImageBatch
+from .nodes.image_edit import ITLIdeogram46ImageEdit, ITLImageEditProtect
 from .nodes.save_civitai_metadata import ITLSaveCivitaiMetadata, ITLSaveCivitaiMetadataAdvanced
 from .nodes.multi_image_loader import ITLMultiImageLoader, ITLMultiImageLoaderAdvanced
 from .nodes.multi_audio_loader import ITLMultiAudioLoader, ITLMultiAudioLoaderAdvanced
@@ -40,6 +41,8 @@ NODE_CLASS_MAPPINGS = {
     "ITLResolutionSelector": ITLResolutionSelector,
     "ITLPromptBatch": ITLPromptBatch,
     "ITLImageBatch": ITLImageBatch,
+    "ITLIdeogram46ImageEdit": ITLIdeogram46ImageEdit,
+    "ITLImageEditProtect": ITLImageEditProtect,
     "ITLSaveCivitaiMetadata": ITLSaveCivitaiMetadata,
     "ITLSaveCivitaiMetadataAdvanced": ITLSaveCivitaiMetadataAdvanced,
     "ITLMultiImageLoader": ITLMultiImageLoader,
@@ -68,6 +71,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ITLResolutionSelector": "ITL Resolution Selector",
     "ITLPromptBatch": "ITL Prompt Batch",
     "ITLImageBatch": "ITL Image Batch",
+    "ITLIdeogram46ImageEdit": "ITL Ideogram 4.6 Image Edit",
+    "ITLImageEditProtect": "ITL Image Edit Protect",
     "ITLSaveCivitaiMetadata": "ITL Save Metadata (Civitai)",
     "ITLSaveCivitaiMetadataAdvanced": "ITL Save Metadata (Civitai) Advanced",
     "ITLMultiImageLoader": "ITL Multi Image Loader",

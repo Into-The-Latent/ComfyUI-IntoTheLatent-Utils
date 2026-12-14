@@ -20,20 +20,46 @@ let copiedBoxes = null;      // internal clipboard for copy/paste of regions (ar
 
 // Track the most recent generated image so it can be grabbed as a background.
 let lastResultImage = null;
+const resultsByNode = new Map();   // execution id of an output node -> its last image
+// What the Image Edit node (image_edit.js) adds: a "send" for the Prompt Builder's button, and calls after each run.
+export const editLink = { send: null };
+export const runListeners = new Set();
 try {
   // Keep the latest image of the prompt; by the time the prompt finishes this is the real output
   // (the output node runs after the sampler), so an early image-preview node never wins.
   app.api?.addEventListener?.("executed", (e) => {
     const imgs = e?.detail?.output?.images;
-    if (Array.isArray(imgs) && imgs.length) lastResultImage = imgs[imgs.length - 1];
+    if (!Array.isArray(imgs) || !imgs.length) return;
+    lastResultImage = imgs[imgs.length - 1];
+    for (const id of [e.detail.node, e.detail.display_node]) if (id != null) resultsByNode.set(String(id), lastResultImage);
   });
   // Grab the full-res final once the prompt completes — independent of sampler previews, so it works
   // even when sampling preview is disabled.
   app.api?.addEventListener?.("execution_success", () => {
     for (const n of livePreviewNodes) n._ideoGrabFinal?.();
+    for (const fn of runListeners) { try { fn(); } catch (e) { console.error("[ITL]", e); } }
   });
 } catch (e) {}
-function resultViewUrl(img) {
+// Every node that hangs on this node's outputs (within its own graph), nearest first.
+export function downstreamNodes(node) {
+  const g = node.graph, out = [], seen = new Set([node]), queue = [node];
+  const getLink = (id) => (g?.links?.get ? g.links.get(id) : g?.links?.[id]);
+  while (g && queue.length) {
+    for (const o of queue.shift().outputs || []) for (const id of o.links || []) {
+      const l = getLink(id), t = l && g.getNodeById(l.target_id);
+      if (t && !seen.has(t)) { seen.add(t); out.push(t); queue.push(t); }
+    }
+  }
+  return out;
+}
+// The last picture made from this node, so two branches of one workflow don't mix: the farthest output node behind it.
+// Without one it is the last picture of any kind (an output inside a subgraph has an id this walk can't see), or
+// null when `own` is asked for.
+export function lastResultOf(node, own = false) {
+  const found = downstreamNodes(node).map((n) => resultsByNode.get(String(n.id))).filter(Boolean);
+  return found.length ? found[found.length - 1] : (own ? null : lastResultImage);
+}
+export function resultViewUrl(img) {
   const p = new URLSearchParams({ filename: img.filename || "", subfolder: img.subfolder || "", type: img.type || "output" });
   return "/view?" + p.toString();
 }
@@ -83,28 +109,28 @@ try {
 // API (under the ComfyUI user dir) so they persist across browsers/machines and survive clears.
 const TPL_DIR = "itl/ideogram4/templates";
 const tplSafe = (s) => (s || "").replace(/[\/\\:*?"<>|]+/g, "_").trim();   // filesystem-safe name
-const tplFile = (name) => `${TPL_DIR}/${name}.json`;
-async function listTemplateNames() {
+const tplFile = (name, dir = TPL_DIR) => `${dir}/${name}.json`;
+async function listTemplateNames(dir = TPL_DIR) {
   try {
-    const items = await app.api.listUserDataFullInfo(TPL_DIR);
+    const items = await app.api.listUserDataFullInfo(dir);
     return items.map((it) => it.path.split(/[\\/]/).pop() || "")
       .filter((f) => /\.json$/i.test(f))
       .map((f) => f.replace(/\.json$/i, ""))
       .filter(Boolean).sort((a, b) => a.localeCompare(b));
   } catch (e) { return []; }
 }
-async function loadTemplate(name) {
-  try { const r = await app.api.getUserData(tplFile(name)); if (r.status === 200) return await r.text(); } catch (e) {}
+async function loadTemplate(name, dir) {
+  try { const r = await app.api.getUserData(tplFile(name, dir)); if (r.status === 200) return await r.text(); } catch (e) {}
   return null;
 }
-async function saveTemplate(name, caption) {
+async function saveTemplate(name, caption, dir) {
   try {
-    await app.api.storeUserData(tplFile(name), caption, { overwrite: true, stringify: false, throwOnError: true });
+    await app.api.storeUserData(tplFile(name, dir), caption, { overwrite: true, stringify: false, throwOnError: true });
     return true;
   } catch (e) { window.alert("Couldn't save the template to the server."); return false; }
 }
-async function deleteTemplate(name) {
-  try { await app.api.deleteUserData(tplFile(name)); } catch (e) {}
+async function deleteTemplate(name, dir) {
+  try { await app.api.deleteUserData(tplFile(name, dir)); } catch (e) {}
 }
 
 // ── Optional preview images for templates ──────────────────────────────────
@@ -114,13 +140,13 @@ async function deleteTemplate(name) {
 // either way it's picked up automatically. Previews are always optional.
 const PREVIEW_PX = 200;                                   // stored preview is a PREVIEW_PX² square
 const TPL_IMG_EXTS = ["webp", "png", "jpg", "jpeg"];      // recognized preview extensions (webp is what we write)
-const tplImg = (name, ext) => `${TPL_DIR}/${name}.${ext}`;
+const tplImg = (name, ext, dir = TPL_DIR) => `${dir}/${name}.${ext}`;
 
 // One dir read → the sorted template names plus a { name → preview-filename } map.
-async function listTemplateInfo() {
+async function listTemplateInfo(dir = TPL_DIR) {
   let files = [];
   try {
-    const items = await app.api.listUserDataFullInfo(TPL_DIR);
+    const items = await app.api.listUserDataFullInfo(dir);
     files = items.map((it) => it.path.split(/[\\/]/).pop() || "").filter(Boolean);
   } catch (e) {}
   const names = files.filter((f) => /\.json$/i.test(f))
@@ -134,9 +160,9 @@ async function listTemplateInfo() {
 }
 
 // Fetch a preview file and return a freshly-minted object URL (caller must revoke), or null.
-async function loadPreviewUrl(file) {
+async function loadPreviewUrl(file, dir = TPL_DIR) {
   try {
-    const r = await app.api.getUserData(`${TPL_DIR}/${file}`);
+    const r = await app.api.getUserData(`${dir}/${file}`);
     if (r.status !== 200) return null;
     const buf = await r.blob();
     const ext = (file.split(".").pop() || "").toLowerCase();
@@ -167,17 +193,17 @@ function fileToPreviewBlob(file) {
 }
 
 // Crop+encode the File and store it as "<name>.webp"; drop any stale non-webp variant.
-async function savePreview(name, file) {
+async function savePreview(name, file, dir) {
   try {
     const blob = await fileToPreviewBlob(file);
-    await app.api.storeUserData(tplImg(name, "webp"), blob, { overwrite: true, stringify: false, throwOnError: true });
-    await deleteTemplatePreviews(name, ["png", "jpg", "jpeg"]);   // the webp now supersedes a dropped raster
+    await app.api.storeUserData(tplImg(name, "webp", dir), blob, { overwrite: true, stringify: false, throwOnError: true });
+    await deleteTemplatePreviews(name, ["png", "jpg", "jpeg"], dir);   // the webp now supersedes a dropped raster
     return true;
   } catch (e) { window.alert("Couldn't save the preview image."); return false; }
 }
 
-async function deleteTemplatePreviews(name, exts = TPL_IMG_EXTS) {
-  for (const ext of exts) { try { await app.api.deleteUserData(tplImg(name, ext)); } catch (e) {} }
+async function deleteTemplatePreviews(name, exts = TPL_IMG_EXTS, dir = TPL_DIR) {
+  for (const ext of exts) { try { await app.api.deleteUserData(tplImg(name, ext, dir)); } catch (e) {} }
 }
 
 // Parse a #rrggbb hex into {r,g,b}, or null if malformed.
@@ -524,6 +550,8 @@ function injectStyle() {
 app.registerExtension({
   name: "ITL.LayoutPromptBuilder",
 
+  beforeConfigureGraph() { resultsByNode.clear(); },         // another workflow: its nodes reuse the same ids
+
   async beforeRegisterNodeDef(nodeType, nodeData) {
     const spec = SPECS.get(nodeData?.name);                   // one editor, one spec per node type
     if (!spec) return;
@@ -532,6 +560,16 @@ app.registerExtension({
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       const node = this;
       const findW = (n) => node.widgets?.find((w) => w.name === n);
+      // Optional parts of a spec, used by the Image Edit node: its own words, colours per label, format functions,
+      // defaults for its display settings, and `setup(editor)`, which returns hooks (ext.*) the editor calls at the marked places.
+      let ext = {};
+      for (const [k, v] of Object.entries(spec.defaults || {})) if (node.properties[k] === undefined) node.properties[k] = v;
+      const words = { list: "Overview", none: "No regions yet.", noneLong: "No regions yet — drag on the canvas to add one.",
+        pick: "Click a region to edit it.", one: "region", desc: "description of this region", text: "text to render (verbatim)", ...spec.words };
+      const detectFormat = spec.detectFormat || LF.detectFormat;
+      const importLayout = spec.importLayout || LF.importLayout;
+      const toLabels = (boxes) => (spec.toLabels ? spec.toLabels(boxes) : LF.boxesToLabels(boxes, spec.format));
+      const boxColor = (b) => (!b.group && spec.labelColors?.[b.type]) || (b.palette || []).find(Boolean) || null;
       const elementsWidget = findW("elements_data");
       const stylePaletteWidget = findW("style_palette_data");
       const bgBrightnessWidget = findW("bg_brightness");
@@ -542,12 +580,12 @@ app.registerExtension({
       const wWidget = findW("width"), hWidget = findW("height");
       // Hide the data widgets while keeping them serializable.
       function hideDataWidgets() {
-        for (const w of [elementsWidget, stylePaletteWidget, bgBrightnessWidget, formatWidget, coordWidget, orderWidget]) {
+        for (const w of [elementsWidget, stylePaletteWidget, bgBrightnessWidget, formatWidget, coordWidget, orderWidget, ...(spec.hiddenWidgets || []).map(findW)]) {
           if (!w) continue;
           w.hidden = true;
           w.computeSize = () => [0, -4];
         }
-        for (const name of ["elements_data", "style_palette_data", "bg_brightness", "output_format", "coord_mode", "bbox_order"]) {
+        for (const name of ["elements_data", "style_palette_data", "bg_brightness", "output_format", "coord_mode", "bbox_order", ...(spec.hiddenWidgets || [])]) {
           const i = node.inputs?.findIndex((inp) => inp.name === name);
           if (i != null && i !== -1) node.removeInput(i);
         }
@@ -721,7 +759,8 @@ app.registerExtension({
         if (labelText) { const l = document.createElement("span"); l.className = "itl-ideo-bglbl"; l.textContent = labelText; r.appendChild(l); }
         r.appendChild(el); bgMenu.appendChild(r);
       };
-      bgRow("", liveLabel); bgRow("", grabBtn); bgRow("Brightness", bgSlider);
+      if (!spec.toolbar.ownPicture) { bgRow("", liveLabel); bgRow("", grabBtn); }
+      bgRow("Brightness", bgSlider);
       bgRow("Guide", guideSel); bgRow("Grid size", gridSlider); bgRow("", snapLabel);
       bgRow("Line color", guideColor); bgRow("Line opacity", opacitySlider);
       document.body.appendChild(bgMenu);
@@ -807,7 +846,7 @@ app.registerExtension({
         inp.addEventListener("change", async () => {
           const file = inp.files && inp.files[0];
           inp.remove();
-          if (file && await savePreview(name, file)) buildTplMenu();
+          if (file && await savePreview(name, file, spec.templateDir)) buildTplMenu();
         });
         inp.addEventListener("cancel", () => inp.remove());   // dialog dismissed → don't leave the input attached
         inp.click();
@@ -822,12 +861,12 @@ app.registerExtension({
         saveBtn.addEventListener("click", async () => {
           const name = tplSafe(window.prompt("Save template as:", "") || "");
           if (!name) return;
-          const existing = await listTemplateNames();
+          const existing = await listTemplateNames(spec.templateDir);
           if (existing.includes(name) && !window.confirm(`Overwrite template "${name}"?`)) return;
-          if (await saveTemplate(name, buildClipboardCaption())) buildTplMenu();
+          if (await saveTemplate(name, buildClipboardCaption(), spec.templateDir)) buildTplMenu();
         });
         saveRow.appendChild(saveBtn); tplMenu.appendChild(saveRow);
-        const { names, previews } = await listTemplateInfo();
+        const { names, previews } = await listTemplateInfo(spec.templateDir);
         if (gen !== tplMenu._gen) return;                 // a newer build started while we awaited the listing
         if (!names.length) {
           const empty = document.createElement("div"); empty.className = "itl-ideo-mhdr"; empty.textContent = "No templates saved.";
@@ -842,7 +881,7 @@ app.registerExtension({
           if (hasPreview) {
             const img = document.createElement("img");
             thumb.appendChild(img);
-            loadPreviewUrl(previews[name]).then((url) => {
+            loadPreviewUrl(previews[name], spec.templateDir).then((url) => {
               if (!url) return;
               if (gen !== tplMenu._gen || !img.isConnected) { URL.revokeObjectURL(url); return; }   // menu rebuilt under us
               tplMenu._urls.push(url); img.src = url;
@@ -857,7 +896,7 @@ app.registerExtension({
           const del = document.createElement("button"); del.className = "itl-ideo-lbtn del"; del.textContent = "✕"; del.title = "Delete template";
           row.append(thumb, txt, pic, ins, upd, del); tplMenu.appendChild(row);
           const loadIt = async () => {
-            const cap = tryParseCaption(await loadTemplate(name));
+            const cap = tryParseCaption(await loadTemplate(name, spec.templateDir));
             if (!cap) { window.alert("That template isn't a valid caption JSON."); return; }
             loadCaption(cap); closeTplMenu();
           };
@@ -866,18 +905,18 @@ app.registerExtension({
           pic.addEventListener("click", (e) => { e.stopPropagation(); pickPreview(name); });
           ins.addEventListener("click", async (e) => {
             e.stopPropagation();
-            const cap = tryParseCaption(await loadTemplate(name));
+            const cap = tryParseCaption(await loadTemplate(name, spec.templateDir));
             if (!cap) { window.alert("That template isn't a valid caption JSON."); return; }
             insertCaptionBoxes(cap); closeTplMenu();
           });
           upd.addEventListener("click", async (e) => {
             e.stopPropagation();
-            if (await saveTemplate(name, buildClipboardCaption())) buildTplMenu();
+            if (await saveTemplate(name, buildClipboardCaption(), spec.templateDir)) buildTplMenu();
           });
           del.addEventListener("click", async (e) => {
             e.stopPropagation();
             if (!window.confirm(`Delete template "${name}"?`)) return;
-            await deleteTemplate(name); await deleteTemplatePreviews(name); buildTplMenu();
+            await deleteTemplate(name, spec.templateDir); await deleteTemplatePreviews(name, undefined, spec.templateDir); buildTplMenu();
           });
         }
       }
@@ -902,7 +941,17 @@ app.registerExtension({
       }
       groupsBtn.addEventListener("click", () => { node.properties.showGroups = (node.properties.showGroups === false); syncGroupsBtn(); drawCanvas(); flushChange(); });
       syncGroupsBtn();
-      bar.appendChild(hint); bar.appendChild(tokenSpan); bar.appendChild(outBtn); bar.appendChild(bgBtn); bar.appendChild(txtBtn); bar.appendChild(groupsBtn); bar.appendChild(copyBtn); bar.appendChild(importBtn); bar.appendChild(tplBtn); bar.appendChild(clearCanvasBtn); bar.appendChild(clearBtn);
+      const buttons = { output: outBtn, background: bgBtn, text: txtBtn, groups: groupsBtn, copy: copyBtn, paste: importBtn,
+        templates: tplBtn, clearCanvas: clearCanvasBtn, clear: clearBtn };
+      bar.append(hint, tokenSpan, ...Object.keys(buttons).filter((k) => !spec.toolbar.hide?.includes(k)).map((k) => buttons[k]));
+      if (spec.toolbar.sendToEdit) {                         // hand the last result to the Image Edit node of this workflow
+        const sendBtn = document.createElement("button");
+        sendBtn.className = "itl-ideo-btn"; sendBtn.textContent = "Edit this picture →";
+        sendBtn.title = "Send the last picture made with this node to the ITL Ideogram 4.6 Image Edit node";
+        stopProp(sendBtn);
+        sendBtn.addEventListener("click", () => editLink.send?.(node));
+        bar.appendChild(sendBtn);
+      }
       updateGrabBtn();
 
       // Persistent global style-palette row
@@ -911,6 +960,7 @@ app.registerExtension({
       const styleLbl = document.createElement("span");
       styleLbl.textContent = spec.paletteLabel;
       styleBar.appendChild(styleLbl);
+      if (spec.noPalette) styleBar.style.display = "none";
 
       const canvasEl = document.createElement("canvas");
       canvasEl.className = "itl-ideo-canvas";
@@ -944,13 +994,14 @@ app.registerExtension({
       stopProp(exToggle);
       const exTitle = document.createElement("span");
       exTitle.className = "itl-ideo-extitle";
-      exTitle.textContent = "Overview";
+      exTitle.textContent = words.list;
       exTitle.title = "Click a region to select · Ctrl/Cmd-click to multi-select · Shift-click for a range · drag a row onto another to nest";
       const exList = document.createElement("div");
       exList.className = "itl-ideo-exlist";
       stopProp(exList);
       exList.addEventListener("contextmenu", (e) => {
         e.preventDefault(); e.stopPropagation();
+        if (spec.toolbar.hide?.includes("groups")) return;
         const row = e.target.closest ? e.target.closest(".itl-ideo-lrow") : null;
         openOverviewMenu(e.clientX, e.clientY, row ? row._box : null);
       });
@@ -1273,7 +1324,7 @@ app.registerExtension({
         const honor = !!node.properties.dockGraph && node._dockGeomRestored;   // only trust blob-restored geometry
         if (!honor) {
           // old workflow: reuse its saved (aspect-locked) node height so the canvas isn't tiny
-          const sh = (!fresh && node._savedSize && node._savedSize[1] > 240) ? Math.round(node._savedSize[1]) : 470;
+          const sh = (!fresh && node._savedSize && node._savedSize[1] > 240) ? Math.round(node._savedSize[1]) : (spec.dockHeight || 470);
           node.properties.dockGraph = { x: 0, y: 0, w: Math.round(node.size[0]), h: sh };   // match the node width
         }
         undock();
@@ -1594,8 +1645,8 @@ app.registerExtension({
         for (const i of order) {
           const b = node._boxes[i], active = i === aIdx, selected = selSet.has(i) && !b.locked;  // locked never shows as selected
           if (isDisabled(b)) continue;                       // disabled (or under a disabled group) → not drawn
-          const pal = (b.palette || []).filter(Boolean);
-          const col = pal.length ? pal[0] : "#8c8c8c";       // box color = first palette color, else neutral grey
+          const pal = spec.noPalette && !b.group ? [] : (b.palette || []).filter(Boolean);
+          const col = boxColor(b) || "#8c8c8c";              // box color = its label's, else first palette color, else neutral grey
           const { x1, y1, x2, y2 } = toPx(b);
           const w = x2 - x1, h = y2 - y1;
           const hovered = (i === node._hoverBox && !b.locked) || selected;  // locked boxes don't hover; selected stay highlighted
@@ -1626,14 +1677,16 @@ app.registerExtension({
             ctx.restore();
             continue;
           }
-          if (selected) {                                    // opaque backing so contents read clearly over boxes behind
+          if (selected && !spec.seeThrough) {                // opaque backing so contents read clearly over boxes behind
             ctx.fillStyle = "rgba(26,26,26,0.88)";
             ctx.fillRect(x1, y1, w, h);
           }
           const baseA = (node.properties.boxOpacity == null ? 14 : node.properties.boxOpacity) / 100;
           const fillA = Math.min(1, hovered ? baseA + 0.1 : baseA);   // box-color tint at the chosen opacity
-          ctx.fillStyle = col + Math.round(fillA * 255).toString(16).padStart(2, "0");
-          ctx.fillRect(x1, y1, w, h);
+          if (!ext.fillBox?.(ctx, b, { x1, y1, w, h, W, H, selected })) {
+            ctx.fillStyle = col + Math.round(fillA * 255).toString(16).padStart(2, "0");
+            ctx.fillRect(x1, y1, w, h);
+          }
           if (b.locked) ctx.setLineDash([3, 3]);             // locked: frozen on the canvas
           else if (b.nobbox) ctx.setLineDash([6, 4]);        // unplaced (no bbox in source)
           const lw = selected ? 2 : (hovered ? 1.5 : 1);
@@ -1822,9 +1875,9 @@ app.registerExtension({
         };
       }
 
-      function commit() { serialize(); renderPanel(); renderExplorer(); drawCanvas(); updateTokens(); flushChange(); }  // flush so canvas edits persist without a defocus
+      function commit() { serialize(); renderPanel(); renderExplorer(); drawCanvas(); updateTokens(); flushChange(); ext.onCommit?.(); }  // flush so canvas edits persist without a defocus
       // Live text edit: persist + repaint + token count, without rebuilding the panel.
-      function touch() { serialize(); drawCanvas(); updateTokens(); }
+      function touch() { serialize(); drawCanvas(); updateTokens(); ext.onTouch?.(); }
 
       function removeBox(i) {
         const rem = node._boxes[i];
@@ -1986,6 +2039,7 @@ app.registerExtension({
         }
         if (e.button !== 0) return;
         if (node._hideBoxes) return;     // view-only while boxes are hidden (H)
+        if (ext.pointerDown?.(e, mouseN(e))) { e.preventDefault(); e.stopPropagation(); return; }
         canvasEl.focus();                // so Delete/Backspace targets this editor
         // capture the pointer so move/up keep coming even when the cursor leaves the node
         try { canvasEl.setPointerCapture(e.pointerId); } catch (e2) {}
@@ -2034,7 +2088,7 @@ app.registerExtension({
           }
         } else {
           node._dragMode = "draw";
-          const nb = { x: mN.x, y: mN.y, w: 0, h: 0, type: spec.defaultLabel, text: "", desc: "", palette: [] };
+          const nb = { x: mN.x, y: mN.y, w: 0, h: 0, type: ext.newLabel?.() ?? spec.defaultLabel, text: "", desc: "", palette: [] };
           node._boxes.push(nb);
           node._activeIdx = node._boxes.length - 1;
           node._selection = new Set([node._activeIdx]);
@@ -2067,6 +2121,8 @@ app.registerExtension({
         if (node._drawing || node._marquee || node._hideBoxes) return;
         const mN = node._lastMouseN;
         const force = e.ctrlKey || e.metaKey, alt = e.altKey;   // Ctrl/Cmd = force-draw, Alt = cycle preview
+        const own = ext.cursor?.(e);
+        if (own) { canvasEl.style.cursor = own; return; }
         const t = hoverTargets(mN, alt, force);
         applyHover(t);
         canvasEl.style.cursor = (alt && !force) ? (t.ap >= 0 ? "pointer" : "crosshair")
@@ -2111,7 +2167,7 @@ app.registerExtension({
         ta.style.top = top + "px";
         ta.style.width = w + "px";
         ta.style.height = h + "px";
-        ta.style.borderColor = (b.palette || []).find(Boolean) || "#46b4e6";  // first palette color, else accent
+        ta.style.borderColor = boxColor(b) || "#46b4e6";  // first palette color, else accent
         stopProp(ta);
         wrap.appendChild(ta);
         inlineTa = ta;
@@ -2147,7 +2203,7 @@ app.registerExtension({
       // Paste the clipboard regions as a group, centered under the cursor, keeping their layout.
       function pasteBoxes() {
         if (!copiedBoxes || !copiedBoxes.length) return;
-        const clones = LF.boxesToLabels(copiedBoxes, spec.format)   // the internal clipboard is shared across nodes: this node's labels
+        const clones = toLabels(copiedBoxes)   // the internal clipboard is shared across nodes: this node's labels
           .map((b) => { const c = JSON.parse(JSON.stringify(b)); delete c.locked; delete c.id; delete c.parent; return c; });  // pasted = editable, fresh id, root
         let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
         for (const b of clones) {
@@ -2180,6 +2236,7 @@ app.registerExtension({
           return;
         }
         if (node._drawing || node._hideBoxes) return;   // view-only while boxes are hidden (H)
+        if (ext.keyDown?.(e)) { e.preventDefault(); e.stopPropagation(); return; }
         const ctrl = e.ctrlKey || e.metaKey;
         if ((e.key === "Delete" || e.key === "Backspace") && node._activeIdx >= 0) {
           e.preventDefault(); e.stopPropagation();
@@ -2420,6 +2477,8 @@ app.registerExtension({
       }
       function rowLabel(b) {
         if (b.group) return "📁 " + (b.name || "Group");
+        const own = spec.rowLabel?.(b);
+        if (own) return own;
         if (b.type === "text") {
           const t = b.text ? `"${b.text}"` : "";
           return b.desc ? (t ? t + " — " + b.desc : b.desc) : t;
@@ -2446,7 +2505,7 @@ app.registerExtension({
           list.innerHTML = "";
           if (!node._boxes.length) {
             const empty = document.createElement("div");
-            empty.className = "itl-ideo-mhdr"; empty.textContent = "No regions yet.";
+            empty.className = "itl-ideo-mhdr"; empty.textContent = words.none;
             list.appendChild(empty);
             return;
           }
@@ -2456,7 +2515,7 @@ app.registerExtension({
             row._box = b;
             const sw = document.createElement("div");
             sw.className = "itl-ideo-lsw";
-            sw.style.background = (b.palette || []).find(Boolean) || "#8c8c8c";
+            sw.style.background = boxColor(b) || "#8c8c8c";
             const num = document.createElement("span");
             num.className = "itl-ideo-lnum"; num.textContent = String(i + 1).padStart(2, "0");
             const txt = document.createElement("span");
@@ -2678,7 +2737,7 @@ app.registerExtension({
       // other builder's format, converts it — the same way the Python node reads it (layout_formats.js mirrors it).
       function applyLayout(parsed) {
         const [W, H] = dims();
-        const { boxes, scene } = LF.importLayout(parsed.obj, spec.format, W, H);
+        const { boxes, scene } = importLayout(parsed.obj, spec.format, W, H);
         node._boxes = boxes;
         selectOnly(node._boxes.length ? 0 : -1);
         spec.applyScene(scene, { setWidgetVal, findW });
@@ -2695,7 +2754,7 @@ app.registerExtension({
       function tryParseCaption(t) {
         if (!t) return null;
         for (const cand of [t, repairJson(t)]) {
-          try { const o = JSON.parse(cand); const format = LF.detectFormat(o); if (format) return { obj: o, format }; }
+          try { const o = JSON.parse(cand); const format = detectFormat(o); if (format) return { obj: o, format }; }
           catch (e) {}
         }
         return null;
@@ -2714,7 +2773,7 @@ app.registerExtension({
       function insertCaptionBoxes(cap) {
         closeInlineEditor();
         const [W, H] = dims();
-        const added = LF.importLayout(cap.obj, spec.format, W, H).boxes
+        const added = importLayout(cap.obj, spec.format, W, H).boxes
           .filter((b) => !b.group)                          // like Ctrl+V: flat, editable, root, fresh ids
           .map((b) => { const c = { ...b }; delete c.id; delete c.parent; delete c.locked; return c; });
         if (!added.length) return;
@@ -2749,6 +2808,7 @@ app.registerExtension({
         loadCaption(cap);
       }
       chainCallback(node, "onExecuted", function (message) {
+        ext.onExecuted?.(message);
         // Resolved width/height first: the width/height widgets are stale while those inputs are wired, and every
         // derived view (the import's pixel bboxes, readouts, token estimate, Overview markers) reads them.
         if (message?.dims) {
@@ -2762,7 +2822,7 @@ app.registerExtension({
         if (message?.boxes && !node._boxes.length) {
           const seeded = JSON.parse(message.boxes[0]);
           if (Array.isArray(seeded) && seeded.length) {
-            node._boxes = LF.boxesToLabels(seeded.filter((b) => b && typeof b.x === "number" && typeof b.w === "number"), spec.format);
+            node._boxes = toLabels(seeded.filter((b) => b && typeof b.x === "number" && typeof b.w === "number"));
             selectOnly(node._boxes.length ? 0 : -1);
             commit(); fitCanvas();
           }
@@ -2945,7 +3005,7 @@ app.registerExtension({
           hint.textContent = "";
           const p = document.createElement("div");
           p.style.color = "#888";
-          p.textContent = node._boxes.length ? "Click a region to edit it." : "No regions yet.";
+          p.textContent = node._boxes.length ? words.pick : words.none;
           panel.appendChild(p);
           return;
         }
@@ -2981,13 +3041,13 @@ app.registerExtension({
           panel.appendChild(actRow);
           return;
         }
-        const col = (b.palette || []).find(Boolean) || "#bbb";
+        const col = boxColor(b) || "#bbb";
         const selN = node._selection.size;
         // Build with DOM + style.color (a CSS value) — never innerHTML — since col comes from
         // box data that may be loaded from an untrusted template/import (avoids HTML injection).
         hint.textContent = "";
         const tag = document.createElement("b");
-        tag.style.color = col; tag.textContent = "region " + (node._activeIdx + 1);
+        tag.style.color = col; tag.textContent = words.one + " " + (node._activeIdx + 1);
         hint.appendChild(tag);
         if (selN > 1) {
           const s = document.createElement("span");
@@ -3047,16 +3107,18 @@ app.registerExtension({
 
         // text (only for text type)
         if (b.type === "text") {
-          panel.appendChild(makeArea("text", b.text, "text to render (verbatim)",
+          panel.appendChild(makeArea("text", b.text, words.text,
             function () { b.text = this.value; touch(); }));
         }
 
-        panel.appendChild(makeArea("desc", b.desc, "description of this region",
+        panel.appendChild(makeArea("desc", b.desc, spec.descHint?.(b) ?? words.desc,
           function () { b.desc = this.value; touch(); }));
         if (spec.hasTags) {                                  // per-box tags (comma-separated): kept on the box by every node, exported by MOSS
           panel.appendChild(makeArea("tags", b.tags || "", "tags, comma-separated (optional)",
             function () { b.tags = this.value; touch(); }));
         }
+        ext.panelExtra?.(b, panel);
+        if (spec.noPalette) return;
         // palette
         const palRow = document.createElement("div");
         palRow.className = "itl-ideo-row";
@@ -3073,7 +3135,7 @@ app.registerExtension({
         exList.innerHTML = "";
         if (!node._boxes.length) {
           const empty = document.createElement("div");
-          empty.className = "itl-ideo-mhdr"; empty.textContent = "No regions yet — drag on the canvas to add one.";
+          empty.className = "itl-ideo-mhdr"; empty.textContent = words.noneLong;
           exList.appendChild(empty);
           return;
         }
@@ -3115,7 +3177,7 @@ app.registerExtension({
           if (hasKids) tri.title = b.collapsed ? "Expand children" : "Collapse children";
           const sw = document.createElement("div");
           sw.className = "itl-ideo-lsw";
-          sw.style.background = (b.palette || []).find(Boolean) || "#8c8c8c";
+          sw.style.background = boxColor(b) || "#8c8c8c";
           const num = document.createElement("span");
           num.className = "itl-ideo-lnum"; num.textContent = String(i + 1).padStart(2, "0");
           const txt = document.createElement("span");
@@ -3321,10 +3383,13 @@ app.registerExtension({
             if (hWidget) hWidget.value = r16(img.naturalHeight);
           }
           syncCanvasToDims(); drawCanvas(); fitCanvas(); updateGrabBtn();
+          ext.onPicture?.(img);
         };
+        if (ext.onPictureError) img.onerror = () => ext.onPictureError(src);
         img.src = src;
       }
       watchImageInputs(node, "image", (sources) => {
+        if (ext.onSources) { ext.onSources(sources); return; }   // the picture itself, not just a backdrop
         if (!sources.length) { if (!node._bgManual) { node._bgImg = null; drawCanvas(); updateGrabBtn(); } return; }
         node._bgManual = false;                              // a connected image takes over
         const s = sources[0];
@@ -3366,6 +3431,7 @@ app.registerExtension({
 
       chainCallback(node, "onRemoved", function () {
         livePreviewNodes.delete(node);
+        ext.dispose?.();
         node._exDragCleanup?.();                          // drop any in-progress explorer drag listeners
         if (hoveredCanvasNode === node) hoveredCanvasNode = null;
         if (node._fullscreen) {                       // tear down the popup if open
@@ -3404,6 +3470,7 @@ app.registerExtension({
           outputFormat: findW("output_format")?.value, coordMode: findW("coord_mode")?.value, bboxOrder: findW("bbox_order")?.value,
           dock: { pinned: p.dockPinned, graph: p.dockGraph, rect: p.dockRect, panelH: node._panelH, min: p.dockMin,
             exposeParent: p.exposeToParent, parent: p.dockParent } };
+        ext.save?.(o.ideo);
       });
       chainCallback(node, "onConfigure", function (o) {
         const raw = o && Array.isArray(o.widgets_values) ? o.widgets_values : [];
@@ -3477,6 +3544,7 @@ app.registerExtension({
         boxOpacSlider.value = node.properties.boxOpacity == null ? 14 : node.properties.boxOpacity;
         if (node.properties.explorerW) explorerEl.style.width = node.properties.explorerW + "px";
         applyExplorerCollapsed(!!node.properties.explorerCollapsed);
+        ext.restore?.(o && o.ideo);
         syncCanvasToDims();
         rebuildStylePalette();
         renderPanel();
@@ -3489,6 +3557,10 @@ app.registerExtension({
         if (node._dockGeomRestored && o && Array.isArray(o.size) && o.size.length === 2) node.setSize([o.size[0], o.size[1]]);
         requestAnimationFrame(() => ensureDocked(false));    // reload: build the dock honoring saved geometry
       });
+
+      if (spec.setup) ext = spec.setup({ node, findW, wrap, bar, cvBox, cvRow, canvasEl, explorerEl, styleBar, mouseN, stopProp, boxColor,
+        commit, drawCanvas, fitCanvas, selectOnly, loadBg, flushChange, buildCaptionObject, stringifyCaption, makeUUID,
+        isDisabled, closeInlineEditor, renderPanel }) || {};
 
       // Initial layout (deferred so size/last_y settle). NEVER set height here — it must stay whatever
       // ComfyUI restored (touching it was the "height resets on reload/copy-paste" bug); only nudge a default width.
@@ -3515,7 +3587,7 @@ const IDEOGRAM_SPEC = {
   sceneFields: ["background", "high_level_description", "aesthetics", "lighting", "medium", "style"],
   sceneDefaults: {},
   labels: ["obj", "text"], defaultLabel: "obj", nativeLabels: new Set(["obj", "text"]),
-  toolbar: { coordToggle: true, orderToggle: true },
+  toolbar: { coordToggle: true, orderToggle: true, sendToEdit: true },
   maxElemColors: 5, maxStyleColors: 16, paletteLabel: "Style colors:", tokenCap: 2048,
   outHint: "Exported bbox on the 0–1000 grid: ymin, xmin, ymax, xmax — editable",
   outBbox: (b) => LF.normBbox(b),                           // the grid readout ignores the output toggles (as before)
