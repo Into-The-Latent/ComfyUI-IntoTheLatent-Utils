@@ -95,6 +95,7 @@ function setup(ed) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let direct = false;            // the wire ends at a loader: what it shows is what a run will deliver
   let shown = "";                // URL of the picture on the canvas
+  let bad = "", seen = "";       // a URL the page could not show; the last one the connected node offered
   let disposed = false;
   let jobs = 0;                  // counts requests for a picture: only the newest may still change anything
 
@@ -406,11 +407,13 @@ function setup(ed) {
       const loader = from && node.graph?._nodes.find((n) => String(n.id) === from[0]);
       const loads = !!loader && !loader.isSubgraphNode?.() && !!loader.widgets?.some((w) => w.name === "image" && w.value);
       direct = !!s && loads;
-      if (now !== link) { if (now !== null) jobs++; if (!direct) shown = ""; link = now; }   // a picture still loading comes too late
-      if (direct) { if (s.url !== shown) show(s.url); }
-      else if (s && !shown && !same(SOURCES.get(key())?.wire, from)) show(s.url);   // a node's preview of its last run, until a run brings the real one
+      if (now !== link) { if (now !== null) { jobs++; say(""); } if (!direct) shown = ""; link = now; bad = ""; }   // a picture still loading comes too late
+      const picked = !!s && s.url !== seen && loader?.isSubgraphNode?.();   // another file picked on a subgraph node
+      seen = s?.url || "";
+      if (direct) { if (s.url !== shown && s.url !== bad) show(s.url); }
+      else if (picked || (s && !shown && !same(SOURCES.get(key())?.wire, from))) show(s.url);   // a node's preview of its last run, until a run brings the real one
       else refresh();
-      remember(); syncTools();
+      remember(); syncTools(); drawSent();
     },
     onExecuted: (m) => {
       if (m?.itl_note) say(m.itl_note[0]);
@@ -421,7 +424,7 @@ function setup(ed) {
     },
     wants: (src) => !disposed && src === shown,
     onPicture: () => { empty.style.display = "none"; syncTools(); drawSent(); },
-    onPictureError: () => { if (wired()) { SOURCES.delete(key()); showEmpty(direct ? "The page can't show the picture of the connected node. Run once to see it here." : RUN_ONCE); } else showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
+    onPictureError: () => { if (wired()) { bad = shown; SOURCES.delete(key()); showEmpty(direct ? "The page can't show the picture of the connected node. Run once to see it here." : RUN_ONCE); } else showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
     save: (o) => { o.picture = pictureW?.value || ""; },
     restore: (o) => {
       if (pictureW && typeof o?.picture === "string") pictureW.value = o.picture;
