@@ -21,12 +21,14 @@ import torch
 from PIL import Image
 
 from comfy_api.latest import io
+from comfy_execution.graph_utils import ExecutionBlocker
 
 from . import image_edit_core as core
 from . import layout_formats as lf
 from .multi_image_loader import _input_path, _load_image
 
 EditInfo = io.Custom("ITL_EDIT_INFO")
+OUTPUTS = 9                                                  # of ITLIdeogram46ImageEdit
 
 
 def _tensor(array):
@@ -88,7 +90,8 @@ Wiring: prompt goes into CLIP Text Encode, image into Set Reference Multi Latent
 width and height into the Ideogram 4 Scheduler (12 steps, mu 1.25, std 2.25, alpha 0.25). After VAE Decode,
 ITL Image Edit Protect takes edit_info and puts your original back everywhere outside the boxes.
 
-Needs ComfyUI 0.48.0 or newer for the model itself.""",
+With nothing drawn and no instruction, this node and everything behind it is skipped, so it can share a workflow
+with the part that makes the picture. Needs ComfyUI 0.48.0 or newer for the model itself.""",
             inputs=[
                 io.String.Input("instruction", multiline=True, default="",
                                 tooltip="For an edit of the whole picture, e.g. 'Make it a snowy night'. Leave it empty when "
@@ -134,9 +137,10 @@ Needs ComfyUI 0.48.0 or newer for the model itself.""",
                 image_3=None) -> io.NodeOutput:
         boxes = lf.parse_json_list(elements_data)
         edits, whole = core.active_edits(boxes), instruction.strip()
+        if not edits and not whole:                          # nothing asked for: everything behind this node sits out
+            note = "Nothing to edit yet, so this part was skipped. Draw an edit on the picture first."
+            return io.NodeOutput(*[ExecutionBlocker(None)] * OUTPUTS, ui={"itl_note": [note]})
         open_points = core.problems(boxes)
-        if not edits and not whole:
-            open_points = ["Draw an edit on the picture, or say what should change in the whole picture."]
         if open_points:
             raise ValueError("ITL Ideogram 4.6 Image Edit: " + " ".join(open_points))
 

@@ -342,7 +342,7 @@ function setup(ed) {
       if (s) { if (s.url !== shown) show(s.url); } else { if (wired()) shown = ""; refresh(); }
       syncTools();
     },
-    onExecuted: (m) => { const s = m?.itl_source?.[0]; if (s && wired() && !direct) show(resultViewUrl(s)); },
+    onExecuted: (m) => { if (m?.itl_note) say(m.itl_note[0]); const s = m?.itl_source?.[0]; if (s && wired() && !direct) show(resultViewUrl(s)); },
     onPicture: () => { empty.style.display = "none"; syncTools(); drawSent(); },
     onPictureError: () => { if (!wired()) showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
     save: (o) => { o.picture = pictureW?.value || ""; },

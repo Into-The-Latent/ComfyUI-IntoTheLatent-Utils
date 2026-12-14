@@ -93,6 +93,45 @@ scene-graph **Overview**, region **parenting**, and named **groups** layered on 
   **lossless ITL → ITL** round-trip, while staying **two-way compatible with ComfyUI-KJNodes**:
   KJNodes ignores the extra data and loads the flat scene, and KJNodes captions load here flat too.
   The sidecar never reaches the model prompt.
+- **Edit this picture →** hands the last picture made with this node to an *ITL Ideogram 4.6 Image Edit* node in the
+  same workflow.
+
+### ITL Ideogram 4.6 Image Edit
+
+Draw on a picture what should change, and **Ideogram 4.6** changes it there. The node writes the instruction caption
+with the box numbers, so you never type one. Needs ComfyUI 0.48.0 or newer.
+
+| Tool | What you do |
+|---|---|
+| **Add** | Drag a box where something new should be, and say what. |
+| **Change** | Drag a box around a thing, and say how it should look. |
+| **Text** | Drag a box around words (or an empty spot), and type what should stand there. |
+| **Remove** | Drag a box over a thing. The **brush** is for odd shapes. No text needed. |
+
+Several edits run in one go. For a change of the whole picture ("Make it a snowy night") write it into `instruction`.
+
+**Getting a picture in:** drop, paste or open one in the editor, take the last result, press **Edit this picture →** in
+the Ideogram 4 Prompt Builder, or connect a Load Image node to `image`. A picture that comes in without a wire is copied
+into `input/itl_image_edit`, so a saved workflow finds it again. **Go on with this picture** makes the last result the
+picture you edit next.
+
+- **Run this edit** runs only what hangs on this node, not the part of the workflow that made the picture.
+- **What the model gets** shows the painted picture and the caption. A Remove area is painted magenta in the copy for the
+  model; your picture is never changed.
+- **Undo** steps back through edits, texts and replaced pictures.
+- `image_2` / `image_3`: more pictures to take things from ("the teapot from image 2").
+- With nothing drawn and no instruction, the node and everything behind it is skipped.
+
+**Wiring:** `prompt` → CLIP Text Encode → Set Reference Multi Latent (`image`, `image_2`, `image_3` and the VAE go in
+there) → Basic Guider. `width` / `height` → Ideogram 4 Scheduler (12 steps, mu 1.25, std 2.25, alpha 0.25), sampler
+`euler`, and the `empty_latent` of Set Reference Multi Latent as the latent. After VAE Decode comes:
+
+### ITL Image Edit Protect
+
+Puts your original back everywhere outside the edits, so an edit cannot change anything else. Connect the decoded
+picture and `edit_info`. `margin` is how far an edit may reach beyond its box: raise it when a shadow or a corner is cut
+off. The picture passes through unchanged when *protect the rest* is off in the edit node, or when the whole picture was
+to change.
 
 ### ITL MOSS-Image Prompt Builder
 
