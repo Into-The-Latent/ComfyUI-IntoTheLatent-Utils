@@ -21,6 +21,7 @@ let copiedBoxes = null;      // internal clipboard for copy/paste of regions (ar
 // Track the most recent generated image so it can be grabbed as a background.
 let lastResultImage = null;
 const resultsByNode = new Map();   // execution id of an output node -> its last image
+let resultsOf = null;              // the workflow (graph id) they belong to
 // What the Image Edit node (image_edit.js) adds: a "send" for the Prompt Builder's button, and calls after each run.
 export const editLink = { send: null };
 export const runListeners = new Set();
@@ -52,13 +53,15 @@ export function downstreamNodes(node) {
   }
   return out;
 }
-// The last picture made from this node, so two branches of one workflow don't mix: the farthest output node behind it.
-// Without one it is the last picture of any kind (an output inside a subgraph has an id this walk can't see), or
-// null when `own` is asked for.
-export function lastResultOf(node, own = false) {
+// The last picture made from this node, so two branches of one workflow don't mix: the farthest output node behind it,
+// null without one. An output inside a subgraph has an id this walk can't see: there it is the last picture of any kind.
+export function lastResultOf(node) {
   const found = downstreamNodes(node).map((n) => resultsByNode.get(String(n.id))).filter(Boolean);
-  return found.length ? found[found.length - 1] : (own ? null : lastResultImage);
+  return found.length ? found[found.length - 1] : (isRoot(node.graph) ? null : lastResultImage);
 }
+export const anyResult = () => lastResultImage;
+export const rootGraph = () => app.rootGraph || app.graph;
+export const isRoot = (g) => !g || g === rootGraph();
 export function resultViewUrl(img) {
   const p = new URLSearchParams({ filename: img.filename || "", subfolder: img.subfolder || "", type: img.type || "output" });
   return "/view?" + p.toString();
@@ -550,7 +553,8 @@ function injectStyle() {
 app.registerExtension({
   name: "ITL.LayoutPromptBuilder",
 
-  beforeConfigureGraph() { resultsByNode.clear(); },         // another workflow: its nodes reuse the same ids
+  // Another workflow reuses the same node ids. Ctrl+Z comes by here too, with the workflow's own id: results stay.
+  beforeConfigureGraph(data) { if (!data?.id || data.id !== resultsOf) { resultsByNode.clear(); resultsOf = data?.id ?? null; } },
 
   async beforeRegisterNodeDef(nodeType, nodeData) {
     const spec = SPECS.get(nodeData?.name);                   // one editor, one spec per node type
@@ -952,6 +956,7 @@ app.registerExtension({
         sendBtn.addEventListener("click", () => editLink.send?.(node));
         bar.appendChild(sendBtn);
       }
+      if (spec.toolbar.wrap) bar.style.flexWrap = "wrap";    // every button stays in reach on a narrow editor
       updateGrabBtn();
 
       // Persistent global style-palette row
@@ -2652,6 +2657,7 @@ app.registerExtension({
       };
       // Clear all: full reset — boxes, palette, and every caption text widget (the "top" of the node).
       const clearAll = () => {
+        ext.pause?.(true);                                   // one step for Undo, not two
         clearCanvas();
         node._stylePalette = [];
         node._lastImported = "";   // a wired import re-seeds on the next run (serializeValue cache-busts)
@@ -2659,6 +2665,7 @@ app.registerExtension({
           const w = findW(name);
           if (w) { w.value = spec.sceneDefaults?.[name] ?? ""; w.callback?.(w.value, app.canvas, node); }
         }
+        ext.pause?.(false);
         commit(); rebuildStylePalette(); updateTokens();
       };
       stopProp(clearCanvasBtn);
@@ -3376,6 +3383,7 @@ app.registerExtension({
         const img = new Image();
         img.crossOrigin = "anonymous";
         img.onload = () => {
+          if (ext.wants && !ext.wants(src)) return;           // another picture was asked for while this one loaded
           node._bgImg = img;
           if (!keepAspect) {                                          // live mode keeps the user's canvas aspect
             const r16 = (v) => Math.max(16, Math.round(v / 16) * 16); // model needs multiples of 16
@@ -3385,7 +3393,7 @@ app.registerExtension({
           syncCanvasToDims(); drawCanvas(); fitCanvas(); updateGrabBtn();
           ext.onPicture?.(img);
         };
-        if (ext.onPictureError) img.onerror = () => ext.onPictureError(src);
+        if (ext.onPictureError) img.onerror = () => { if (ext.wants(src)) ext.onPictureError(); };
         img.src = src;
       }
       watchImageInputs(node, "image", (sources) => {
@@ -3587,7 +3595,7 @@ const IDEOGRAM_SPEC = {
   sceneFields: ["background", "high_level_description", "aesthetics", "lighting", "medium", "style"],
   sceneDefaults: {},
   labels: ["obj", "text"], defaultLabel: "obj", nativeLabels: new Set(["obj", "text"]),
-  toolbar: { coordToggle: true, orderToggle: true, sendToEdit: true },
+  toolbar: { coordToggle: true, orderToggle: true, sendToEdit: true, wrap: true },
   maxElemColors: 5, maxStyleColors: 16, paletteLabel: "Style colors:", tokenCap: 2048,
   outHint: "Exported bbox on the 0–1000 grid: ymin, xmin, ymax, xmax — editable",
   outBbox: (b) => LF.normBbox(b),                           // the grid readout ignores the output toggles (as before)

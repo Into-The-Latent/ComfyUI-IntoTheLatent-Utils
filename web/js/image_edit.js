@@ -4,18 +4,18 @@
 // GPL-3.0), and everything that only an edit needs: the four tools and the brush, getting a picture in, undo, the last
 // result, "What the model gets" and "Run this edit". Captions come from image_edit_core.js, which mirrors
 // nodes/image_edit_core.py. Specification: docs/issues/2026-12-14-ideogram-image-edit.md.
-import { registerLayoutSpec, runListeners, lastResultOf, resultViewUrl, downstreamNodes, editLink } from "./ideogram4_prompt_builder.js";
+import { registerLayoutSpec, runListeners, lastResultOf, anyResult, resultViewUrl, downstreamNodes, editLink, rootGraph, isRoot } from "./ideogram4_prompt_builder.js";
 import * as E from "./image_edit_core.js";
 import * as LF from "./layout_formats.js";
 const { app } = window.comfyAPI.app;
 
 const NODE = "ITLIdeogram46ImageEdit", SUBFOLDER = "itl_image_edit", UNDO_MAX = 50;
-const HISTORY = new Map();         // node id -> its undo steps; a state from another workflow is never found in them
+const HISTORY = new Map();         // workflow id + node id -> the node's undo steps
 const HINTS = {
   add: "What should be here? For example: a red vintage bicycle standing on the cobbles",
   change: "How should it look? For example: the dog now wears a red knitted scarf",
   text: "How should the letters look? (optional)",
-  remove: "What is behind it? (optional) Empty: the model fills the spot with what is around it",
+  remove: "What is behind it? (optional) It helps when several similar things stand side by side, for example: the empty shelf and the green wall",
 };
 
 const el = (tag, cls, text, title) => {
@@ -85,6 +85,7 @@ function setup(ed) {
   let direct = false;            // the wire ends at a loader whose picture can be shown without a run
   let shown = "";                // URL of the picture on the canvas
   let disposed = false;
+  let jobs = 0;                  // counts requests for a picture: only the newest may still change anything
 
   // ── toolbar ──
   const row = el("div", "itl-edit-row"), tools = el("div", "itl-edit-tools"), toolBtns = {};
@@ -106,8 +107,8 @@ function setup(ed) {
   const gap = el("span"); gap.style.flex = "1";
   const button = (text, title, fn, cls = "") => { const b = el("button", "itl-ideo-btn " + cls, text, title); stopProp(b); b.addEventListener("click", fn); return b; };
   const undoBtn = button("↶ Undo", "Undo the last edit or a replaced picture (Ctrl+Z works too)", () => undo());
-  const newBtn = button("New picture", "Take the picture out and start over", () => { if (wired()) unwire(); setPicture(null); });
-  const sentBtn = button("What the model gets", "The painted picture and the caption, exactly as they are sent", () => { props.itlSent = !props.itlSent; syncTools(); drawSent(); requestAnimationFrame(ed.fitCanvas); });
+  const newBtn = button("New picture", "Take the picture out and start over", () => { jobs++; unwire(); setPicture(null); say(""); });
+  const sentBtn = button("What the model gets", "The picture and the caption as they are sent: what you remove is already blurred away", () => { props.itlSent = !props.itlSent; syncTools(); drawSent(); requestAnimationFrame(ed.fitCanvas); });
   const runBtn = button("▶ Run this edit", "Run only this edit, not the rest of the workflow", () => runEdit(), "itl-edit-run");
   row.append(tools, shape, gap, undoBtn, newBtn, sentBtn, runBtn);
   const msg = el("div", "itl-edit-msg");
@@ -129,7 +130,7 @@ function setup(ed) {
   const file = el("input"); file.type = "file"; file.accept = "image/*"; file.style.display = "none";
   file.addEventListener("change", () => { const f = file.files?.[0]; file.value = ""; if (f) take(f); });
   emptyRow.append(button("Open …", "Pick a picture from your disk", () => file.click()),
-    button("Take last result", "The last picture ComfyUI made", () => takeResult(lastResultOf(node))));
+    button("Take last result", "The last picture ComfyUI made", () => takeResult(anyResult())));
   empty.append(emptyText, emptyRow, el("small", null, "or paste one with Ctrl+V, or connect a Load Image node to image"), file);
   stopProp(empty); cvBox.appendChild(empty);
   function showEmpty(text) { shown = ""; node._bgImg = null; emptyText.textContent = text || "Drop a picture here"; empty.style.display = ""; syncTools(); drawSent(); ed.drawCanvas(); }
@@ -140,7 +141,14 @@ function setup(ed) {
     const p = stored();
     if (p) { const u = viewUrl(p); if (u !== shown) show(u); } else showEmpty();
   }
-  function unwire() { direct = false; shown = ""; node.disconnectInput(imageSlot()); }
+  function unwire() {                                      // the step before remembers the wire, so Undo can put it back
+    if (!wired()) return false;
+    const id = node.inputs[imageSlot()].link, links = node.graph?.links, l = links?.get ? links.get(id) : links?.[id];
+    remember();
+    if (l) steps[at] = { ...steps[at], wire: [l.origin_id, l.origin_slot] };
+    direct = false; shown = ""; node.disconnectInput(imageSlot());
+    return true;
+  }
   // A new picture: the old edits mean nothing on it. One undo step brings both back.
   function setPicture(p) {
     if (pictureW) pictureW.value = p ? JSON.stringify(p) : "";
@@ -149,11 +157,12 @@ function setup(ed) {
   }
   async function take(f) {
     if (!f?.type?.startsWith("image/")) { say("That is not a picture."); return false; }
+    const job = ++jobs;
     try {
       say("Loading the picture …");
       const p = await upload(f);
-      if (disposed) return false;
-      const hadWire = wired(); if (hadWire) unwire();
+      if (disposed || job !== jobs) return false;
+      const hadWire = unwire();
       setPicture(p); say(hadWire ? "The wire on image was taken off, because this picture replaces it." : "");
       return true;
     } catch (e) { say("Could not load the picture: " + e.message); return false; }
@@ -180,39 +189,52 @@ function setup(ed) {
     else say("Only a picture file can be dropped here.");
   });
   const onPaste = (e) => {                                 // only a picture, and only while this editor is in use
-    const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/"));
-    if (!f || !(wrap.matches(":hover") || wrap.contains(document.activeElement))) return;
+    const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")), on = document.activeElement;
+    if (!f || (document.querySelector(".itl-ideo-wrap:hover") || on?.closest?.(".itl-ideo-wrap")) !== wrap) return;
+    // Excel and Word put a picture next to the text: while typing, the text is what is meant.
+    if ((/^(TEXTAREA|INPUT)$/.test(on?.tagName) || on?.isContentEditable) && e.clipboardData.types.includes("text/plain")) return;
     e.preventDefault(); e.stopImmediatePropagation(); take(f);
   };
   document.addEventListener("paste", onPaste, true);
 
-  // ── undo ── a state is the edits plus the stored picture; every commit that changes it is one step. Ctrl+Z is
-  // ComfyUI's: it listens before any editor can and rebuilds the node, so the steps are kept outside of it (HISTORY)
-  // and a rebuilt node finds its place in them again.
-  const snapshot = () => JSON.stringify({ boxes: node._boxes, picture: pictureW?.value || "" });
-  let steps = [snapshot()], at = 0, undoing = false;
-  const canUndo = () => at > 0 || snapshot() !== steps[at];
-  function keep() { HISTORY.set(node.id, { steps, at }); }
+  // ── undo ── a state is the edits, the stored picture and the instruction; every commit that changes it is one step.
+  // Ctrl+Z is ComfyUI's: it listens before any editor can and rebuilds the node, so the steps are kept outside of it
+  // (HISTORY) and a rebuilt node finds its place in them again.
+  const instructionW = findW("instruction");
+  const EMPTY = JSON.stringify({ boxes: [], picture: "", instruction: "" });
+  const snapshot = () => JSON.stringify({ boxes: node._boxes, picture: pictureW?.value || "", instruction: instructionW?.value || "" });
+  let steps = [{ state: snapshot() }], at = 0, undoing = false;
+  const changed = () => snapshot() !== steps[at].state;
+  const canUndo = () => at > 0 || changed();
+  const key = () => `${rootGraph()?.id}:${node.id}`;
+  function keep() { HISTORY.set(key(), { steps, at }); }
   function remember() {
-    const now = snapshot();
-    if (undoing || now === steps[at]) return;
-    steps = [...steps.slice(0, at + 1), now].slice(-UNDO_MAX); at = steps.length - 1; keep();
+    if (undoing || !changed()) return;
+    steps = [...steps.slice(0, at + 1), { state: snapshot() }].slice(-UNDO_MAX); at = steps.length - 1; keep();
   }
-  function recall() {
-    const now = snapshot(), old = HISTORY.get(node.id)?.steps || [], i = old.lastIndexOf(now);
-    if (i >= 0) { steps = old; at = i; } else { steps = [now]; at = 0; }
+  function recall() {                                      // the empty state says nothing about where it belongs
+    const now = snapshot(), old = now === EMPTY ? [] : HISTORY.get(key())?.steps || [], i = old.map((s) => s.state).lastIndexOf(now);
+    if (i >= 0) { steps = old; at = i; } else { steps = [{ state: now }]; at = 0; }
     keep();
   }
   function undo() {
     if (!canUndo()) return;
-    if (snapshot() === steps[at]) at--;                    // else: typed text that is not a step yet goes first
-    const s = JSON.parse(steps[at]);
+    jobs++;
+    if (!changed()) at--;                                  // else: typed text that is not a step yet goes first
+    const s = JSON.parse(steps[at].state), wire = steps[at].wire;
     undoing = true;
     ed.closeInlineEditor();
-    node._boxes = s.boxes; if (pictureW) pictureW.value = s.picture;
+    node._boxes = s.boxes;
+    if (pictureW) pictureW.value = s.picture;
+    if (instructionW) instructionW.value = s.instruction;
     ed.selectOnly(Math.min(node._activeIdx, s.boxes.length - 1));
-    ed.commit(); undoing = false; keep();
+    if (wire && !wired()) { const from = node.graph?.getNodeById(wire[0]); if (from) from.connect(wire[1], node, imageSlot()); }
+    ed.commit(); undoing = false; keep(); say("");
     refresh(); syncTools();
+  }
+  if (instructionW) {
+    const before = instructionW.callback;
+    instructionW.callback = function (...a) { const r = before?.apply(this, a); syncTools(); drawSent(); later(); return r; };
   }
 
   // ── brush ──
@@ -224,7 +246,7 @@ function setup(ed) {
     try { canvasEl.setPointerCapture(e.pointerId); } catch (x) {}
     const at = [Math.max(0, Math.min(1, p.x)), Math.max(0, Math.min(1, p.y))];
     const fresh = E.strokesToBox([[at]], pen(), aspect()), old = node._boxes[node._activeIdx];
-    const join = old && old.type === "remove" && old.strokes && !old.locked && old.brush === pen() && touches(old, fresh);
+    const join = old && old.type === "remove" && old.strokes && !old.locked && !ed.isDisabled(old) && old.brush === pen() && touches(old, fresh);
     if (!join) {
       node._boxes.push({ type: "remove", text: "", desc: "", palette: [], ...fresh });
       ed.selectOnly(node._boxes.length - 1);
@@ -265,9 +287,16 @@ function setup(ed) {
       sentCv.width = W; sentCv.height = H;
       const ctx = sentCv.getContext("2d");
       if (img) ctx.drawImage(img, 0, 0, W, H); else { ctx.fillStyle = "#111"; ctx.fillRect(0, 0, W, H); }
-      ctx.save(); ctx.fillStyle = ctx.strokeStyle = E.PAINT;
-      for (const { box } of E.activeEdits(node._boxes)) if (box.type === "remove") paint(ctx, box, W, H);
-      ctx.restore();
+      const gone = E.activeEdits(node._boxes).filter(({ box }) => box.type === "remove");
+      if (img && gone.length) {
+        const mask = el("canvas"); mask.width = W; mask.height = H;
+        const mc = mask.getContext("2d"); mc.fillStyle = mc.strokeStyle = "#fff";
+        for (const { box } of gone) { paint(mc, box, W, H); if (!box.strokes) { mc.lineWidth = 4; mc.strokeRect(box.x * W, box.y * H, box.w * W, box.h * H); } }
+        const m = mc.getImageData(0, 0, W, H).data, hole = Uint8Array.from({ length: W * H }, (_, i) => (m[i * 4 + 3] > 127 ? 1 : 0));
+        const data = ctx.getImageData(0, 0, W, H), out = E.softFill(data.data, hole, W, H);
+        for (let i = 0; i < W * H; i++) if (hole[i]) for (let k = 0; k < 3; k++) data.data[i * 4 + k] = out[i * 3 + k];
+        ctx.putImageData(data, 0, 0);
+      }
       const open = missing();
       sentTx.textContent = (open.length ? "Still missing:\n" + open.join("\n") + "\n\n" : "") +
         JSON.stringify(ed.buildCaptionObject(), null, 1).replace(/\[\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, "[$1, $2, $3, $4]");
@@ -278,14 +307,18 @@ function setup(ed) {
   const last = el("div", "itl-edit-last"), lastImg = el("img"), lastRow = el("div", "itl-edit-row");
   last.style.display = "none"; lastImg.alt = "last result"; stopProp(last);
   const big = button("Hold: show it big", "Compare it with the picture you edit", () => {});
-  let before = null;
-  const hold = (on) => { if (on && lastImg.naturalWidth) { before = node._bgImg; node._bgImg = lastImg; node._hideBoxes = true; } else if (before) { node._bgImg = before; before = null; node._hideBoxes = false; } ed.drawCanvas(); };
+  let held = null;                                         // {img}: what was on the canvas before
+  const hold = (on) => {
+    if (on && !held && node._bgImg && lastImg.naturalWidth) { held = { img: node._bgImg }; node._bgImg = lastImg; node._hideBoxes = true; }
+    else if (!on && held) { node._bgImg = held.img; held = null; node._hideBoxes = false; }
+    ed.drawCanvas();
+  };
   big.addEventListener("pointerdown", () => hold(true));
   for (const ev of ["pointerup", "pointerleave", "pointercancel"]) big.addEventListener(ev, () => hold(false));
-  lastRow.append(big, button("Go on with this picture", "Make the result the picture you edit next", () => takeResult(lastResultOf(node, true))));
+  lastRow.append(big, button("Go on with this picture", "Make the result the picture you edit next", () => takeResult(lastResultOf(node))));
   last.append(el("span", null, "Last result"), lastImg, lastRow); explorerEl.appendChild(last);
   function onRunDone() {
-    const img = lastResultOf(node, true);
+    const img = lastResultOf(node);
     if (!img) return;
     lastImg.src = resultViewUrl(img); last.style.display = "";
   }
@@ -299,15 +332,20 @@ function setup(ed) {
   function runEdit() {
     const open = missing();
     if (open.length) { say(open.join(" ")); return; }
-    const ends = downstreamNodes(node).filter((n) => n.constructor?.nodeData?.output_node && ![2, 4].includes(n.mode));
-    if (!ends.length) { say("Nothing is connected behind this node yet. It needs the Ideogram 4.6 nodes and a Save Image."); return; }
+    // Output nodes by id: ComfyUI then runs only what they need. Where a subgraph is involved the ids differ, so there
+    // the whole workflow runs.
+    const behind = downstreamNodes(node), ends = behind.filter((n) => n.constructor?.nodeData?.output_node && ![2, 4].includes(n.mode));
+    const nested = !isRoot(node.graph) || behind.some((n) => n.isSubgraphNode?.());
+    if (!ends.length && !nested) { say("Nothing is connected behind this node yet. It needs the Ideogram 4.6 nodes and a Save Image."); return; }
     say("");
-    // Output nodes by id: ComfyUI then runs only what they need. Inside a subgraph the ids differ: the whole workflow runs.
-    app.queuePrompt(0, 1, node.graph === (app.rootGraph || app.graph) ? ends.map((n) => String(n.id)) : undefined);
+    app.queuePrompt(0, 1, nested ? undefined : ends.map((n) => String(n.id)));
   }
 
-  let count = node._boxes.length, typed = 0;
-  requestAnimationFrame(() => { syncTools(); refresh(); });
+  let count = node._boxes.length, typed = 0, link = null, paused = false;
+  const later = () => { clearTimeout(typed); typed = setTimeout(() => { if (!disposed) remember(); }, 800); };
+  // Only for the editor, so they must not count as a change of the node: the same edit would be made twice.
+  for (const [n, v] of [["width", 1024], ["height", 1024], ["bg_brightness", 100]]) { const w = findW(n); if (w) w.serializeValue = () => v; }
+  requestAnimationFrame(() => { syncTools(); refresh(); onRunDone(); });
   return {
     newLabel: tool,
     cursor: () => {
@@ -328,21 +366,25 @@ function setup(ed) {
       paint(ctx, b, W, H); ctx.restore();
       return true;
     },
+    pause: (on) => { paused = on; },
     onCommit: () => {
+      if (paused) return;
       remember(); syncTools(); drawSent();
       const b = node._boxes[node._activeIdx];              // a box just drawn: go on typing
       if (!undoing && node._boxes.length === count + 1 && b && b.type !== "remove" && !b.desc && !b.text) wrap.querySelector(".itl-ideo-panel textarea")?.focus();
       count = node._boxes.length;
       if (msg.textContent && !missing().length) say("");
     },
-    onTouch: () => { undoBtn.disabled = false; drawSent(); clearTimeout(typed); typed = setTimeout(() => { if (!disposed) remember(); }, 800); },
+    onTouch: () => { undoBtn.disabled = false; drawSent(); later(); },
     onSources: (sources) => {
-      const s = sources.find((x) => x.url && !x.isVideo);
-      direct = !!s;
-      if (s) { if (s.url !== shown) show(s.url); } else { if (wired()) shown = ""; refresh(); }
+      const s = sources.find((x) => x.url && !x.isVideo), now = node.inputs?.[imageSlot()]?.link ?? null;
+      direct = !!s;                                        // called for every input: only a new wire on image counts
+      if (s) { if (s.url !== shown) show(s.url); } else { if (now !== null && now !== link) shown = ""; refresh(); }
+      link = now;
       syncTools();
     },
     onExecuted: (m) => { if (m?.itl_note) say(m.itl_note[0]); const s = m?.itl_source?.[0]; if (s && wired() && !direct) show(resultViewUrl(s)); },
+    wants: (src) => !disposed && src === shown,
     onPicture: () => { empty.style.display = "none"; syncTools(); drawSent(); },
     onPictureError: () => { if (!wired()) showEmpty("The picture of this workflow is gone from ComfyUI's input folder. Drop it here again."); },
     save: (o) => { o.picture = pictureW?.value || ""; },
@@ -359,7 +401,7 @@ registerLayoutSpec({
   nodeName: NODE, format: "edit", title: "Ideogram 4.6 edit",
   sceneFields: ["instruction"], sceneDefaults: {},
   labels: E.TOOLS, defaultLabel: "add", nativeLabels: new Set(E.TOOLS), labelColors: E.COLORS,
-  toolbar: { coordToggle: false, orderToggle: false, ownPicture: true, hide: ["output", "groups", "clearCanvas"] },
+  toolbar: { coordToggle: false, orderToggle: false, ownPicture: true, wrap: true, hide: ["output", "groups", "clearCanvas"] },
   hiddenWidgets: ["picture", "width", "height"],
   words: { list: "Your edits", none: "No edits yet.", noneLong: "No edits yet. Pick a tool and drag on the picture.",
     pick: "Click an edit to change it.", one: "edit", text: "The words, exactly as they should appear" },
@@ -369,7 +411,7 @@ registerLayoutSpec({
   defaults: { showBoxText: false, explorerW: 230 }, dockHeight: 720,
   paletteLabel: "", maxElemColors: 0, maxStyleColors: 0, tokenCap: 2048,
   outHint: "The box as the model gets it, on a 0-1000 grid: ymin, xmin, ymax, xmax — editable",
-  outBbox: (b) => LF.normBbox(b),
+  outBbox: E.bboxOf,
   outToBox: (nums) => {
     const [y1, x1, y2, x2] = nums.map((n) => Math.max(0, Math.min(1000, n)));
     return { x: Math.min(x1, x2) / 1000, y: Math.min(y1, y2) / 1000, w: Math.abs(x2 - x1) / 1000, h: Math.abs(y2 - y1) / 1000 };
@@ -383,12 +425,14 @@ registerLayoutSpec({
   setup,
 });
 
-// "Edit this picture →" in the Ideogram 4 Prompt Builder: its last result goes to the edit node of the same workflow.
+// "Edit this picture →" in the Ideogram 4 Prompt Builder: its last result goes to the edit node of the same workflow,
+// which may sit on another level (subgraphs).
 editLink.send = async (from) => {
-  const targets = (from.graph?._nodes || []).filter((n) => n.type === NODE);
+  const root = rootGraph(), graphs = [from.graph, root, ...(root?.subgraphs?.values?.() || [])];
+  const targets = [...new Set(graphs.flatMap((g) => g?._nodes || []))].filter((n) => n.type === NODE);
   if (!targets.length) { window.alert("Add the node 'ITL Ideogram 4.6 Image Edit' to this workflow first, then press this button again."); return; }
-  const to = targets.find((n) => app.canvas?.selected_nodes?.[n.id]) || targets[0];
+  const to = targets.find((n) => app.canvas?.selected_nodes?.[n.id] === n) || targets[0];
   const img = lastResultOf(from);
-  if (!img) { window.alert("There is no result yet. Run the workflow first."); return; }
-  if (await to._itlReceive?.(img)) app.canvas?.centerOnNode?.(to);
+  if (!img) { window.alert("This node has no result yet. Run it first, with a Save Image or Preview Image behind it."); return; }
+  if (await to._itlReceive?.(img) && to.graph === app.canvas?.graph) app.canvas.centerOnNode?.(to);
 };

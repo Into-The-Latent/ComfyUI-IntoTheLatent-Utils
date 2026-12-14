@@ -17,7 +17,9 @@ def folders(tmp_path, monkeypatch):
     (tmp_path / "in" / "itl_image_edit").mkdir(parents=True)
     monkeypatch.setattr(folder_paths, "get_input_directory", lambda: str(tmp_path / "in"))
     monkeypatch.setattr(folder_paths, "get_temp_directory", lambda: str(tmp_path / "temp"))
-    Image.new("RGB", (1000, 667), (10, 120, 230)).save(tmp_path / "in" / "itl_image_edit" / "a.png")
+    picture = Image.new("RGB", (1000, 667), (200, 40, 10))
+    picture.paste((10, 120, 230), (280, 190, 470, 310))          # a blue square inside the REMOVE box
+    picture.save(tmp_path / "in" / "itl_image_edit" / "a.png")
     return tmp_path
 
 
@@ -34,12 +36,12 @@ def _protect(*args, **kw):
     return ITLImageEditProtect.execute(*args, **kw).result[0]
 
 
-def test_the_stored_picture_is_sized_and_painted(folders):
+def test_the_stored_picture_is_sized_and_the_thing_is_gone(folders):
     out = _edit(picture=PICTURE, elements_data=json.dumps([REMOVE, ADD]))
     prompt, image, image_2, image_3, info, mask, bboxes, width, height = out.result
     assert (width, height) == (992, 672) and image.shape == (1, 672, 992, 3) and image.dtype == torch.float32
-    assert torch.allclose(image[0, 200, 300], torch.tensor([1.0, 0.0, 1.0]))
-    assert torch.allclose(image[0, 10, 10], torch.tensor([10, 120, 230]) / 255, atol=0.01)
+    assert torch.allclose(image[0, 200, 300], torch.tensor([200, 40, 10]) / 255, atol=0.02)      # the blue square is blurred away
+    assert torch.allclose(image[0, 10, 10], torch.tensor([200, 40, 10]) / 255, atol=0.01)
     assert image_2 is None and image_3 is None
     assert mask.shape == (1, 672, 992) and mask[0, 200, 300] == 1 and mask[0, 400, 600] == 1 and mask[0, 0, 0] == 0
     assert bboxes == [[{"x": 248, "y": 168, "width": 248, "height": 168}, {"x": 496, "y": 336, "width": 248, "height": 168}]]
@@ -81,6 +83,12 @@ def test_without_an_edit_everything_behind_it_sits_out():
         assert len(out.result) == len(Node.define_schema().outputs)
         assert all(isinstance(r, ExecutionBlocker) and r.message is None for r in out.result)
         assert "skipped" in out.ui["itl_note"][0]
+
+
+def test_a_wired_picture_shows_before_anything_is_drawn(folders):
+    out = _edit(image=torch.rand(1, 512, 768, 3))
+    assert out.ui["dims"] == [768, 512] and (folders / "temp" / out.ui["itl_source"][0]["filename"]).is_file()
+    assert out.ui["itl_note"]
 
 
 def test_protect_keeps_the_source_outside_the_edit():

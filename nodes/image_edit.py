@@ -8,7 +8,7 @@
 """Draw an edit on a picture; the node writes what Ideogram 4.6 needs for it.
 
 ``ITLIdeogram46ImageEdit`` turns boxes (Add / Change / Text / Remove) into the instruction caption and gives out the
-picture with the Remove areas painted over, sized for the model. ``ITLImageEditProtect`` takes the finished edit and
+picture with the Remove areas blurred away, sized for the model. ``ITLImageEditProtect`` takes the finished edit and
 puts the source back everywhere outside the boxes. The picture comes from the wire when one is connected, else it is
 the one stored with the node (the hidden ``picture`` widget, written by web/js/image_edit.js).
 Specification: docs/issues/2026-12-14-ideogram-image-edit.md.
@@ -100,7 +100,7 @@ with the part that makes the picture. Needs ComfyUI 0.48.0 or newer for the mode
                                  tooltip="ITL Image Edit Protect puts your original back everywhere outside the edits. Only "
                                          "works with that node behind VAE Decode, and not for an edit of the whole picture."),
                 io.Float.Input("max_megapixels", default=4.0, min=0.25, max=16.0, step=0.25,
-                               tooltip="Larger pictures are shrunk to this size before the edit. 4 is about 2048 x 2048."),
+                               tooltip="Larger pictures are shrunk to about this size before the edit. 4 is about 2048 x 2048."),
                 io.Image.Input("image", optional=True,
                                tooltip="The picture to edit. Connected, it is used instead of the one in the editor."),
                 io.Image.Input("image_2", optional=True, tooltip="A second picture, for 'the teapot from image 2'."),
@@ -120,7 +120,7 @@ with the part that makes the picture. Needs ComfyUI 0.48.0 or newer for the mode
             ],
             outputs=[
                 io.String.Output(display_name="prompt"),
-                io.Image.Output(display_name="image", tooltip="The picture for the model: sized, Remove areas painted over."),
+                io.Image.Output(display_name="image", tooltip="The picture for the model: sized, with a soft blur where something is removed."),
                 io.Image.Output(display_name="image_2"),
                 io.Image.Output(display_name="image_3"),
                 EditInfo.Output(display_name="edit_info", tooltip="For ITL Image Edit Protect."),
@@ -138,8 +138,11 @@ with the part that makes the picture. Needs ComfyUI 0.48.0 or newer for the mode
         boxes = lf.parse_json_list(elements_data)
         edits, whole = core.active_edits(boxes), instruction.strip()
         if not edits and not whole:                          # nothing asked for: everything behind this node sits out
-            note = "Nothing to edit yet, so this part was skipped. Draw an edit on the picture first."
-            return io.NodeOutput(*[ExecutionBlocker(None)] * OUTPUTS, ui={"itl_note": [note]})
+            ui = {"itl_note": ["Nothing to edit yet, so this part was skipped. Draw an edit on the picture first."]}
+            if image is not None:                            # but its picture is here now: show it, so it can be drawn on
+                source = _sized(image, max_megapixels)
+                ui.update(dims=[source.shape[1], source.shape[0]], itl_source=[_show(source)])
+            return io.NodeOutput(*[ExecutionBlocker(None)] * OUTPUTS, ui=ui)
         open_points = core.problems(boxes)
         if open_points:
             raise ValueError("ITL Ideogram 4.6 Image Edit: " + " ".join(open_points))
@@ -152,7 +155,7 @@ with the part that makes the picture. Needs ComfyUI 0.48.0 or newer for the mode
         ui = {"dims": [width, height]}
         if image is not None:
             ui["itl_source"] = [_show(source)]
-        return io.NodeOutput(prompt, _tensor(core.paint_removals(source, boxes)), *references, info,
+        return io.NodeOutput(prompt, _tensor(core.clear_removals(source, boxes)), *references, info,
                              torch.from_numpy(core.edits_mask(boxes, width, height)).unsqueeze(0),
                              lf.bbox_outputs([b for _, b in edits], width, height), width, height, ui=ui)
 

@@ -44,13 +44,21 @@ def test_broken_boxes_are_left_out():
     junk = [None, "x", {}, box(x="abc"), box(w=0), {"type": "add"}]
     assert core.active_edits(junk) == []
     assert core.tool({"type": "obj"}) == "change"                # a box pasted from a Prompt Builder
+    text_numbers = core.active_edits([box(x="0.1", desc="")])[0][1]
+    assert core.bbox_of(text_numbers) == [250, 100, 500, 350]
+
+
+def test_a_box_thinner_than_a_pixel_is_one_pixel():
+    for b in (box(w=0.0005), box(h=0.0001), box(x=1.0, w=0.00001), box(x=0.999, y=0.999, w=0.001, h=0.001)):
+        assert core.edit_area(b, 256, 256).sum() >= 1
 
 
 # ── sizes ──
 
 @pytest.mark.parametrize("size, mp, want", [
     ((1024, 1024), 4, (1024, 1024)), ((1000, 667), 4, (992, 672)), ((2048, 2048), 4, (2048, 2048)),
-    ((4000, 3000), 4, (2368, 1760)), ((200, 100), 4, (512, 256)), ((1536, 1024), 1, (1248, 832))])
+    ((4000, 3000), 4, (2368, 1760)), ((200, 100), 4, (512, 256)), ((1536, 1024), 1, (1248, 832)),
+    ((4032, 3024), 1, (1152, 896)), ((8000, 1000), 0.25, (2048, 256))])
 def test_target_size(size, mp, want):
     got = core.target_size(*size, mp)
     assert got == want and all(v % 32 == 0 and v >= 256 for v in got)
@@ -65,13 +73,26 @@ def test_resize_keeps_a_fitting_picture_and_the_value_range():
 
 # ── paint and mask ──
 
-def test_only_remove_is_painted_and_the_source_stays():
-    src = np.full((100, 200, 3), 0.5, np.float32)
-    out = core.paint_removals(src, [box("remove"), box("add", x=0.6, desc="a"), box("remove", x=0.6, y=0.6, disabled=True)])
-    assert (src == 0.5).all()
-    assert (out[25:50, 50:100] == [1, 0, 1]).all()
-    out[25:50, 50:100] = 0.5
-    assert (out == 0.5).all()
+def test_remove_blurs_the_thing_away_and_touches_nothing_else():
+    ramp = np.repeat(np.linspace(0.2, 0.8, 200, dtype=np.float32)[None, :, None], 100, 0).repeat(3, -1)   # a wall with a light fall-off
+    src = ramp.copy()
+    src[30:45, 60:90] = [1, 0, 0]                                # a red thing on it
+    keep = src.copy()
+    out = core.clear_removals(src, [box("remove"), box("add", x=0.6, desc="a"), box("remove", x=0.6, y=0.6, disabled=True)])
+    assert np.array_equal(src, keep) and out.dtype == np.float32
+    assert np.abs(out[25:50, 50:100] - ramp[25:50, 50:100]).max() < 0.01      # the wall goes on as if nothing had stood there
+    rest = np.ones((100, 200), bool)
+    rest[22:53, 47:103] = False
+    assert np.array_equal(out[rest], src[rest])
+    assert np.array_equal(core.clear_removals(src, [box("add", desc="a")]), src)
+
+
+def test_remove_at_the_border_and_over_the_whole_picture():
+    src = np.full((90, 130, 3), 0.3, np.float32)
+    src[:30, :40] = 1.0
+    assert np.abs(core.clear_removals(src, [box("remove", 0, 0, 0.35, 0.4)]) - 0.3).max() < 0.01
+    whole = core.clear_removals(src, [box("remove", 0, 0, 1, 1)])
+    assert np.isfinite(whole).all() and whole.shape == src.shape
 
 
 def test_a_brush_stroke_paints_the_stroke_not_the_box():
@@ -118,6 +139,20 @@ def test_protect_works_at_the_border_and_with_a_whole_picture_box():
     corner = core.protect(src, res, [box("remove", 0, 0, 0.25, 0.25)], match_colours=False)
     assert corner[0, 0, 0] == 1 and corner[63, 63, 0] == 0
     assert np.array_equal(core.protect(src, res, []), src)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_protect_an_edit_inside_another_leaves_no_patch(flip):
+    src = np.full((200, 200, 3), 0.5, np.float32)
+    boxes = [box("change", 0.2, 0.2, 0.6, 0.6, desc="a"), box("change", 0.45, 0.45, 0.1, 0.1, desc="b")]
+    out = core.protect(src, src + 0.04, boxes[::-1] if flip else boxes)
+    assert np.abs(out - 0.5).max() < 1e-6
+
+
+def test_protect_does_not_recolour_an_edit_that_changed_its_surroundings():
+    src = np.full((200, 200, 3), 0.5, np.float32)
+    res = np.zeros_like(src) + np.array([0.85, 0.2, 0.2], np.float32)
+    assert np.abs(core.protect(src, res, [box("change", 0.3, 0.3, 0.4, 0.4, desc="a red wall")])[100, 100] - [0.85, 0.2, 0.2]).max() < 1e-6
 
 
 def test_parse_picture():

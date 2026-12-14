@@ -18,6 +18,7 @@ What was measured (two seeds each, int8 model, ComfyUI 0.48.2):
 | remove one of five mugs: box in the caption | 4 of 10 clean |
 | remove: area painted over with magenta | 8 of 10; 9 of 10 with the source put back outside |
 | remove: circle line | 1 of 10; 10 of 10 with the source put back outside |
+| remove, as built: area blurred away from its surroundings, no words needed | 9 of 10, and a balloon from a clear sky 2 of 2 |
 
 ## What to build
 
@@ -25,12 +26,14 @@ What was measured (two seeds each, int8 model, ComfyUI 0.48.2):
 The third member of the shared box editor (a spec in `registerLayoutSpec`, as the MOSS builder is).
 
 - **Tools:** Add, Change, Text (drag a box, say what), Remove (drag a box, or a brush for odd shapes). The area of a
-  Remove is filled with magenta in the picture the model gets; the source itself is never changed.
+  Remove is filled softly from its surroundings in the picture the model gets; the source itself is never changed.
+  (Planned as magenta paint. While building it turned out that paint only works when the caption says what is behind it:
+  with a general sentence the model put a new mug into the gap, 4 of 10.)
 - **The picture gets in** by: a wire from Load Image (shows at once), drop / paste / Open in the editor, "Take last
   result", the new button in the Prompt Builder, and "Go on with this picture" after a run. A picture that came in
   without a wire is copied once into `input/itl_image_edit`, so a saved workflow finds it again.
 - **Whole picture** text field for edits of everything ("make it a snowy night").
-- **What the model gets:** the painted picture and the caption, on demand.
+- **What the model gets:** the picture with the removed things blurred away, and the caption, on demand.
 - **Undo** for edits and for a replaced picture.
 - **Run this edit:** queues only what hangs on this node, so a text-to-image part in the same workflow does not run again.
 - Outputs: `prompt`, `image` (painted, sized), `image_2`, `image_3` (sized references), `edit_info`, `mask`, `bboxes`,

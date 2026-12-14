@@ -40,6 +40,16 @@ t("only an instruction caption is ours", () => {
   assert.deepEqual(E.toLabels([{ type: "obj" }, { type: "character" }, { type: "text" }, { type: "remove" }]).map((b) => b.type), ["change", "change", "text", "remove"]);
 });
 
+t("a caption from elsewhere: line breaks and quotes in the words, broken strokes", () => {
+  const b = box("text", { text: "TWO\nLINES", desc: 'gold, like "old" signs' });
+  const back = E.importLayout(E.buildCaption([b])).boxes[0];
+  assert.equal(back.text, b.text); assert.equal(back.desc, b.desc + ".");
+  const ok = [[0, 0], [1, 1]];
+  for (const [strokes, want] of [["x", undefined], [[null, 3], undefined], [[[[0, "a"]]], undefined], [[ok, "x", [[0]]], [ok]]])
+    assert.deepEqual(E.toLabels([box("remove", { strokes, brush: 0.1 })])[0].strokes, want);
+  assert.equal(E.toLabels([box("remove", { strokes: [ok] })])[0].strokes, undefined);      // no pen width
+});
+
 t("strokes to a box and back, also after the box was moved", () => {
   const lines = [[[0.2, 0.5], [0.4, 0.6]], [[0.3, 0.3]]];
   const b = E.strokesToBox(lines, 0.1, 2);
@@ -49,6 +59,17 @@ t("strokes to a box and back, also after the box was moved", () => {
   near(E.boxToStrokes({ ...b, x: b.x + 0.1 }), lines.map((l) => l.map(([x, y]) => [x + 0.1, y])));
   const edge = E.strokesToBox([[[0, 0], [1, 1]]], 0.1, 1);
   assert.deepEqual([edge.x, edge.y, edge.w, edge.h], [0, 0, 1, 1]);
+});
+
+t("the soft fill continues a wall with a light fall-off", () => {
+  const w = 120, h = 80, px = new Float32Array(w * h * 4), hole = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, inside = x >= 40 && x < 70 && y >= 25 && y < 55;
+    px.set(inside ? [255, 0, 0, 255] : [x * 2, x * 2, x * 2, 255], i * 4); hole[i] = inside ? 1 : 0;
+  }
+  const out = E.softFill(px, hole, w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) assert.ok(Math.abs(out[(y * w + x) * 3 + k] - x * 2) < 3, `${x},${y}`);
+  assert.ok(E.softFill(new Uint8ClampedArray(30 * 30 * 4), new Uint8Array(900).fill(1), 30, 30).every(Number.isFinite));
 });
 
 t("thin keeps the ends and the shape of a slowly drawn curve", () => {

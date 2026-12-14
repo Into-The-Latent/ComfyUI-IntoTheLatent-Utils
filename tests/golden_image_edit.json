@@ -8,17 +8,17 @@
     {"id": "f", "type": "add", "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.1, "desc": "switched off", "text": "", "disabled": true},
     {"id": "g", "group": true, "name": "G", "x": 0, "y": 0, "w": 0.5, "h": 0.5},
     {"id": "h", "type": "add", "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.1, "desc": "unplaced", "text": "", "nobbox": true},
-    {"id": "i", "type": "text", "x": 0.4, "y": 0.4, "w": 0.125, "h": 0.06, "desc": "", "text": "Übergröße"}
+    {"id": "i", "type": "text", "x": 0.4, "y": 0.4, "w": 0.0625, "h": 0.0625, "desc": "", "text": "Übergröße"}
   ],
   "caption": {"instruction_caption": {
-    "high_level_instruction": "The same picture from image 1 with these changes: added: A red vintage bicycle standing on the cobbles; the text \"MOON \"CAFE\"\"; changed: The dog now wears a red knitted scarf; the painted thing gone; the painted thing gone; the text \"Übergröße\".",
+    "high_level_instruction": "The same picture from image 1 with these changes: added: A red vintage bicycle standing on the cobbles; the text \"MOON \"CAFE\"\"; changed: The dog now wears a red knitted scarf; one thing taken away, its spot empty; one thing taken away, its spot empty; the text \"Übergröße\".",
     "content_change_instructions": [
       {"type": "object_add", "bbox": [580, 720, 800, 980], "desc": "A red vintage bicycle standing on the cobbles."},
       {"type": "text_reference:text_modify", "bbox": [120, 60, 210, 310], "desc": "The text here now reads \"MOON \"CAFE\"\", same gold letters."},
       {"type": "object_reference:object_modify", "bbox": [600, 560, 760, 720], "desc": "The dog now wears a red knitted scarf."},
-      {"type": "object_remove", "bbox": [830, 70, 950, 170], "desc": "Remove the magenta paint on image 1; behind it is only what is around it, nothing else."},
-      {"type": "object_remove", "bbox": [800, 200, 900, 300], "desc": "Remove the magenta paint on image 1; behind it is only the cobbles, nothing else."},
-      {"type": "text_reference:text_modify", "bbox": [400, 400, 460, 525], "desc": "The text here now reads \"Übergröße\"."}
+      {"type": "object_remove", "bbox": [830, 70, 950, 170], "desc": "Nothing stands here any more. Clean up any remains of the thing and its shadow: only the bare background continues there, sharp and clean, no new object."},
+      {"type": "object_remove", "bbox": [800, 200, 900, 300], "desc": "Nothing stands here any more. Clean up any remains of the thing and its shadow: only the cobbles continues there, sharp and clean, no new object."},
+      {"type": "text_reference:text_modify", "bbox": [400, 400, 463, 463], "desc": "The text here now reads \"Übergröße\"."}
     ],
     "content_that_stay_the_same": [{"type": "background_reference", "desc": "Everything else of image 1 stays exactly as it is."}],
     "style_change_instructions": [],

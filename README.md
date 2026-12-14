@@ -116,8 +116,10 @@ into `input/itl_image_edit`, so a saved workflow finds it again. **Go on with th
 picture you edit next.
 
 - **Run this edit** runs only what hangs on this node, not the part of the workflow that made the picture.
-- **What the model gets** shows the painted picture and the caption. A Remove area is painted magenta in the copy for the
-  model; your picture is never changed.
+- **What the model gets** shows the picture and the caption. What you remove is already blurred away in the copy for the
+  model, so it only has to clean the spot up; your picture is never changed.
+- **Remove** next to similar things (one of five mugs): when something comes back, say what is behind it ("the empty shelf
+  and the green wall"), or try another seed.
 - **Undo** steps back through edits, texts and replaced pictures.
 - `image_2` / `image_3`: more pictures to take things from ("the teapot from image 2").
 - With nothing drawn and no instruction, the node and everything behind it is skipped.
