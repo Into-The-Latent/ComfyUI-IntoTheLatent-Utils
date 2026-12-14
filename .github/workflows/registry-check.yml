@@ -1,0 +1,87 @@
+name: Comfy registry check
+
+# Sends an email when the Comfy registry blocks the newest version of this pack. A blocked version is missing from the
+# version list in ComfyUI Manager, and the registry itself tells nobody. The email is GitHub's own "run failed" mail, so
+# the job fails on purpose: once per blocked version, not at every check.
+#
+# By hand (Actions tab, "Run workflow"): give a version, e.g. 1.15.0, to look at that one. A blocked one always fails
+# then, which is also how to test the email.
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to look at (empty: the newest one)"
+        default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/registry-check.yml"
+
+permissions: {}
+
+env:
+  NODE_ID: comfyui-intothelatent-utils
+
+jobs:
+  check:
+    name: Ask the registry
+    if: ${{ github.repository_owner == 'Into-The-Latent' }}
+    runs-on: ubuntu-latest
+    outputs:
+      alert: ${{ steps.ask.outputs.blocked == 'true' && (inputs.version != '' || steps.told.outputs.cache-hit != 'true') }}
+      version: ${{ steps.ask.outputs.version }}
+      reason: ${{ steps.ask.outputs.reason }}
+    steps:
+      - name: Read the status
+        id: ask
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          curl -sSf --retry 6 --retry-delay 20 --retry-all-errors --max-time 60 -o versions.json \
+            "https://api.comfy.org/nodes/$NODE_ID/versions?include_status_reason=true"
+          jq -c --arg wanted "$WANTED" '
+            [.[] | select(.status != "NodeVersionStatusDeleted") | select($wanted == "" or .version == $wanted)]
+            | sort_by(.createdAt) | last // error("no such version in the registry")
+            | {version, status, reason: ((.status_reason // "") | (fromjson? // .) | if type == "object" then (.message // "") else tostring end | gsub("\\s+"; " ") | .[0:300])}
+          ' versions.json > found.json
+          version=$(jq -r .version found.json); status=$(jq -r .status found.json); reason=$(jq -r .reason found.json)
+          case "$status" in
+            NodeVersionStatusActive)  blocked=false; says="passed, everybody can install it" ;;
+            NodeVersionStatusPending) blocked=false; says="still being checked, it can be installed meanwhile" ;;
+            *)                        blocked=true;  says="BLOCKED ($status)" ;;
+          esac
+          { echo "version=$version"; echo "status=$status"; echo "reason=$reason"; echo "blocked=$blocked"; } >> "$GITHUB_OUTPUT"
+          echo "Version $version: $says. ${reason:+Reason: $reason}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$version $status" > told.txt
+
+      # The cache only remembers which blocked version was reported already.
+      - name: Was this reported before?
+        id: told
+        if: ${{ steps.ask.outputs.blocked == 'true' && inputs.version == '' }}
+        uses: actions/cache@v4
+        with:
+          path: told.txt
+          key: registry-alert-${{ steps.ask.outputs.version }}-${{ steps.ask.outputs.status }}
+
+  alert:
+    name: Version ${{ needs.check.outputs.version }} is blocked in the Comfy registry
+    needs: check
+    if: ${{ needs.check.outputs.alert == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail on purpose, so GitHub sends the email
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          REASON: ${{ needs.check.outputs.reason }}
+        run: |
+          {
+            echo "## Version $VERSION is blocked in the Comfy registry"
+            echo "Reason given: ${REASON:-none}"
+            echo
+            echo "It is missing from the version list in ComfyUI Manager. All versions and reasons:"
+            echo "https://api.comfy.org/nodes/$NODE_ID/versions?include_status_reason=true"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Blocked in the Comfy registry::Version $VERSION is blocked. Reason given: ${REASON:-none}"
+          exit 1
