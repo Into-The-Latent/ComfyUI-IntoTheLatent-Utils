@@ -115,7 +115,7 @@ export function repointLoadedNodes(nodes, isInstalled) {
 }
 
 // Whether to show the notice for this load. An open dialog does not use up the workflow's turn: the notice then
-// comes with the workflow's next load (a tab switch, for example) instead of never.
+// comes the next time that workflow is opened instead of never.
 export function noticeDue(missingNodeTypes, key, dialogOpen, gate) {
   if (!missingMovedNodes(missingNodeTypes).length) return false;
   if (dialogOpen) return false;
