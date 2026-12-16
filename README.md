@@ -30,10 +30,8 @@ git clone https://github.com/Into-The-Latent/ComfyUI-IntoTheLatent-Utils
 ```
 
 Then install the pack's requirements (ComfyUI Manager does this for you; for a manual clone run
-`pip install -r requirements.txt` with ComfyUI's Python). The pack needs `soundfile` to import at
-all and the Whisper nodes need `librosa` for resampling; `transformers` comes with ComfyUI itself.
-The Breeze TTS model code ships inside the pack (see that section), so nothing is fetched from
-GitHub and `git` is not needed. It can coexist with
+`pip install -r requirements.txt` with ComfyUI's Python). The pack only needs Pillow and NumPy, which
+come with ComfyUI anyway. It can coexist with
 ComfyUI-KJNodes — both Ideogram 4 nodes run side by side without conflict.
 
 ## Nodes
@@ -526,88 +524,12 @@ Both nodes assume **one KSampler** in the workflow. Multi-sampler graphs (e.g. a
 two KSamplers) aren't disambiguated by the trace; wire the Advanced node's override sockets in that
 case.
 
-### ITL Breeze TTS (Loader, Voice Clone / Design / Direction)
+### Breeze TTS and Whisper (moved)
 
-Text-to-speech with [Breeze TTS 2](https://github.com/breezeblue-ai/breeze-tts) (BreezeBlue, 3B,
-English + Chinese). Three modes, each as a Normal and an Advanced node:
-
-- **Voice Clone** — `reference_audio` + its exact `reference_text` → speak `text` in that voice.
-- **Voice Design** — describe the voice in `instruction` ("a calm, deep male voice"); no reference.
-- **Voice Direction** — reference audio + transcript + an `instruction` for tone, pace, emotion.
-
-`reference_text` must be the clip's exact transcript — **ITL Whisper Transcribe** (below) produces it
-from the reference audio.
-
-Inline vocal events work in the text: `(laugh)`, `(sigh)`, `(clears throat)`; Chinese `[笑]`, `[叹气]`.
-Advanced nodes add `temperature`, `top_k`, `top_p`, `repetition_penalty`, `max_new_tokens`
-(defaults equal the Normal nodes). `cfg_scale` (Design / Direction only) defaults to 4.0; Voice
-Clone has no CFG — its prompt template has no negative branch.
-
-**First run** downloads the weights (~7.2 GB) from Hugging Face into `models/breeze_tts/Breeze-TTS-2/`.
-Needs an NVIDIA GPU with about 8.5 GiB of VRAM.
-
-**`fast_path`** on the loader is on by default. It replays the three stages that run once per audio frame
-(backbone, depth decoder, codec) as captured CUDA graphs instead of sending every small step from Python.
-The audio is the same: the sampled tokens are identical to the slow path for the same seed, and the memory
-use is the same. Measured on an RTX 5090 on Windows with transformers 5.15, Voice Direction with CFG: 0.55 s
-of work per second of speech instead of 9.6 s. The first clip after loading the model, or after a change of
-Advanced sampling settings, takes about 7 s longer while the graphs are captured. It runs under ComfyUI's
-default GPU memory allocator (cudaMallocAsync) and under the native one (`--disable-cuda-malloc`). Nothing is compiled, so
-no compiler is needed. It runs on transformers 4.57, 5.3 and 5.15 (tested on 5.3 and 5.15). Where the
-installed transformers cannot do it, the loader says so once in the console and uses the slow path.
-Workflows saved before this version keep their `fast_path` off: switch it on in the loader.
-
-On transformers 4.57.x, reference clips over 10 seconds encode differently than in pack versions before
-1.14.1: the voice-clone encoder now applies the same attention window on every transformers version, as
-transformers 5 already did.
-
-**Freeing VRAM:** the loaded model stays resident between runs so repeated generations are fast, and
-ComfyUI's own model manager cannot evict it. If an image or video model runs later in the same
-workflow, turn on `unload_after` on the generate node (or wire the audio through **ITL Breeze TTS
-Unload**); the next Breeze node reloads the weights (~20 s).
-
-The model code ships inside this pack: `vendor/breeze-tts` is our fork of
-`breezeblue-ai/breeze-tts` (tag `comfyui-v1.14`, Apache-2.0; provenance and re-sync steps in
-`vendor/breeze-tts/VENDORED.md`), which works with transformers 4.57–5.x. Nothing is installed from
-GitHub, so `git` is not needed and the Comfy registry's scanner accepts the pack (versions 1.8.0–1.9.1
-were hidden from ComfyUI Manager because they pulled the fork by URL). Requirements: transformers
->= 4.57 (< 6), torch >= 2.7. **The install never upgrades or replaces torch:** the pack declares no
-torch dependency at all, so your existing CUDA build stays exactly as it is. pip may still move
-transformers within 4.57–5.x, and the nodes work on all of it. If your torch is older than 2.7 the nodes say so at load time instead of pip swapping it for a
-CPU-only wheel. If the nodes report that Breeze's dependencies are missing, run ComfyUI Manager's
-*Try fix* on this pack.
-
-**License:** the node code is GPL-3.0 like the rest of this pack; the vendored model code is
-Apache-2.0; the Breeze weights are *research and non-commercial* (BreezeBlue Research and
-Non-Commercial License).
-
-### ITL Whisper Transcribe (Loader + Audio to Text)
-
-Speech-to-text with [OpenAI Whisper](https://github.com/openai/whisper) through `transformers`.
-Two nodes:
-
-- **ITL Whisper Loader** — picks the model (`large-v3-turbo` default, `large-v3`, `medium`,
-  `small`, `base`, `tiny`) and the device (`auto` / `cuda` / `cpu`).
-- **ITL Whisper Transcribe** — `AUDIO` in, transcript `STRING` out. `language` is `auto` or a
-  fixed code (pick one when detection guesses wrong). `unload_after` frees the model.
-
-Built to feed the Breeze TTS Clone / Direction nodes' `reference_text`, but it is a general
-transcription node: stereo is downmixed, any sample rate is accepted, and clips longer than 30 s
-are transcribed with sequential long-form decoding. Whisper's punctuation and casing are
-used as-is. For Chinese, Whisper writes simplified or traditional characters depending on the
-audio; check the text before using it as a Breeze transcript.
-
-One Whisper model stays resident at a time: two loaders with different models in one workflow
-reload on every run.
-
-**First run** downloads the checkpoint from Hugging Face into `models/whisper/whisper-<model>/`
-(only the safetensors + tokenizer files: `large-v3-turbo` 1.6 GB, `large-v3` 3.1 GB, `medium` 3.1 GB,
-`small` 1 GB, `base` 290 MB, `tiny` 150 MB). Runs in fp16 on CUDA (`large-v3-turbo` ≈ 2 GiB VRAM,
-`large-v3` ≈ 3.5 GiB) or fp32 on CPU. Whisper and Breeze can be resident together (≈ 10 GiB).
-
-No install beyond the pack's `requirements.txt`: Whisper runs on `transformers` (>= 4.57, shipped
-with ComfyUI) and resamples with `librosa` (in `requirements.txt`). Whisper weights are Apache 2.0;
-the node code is GPL-3.0 like the rest of this pack.
+The Breeze TTS (text to speech, voice cloning) and Whisper (transcription) nodes now live in their own
+pack, [ComfyUI-IntoTheLatent-Speech](https://github.com/Into-The-Latent/ComfyUI-IntoTheLatent-Speech#installation).
+They keep their names, so your workflows and your downloaded models work as before once that pack is
+installed. When you open a workflow that uses them without it, this pack shows a short note with the link.
 
 ## Credits & License
 
@@ -618,7 +540,7 @@ that same editor are derived from [**ComfyUI-KJNodes**](https://github.com/kijai
 **Kijai** (GPL-3.0). Huge thanks to Kijai for that original work — the derived files retain their attribution.
 
 Everything else in this pack — the **Ideogram 4** and **MOSS-Image Style Wizards**, the **Resolution Selector**, the
-**Prompt Batch** node, the **Save Metadata (Civitai)** nodes, the **Multi Loaders**, the **Breeze TTS** nodes
-and the **Whisper** nodes — is original development by **Into The Latent**.
+**Prompt Batch** node, the **Save Metadata (Civitai)** nodes and the **Multi Loaders** — is original development by
+**Into The Latent**.
 
 Because the pack includes Kijai's GPL-3.0 code, the whole pack is released under **GPL-3.0** as well.
