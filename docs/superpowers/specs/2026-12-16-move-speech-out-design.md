@@ -56,7 +56,7 @@ Apache-2.0 with its own `LICENSE` and `NOTICE`).
 - **Requirements:** only `pillow>=10.3.0` and `numpy>=1.25` remain.
 - **Guard test:** fails if a published Python file imports `transformers`, `huggingface_hub`, `librosa` or
   `soundfile`, or if a `vendor` folder comes back. The existing registry checks stay.
-- **`.comfyignore`:** `tests/`, `docs/` and `conftest.py` are no longer sent to the registry.
+- **`.comfyignore`:** `tests/`, `docs/`, `conftest.py` and `.github/` are no longer sent to the registry.
 - **README:** the speech sections become one short section that links to the new pack.
 
 ### The notice
@@ -75,6 +75,8 @@ Apache-2.0 with its own `LICENSE` and `NOTICE`).
   changed from `cnr_id: comfyui-intothelatent-utils` to `aux_id: Into-The-Latent/ComfyUI-IntoTheLatent-Speech`
   and the old `ver` is removed, also inside subgraphs. Otherwise ComfyUI would offer this pack, which no
   longer has the nodes. Nodes that are installed are left alone.
+- API-format workflows never pass through `beforeConfigureGraph`; for them the missing-node entries and the
+  placeholder nodes are pointed at the new pack in `afterConfigureGraph`, before ComfyUI shows its own panel.
 
 ## Order of work
 

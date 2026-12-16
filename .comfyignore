@@ -1,3 +1,4 @@
 tests/
 docs/
 conftest.py
+.github/

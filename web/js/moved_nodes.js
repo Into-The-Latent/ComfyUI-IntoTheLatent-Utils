@@ -5,8 +5,11 @@
  * the same node IDs. Two graph-load hooks, each inside try/catch so they can never stop a workflow from opening:
  *   • beforeConfigureGraph - points the saved origin of moved nodes that are not installed at the new pack, before
  *     ComfyUI collects the missing nodes (otherwise ComfyUI would offer this pack, which no longer has them).
- *   • afterConfigureGraph - when moved nodes are missing, shows one dialog with the install page of the new pack,
- *     once per workflow until the page is reloaded (ComfyUI also reloads the graph on undo, redo and tab switches).
+ *   • afterConfigureGraph - first, on every load, points ComfyUI's missing-node entries and the placeholder nodes at
+ *     the new pack: API-format workflows never pass through beforeConfigureGraph. Then, when moved nodes are
+ *     missing, shows one dialog with the install page of the new pack, once per workflow until the page is reloaded
+ *     (ComfyUI also reloads the graph on undo, redo and tab switches). A load while the dialog is open does not use
+ *     up that workflow's turn.
  * The dialog only opens a link or copies it. Nothing is fetched or installed. The logic lives in moved_nodes_core.js.
  */
 import * as C from "./moved_nodes_core.js";
@@ -119,22 +122,35 @@ function showMovedDialog() {
   openBtn.focus();
 }
 
+// Installed means registered with LiteGraph; without LiteGraph's list nothing is touched.
+function isInstalled(type) {
+  const registered = window.LiteGraph?.registered_node_types;
+  return !registered || type in registered;
+}
+
 app.registerExtension({
   name: "ITL.MovedNodes",
 
   beforeConfigureGraph(graphData) {
     try {
-      const registered = window.LiteGraph?.registered_node_types;
-      C.repointMovedNodes(graphData, (type) => !registered || type in registered);
+      C.repointMovedNodes(graphData, isInstalled);
     } catch (e) {
       console.error("[ITL MovedNodes] could not update the moved nodes' origin:", e);
     }
   },
 
   afterConfigureGraph(missingNodeTypes, appArg, context) {
+    // API-format workflows: ComfyUI shows its missing-nodes panel from this same array after this hook, and saves
+    // the placeholders' properties. An API workflow is flat, so the graph's top-level nodes are all there is.
     try {
-      if (!C.missingMovedNodes(missingNodeTypes).length) return;
-      if (!showOnce(context?.graph?.id ?? appArg?.graph?.id)) return;
+      C.repointMissingEntries(missingNodeTypes);
+      const graph = context?.graph ?? appArg?.graph;
+      C.repointLoadedNodes(Array.from(graph?.nodes ?? graph?._nodes ?? []), isInstalled);
+    } catch (e) {
+      console.error("[ITL MovedNodes] could not update the missing nodes' origin:", e);
+    }
+    try {
+      if (!C.noticeDue(missingNodeTypes, context?.graph?.id ?? appArg?.graph?.id, !!openOverlay, showOnce)) return;
       showMovedDialog();
     } catch (e) {
       console.error("[ITL MovedNodes] could not show the moved-nodes notice:", e);
