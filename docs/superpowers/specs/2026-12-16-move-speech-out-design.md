@@ -1,6 +1,6 @@
 # Move the Breeze TTS and Whisper nodes into their own pack
 
-Status: waiting for approval (2026-12-16)
+Status: approved 2026-12-16. The new repo starts private and becomes public once the user has tested it.
 
 ## Why
 
@@ -68,7 +68,8 @@ Apache-2.0 with its own `LICENSE` and `NOTICE`).
 - When a workflow opens and one of them is not installed, one dialog appears, however many are missing.
   It says that the nodes moved, that the workflow and downloaded models stay as they are, and offers
   **Open install page**, **Copy link** and **Close**.
-- It appears once per workflow load and never when the new pack is installed.
+- It appears once per workflow until the page is reloaded, because ComfyUI also reloads the graph on undo and on
+  tab switches. It never appears when the new pack's nodes are loaded.
 - It only opens a link. It never installs or downloads anything.
 - Before ComfyUI collects the missing nodes (`beforeConfigureGraph`), the remembered origin of these nodes is
   changed from `cnr_id: comfyui-intothelatent-utils` to `aux_id: Into-The-Latent/ComfyUI-IntoTheLatent-Speech`
