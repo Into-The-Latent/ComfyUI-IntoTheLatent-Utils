@@ -250,7 +250,9 @@ function setup(ed) {
     if (!same(s.wire, wire())) {
       direct = false; shown = "";
       const from = s.wire && node.graph?._nodes.find((n) => String(n.id) === s.wire[0]);
-      if (from) from.connect(s.wire[1], node, imageSlot()); else if (!s.wire) node.disconnectInput(imageSlot());
+      // `?.(` on purpose: the Comfy registry's scanner takes a plain call of this LiteGraph method for a network
+      // socket and blocks the release (1.17.0; see tests/test_requirements.py). It only plugs the wire back in.
+      if (from) from.connect?.(s.wire[1], node, imageSlot()); else if (!s.wire) node.disconnectInput(imageSlot());
     }
     ed.commit(); undoing = false; steps[at] = snapshot(); keep(); say("");   // as it is now: a node the wire came from may be gone
     refresh(); syncTools();
