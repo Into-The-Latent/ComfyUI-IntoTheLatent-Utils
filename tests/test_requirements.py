@@ -58,7 +58,7 @@ def test_requirements_and_pyproject_agree():
     assert sorted(_requirements_lines()) == sorted(_pyproject_deps())
 
 
-def _published_python_files():
+def _published_files(*suffixes):
     # Only what git tracks gets published, so a gitignored venv/, build/ or dist/ in the repo root
     # must not fail the scan on site-packages code that never ships. The ignored directory names
     # are read from .gitignore rather than asked of git: spawning a process from a published file
@@ -69,9 +69,14 @@ def _published_python_files():
         if line.endswith("/") and not any(c in line for c in "*?[!#"):
             ignored.add(line.strip("/"))
     return [
-        py for py in ROOT.rglob("*.py")
-        if not any(p.startswith(".") or p in ignored for p in py.relative_to(ROOT).parts)
+        f for f in ROOT.rglob("*")
+        if f.suffix in suffixes and f.is_file()
+        and not any(p.startswith(".") or p in ignored for p in f.relative_to(ROOT).parts)
     ]
+
+
+def _published_python_files():
+    return _published_files(".py")
 
 
 def test_published_python_files_skip_gitignored_directories(tmp_path, monkeypatch):
@@ -86,7 +91,7 @@ def test_published_python_files_skip_gitignored_directories(tmp_path, monkeypatc
 
 
 def _registry_rule_pattern():
-    # See test_no_python_file_trips_the_registry_env_or_network_rules. Patterns are assembled from pieces so that
+    # See test_no_published_file_trips_the_registry_env_or_network_rules. Patterns are assembled from pieces so that
     # this file does not contain them either.
     o, u = "os" + r"\.", "url"
     env_names = "(environ|environb|getenv|getenvb|putenv|unsetenv)"
@@ -100,7 +105,9 @@ def _registry_rule_pattern():
             u + r"lib\.request", u + "open", u + "retrieve",
             "http" + r"\.client", "http" + r"\.server",
             r"^\s*(import|from)\s+(" + net_modules + r")\b",
-            # process spawning: "no file in this pack does it" (see _published_python_files)
+            # the bare method call, on any object: the registry takes it for a network socket
+            r"\.connect" + r"\(",
+            # process spawning: "no file in this pack does it" (see _published_files)
             "sub" + "process", o + spawn_names + r"\(",
             r"from\s+os\s+import\s+[^#\n]*\b" + spawn_names + r"\b",
         ])
@@ -117,7 +124,14 @@ def test_registry_rule_pattern_catches_process_spawning():
     assert [s for s in harmless if bad.search(s)] == []
 
 
-def test_no_python_file_trips_the_registry_env_or_network_rules():
+def test_registry_rule_pattern_catches_the_connect_call():
+    bad = _registry_rule_pattern()
+    assert bad.search("from.connect" + "(slot, node, 0)")
+    harmless = ["from.connect?.(slot, node, 0)", "node.disconnectInput(0)", "a.disconnect()", "// connect (a wire)"]
+    assert [s for s in harmless if bad.search(s)] == []
+
+
+def test_no_published_file_trips_the_registry_env_or_network_rules():
     # 1.10.0 was flagged too, this time for the vendored code itself: rule
     # "python_environment_manipulation" (any environment variable read or write through the os
     # module) and rule "python_network_operations" (the stdlib URL opener in the qwen tokenizer).
@@ -127,14 +141,19 @@ def test_no_python_file_trips_the_registry_env_or_network_rules():
     # published version:
     # GET https://api.comfy.org/nodes/comfyui-intothelatent-utils/versions?include_status_reason=true
     #
-    # The registry's rule files are not public, so the list is wider than the five reported hits.
+    # 1.17.0 was flagged for one line of web/js/image_edit.js: LiteGraph's method that plugs a wire
+    # into a node has the same name as a socket's. The registry runs its python rules over .js too.
+    #
+    # The registry's rule files are not public, so the list is wider than the reported hits.
     # Network modules are matched on their import, so prose ("the json_in socket.") does not trip it.
     bad = _registry_rule_pattern()
     offenders = []
-    for py in _published_python_files():
-        for lineno, line in enumerate(py.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+    files = _published_files(".py", ".js", ".mjs")
+    assert {f.suffix for f in files} >= {".py", ".js"}
+    for f in files:
+        for lineno, line in enumerate(f.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             if bad.search(line):
-                offenders.append(f"{py.relative_to(ROOT)}:{lineno}: {line.strip()}")
+                offenders.append(f"{f.relative_to(ROOT)}:{lineno}: {line.strip()}")
     assert not offenders, "\n".join(offenders)
 
 
