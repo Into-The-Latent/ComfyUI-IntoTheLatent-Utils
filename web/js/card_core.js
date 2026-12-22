@@ -1305,6 +1305,13 @@ export function pictureSubfolder(deckName, folderName) {
   return `itl_cards/${part(deckName)}/${part(folderName)}`;
 }
 
+/** How many names a list of files has more than once, whatever their endings are: only the first of each can be found. */
+export function namesTwice(files) {
+  const counts = new Map();
+  for (const file of files) counts.set(plainName(stem(file.name)), (counts.get(plainName(stem(file.name))) ?? 0) + 1);
+  return [...counts.values()].filter((count) => count > 1).length;
+}
+
 /** The picture columns whose picture is not stretched over its box: the art of a card, not its frame. */
 export const artColumns = (layout) => [...new Set(pictureFields(layout).filter((field) => own(field, "fit") !== "fill").map((field) => field.takes))];
 

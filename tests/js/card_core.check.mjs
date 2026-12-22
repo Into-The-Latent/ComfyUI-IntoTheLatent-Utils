@@ -624,6 +624,11 @@ t("the place of a folder in ComfyUI's input folder", () => {
   assert.match(places[12], /^itl_cards\/d\/x{60}-[0-9a-f]{6}$/);
 });
 
+t("names that occur twice in a folder", () => {
+  assert.equal(C.namesTwice(["a.png", "A.jpg", "a.webp", "b.png", "B.PNG", "c.png", "c.png.png"].map((name) => F(name))), 2);
+  assert.equal(C.namesTwice([]), 0);
+});
+
 t("the columns with art, and the column a card is named by", () => {
   assert.deepEqual(C.artColumns(layout("creature-duel")), ["art"]);                 // not the frame, it is stretched
   assert.deepEqual([C.artColumns(layout("party-quiz")), C.artColumns(null)], [[], []]);

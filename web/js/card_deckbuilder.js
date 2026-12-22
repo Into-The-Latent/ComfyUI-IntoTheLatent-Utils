@@ -6,6 +6,8 @@
  * Card Layout wired into `layout`. The bar on top keeps decks as files (fileBar in web/js/card_ui.js), in itl/cards/decks/ of
  * ComfyUI's user folder, and reads and writes them as CSV; "Read from JSON" takes the cards from the node wired into `json_in`.
  * "Make this card" runs the ITL Card Composers behind the node for the chosen card, and nothing else of the workflow.
+ * Above the list stand the folders the deck takes its pictures from (web/js/card_pictures.js); a picture column is a picker
+ * of the pictures in its folder.
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -24,8 +26,9 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { ask, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, starterDecks, statusLine } from "./card_ui.js";
-import { drawCard, samplePictures } from "./card_draw.js";
+import { ask, assetUrl, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, popover, starterDecks, statusLine } from "./card_ui.js";
+import { drawCard } from "./card_draw.js";
+import { deckPictures, entryOf, fileUrl, partOf, pickFiles, pickFolder, rememberFolder, rereadFolder, uploadPictures } from "./card_pictures.js";
 import { downstreamNodes, flowOf, isRoot, rootGraph } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
@@ -41,6 +44,9 @@ const LINE = 20, BOX_EDGE = 12;         // of a text box in px: the height of a 
 const LINES = { cards: [5, 12], table: [3, 8] };                // of a text box: at least, and at most before it scrolls
 const GUESSED_HEIGHT = { cards: 330, table: 84 };               // of a card that has not been built yet
 const MOST_NAMED = 300;                 // characters of a text from a file in a line of the node
+const MOST_FOLDERS = 20;                // of a deck, as read_deck has it
+const FOLDER_THUMBS = 7;                // pictures shown in the line of a folder
+const MOST_TILES = 60;                  // pictures shown at a time to choose from: each is the whole file, there is no small one
 
 const FONT = `-apple-system,"Segoe UI",Roboto,sans-serif`;
 injectStyle("itl-card-deck-style", `
@@ -99,6 +105,38 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck td[data-kind]{min-width:120px}
   .itl-card-deck td[data-kind=icons]{min-width:150px}
   .itl-card-deck td[data-kind=long]{min-width:334px}
+  .itl-card-deck-pics{display:flex;flex-direction:column;gap:4px;padding:6px 8px;background:#262625;border:1px solid #3d3d3b;border-radius:8px}
+  .itl-card-deck-folder{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px}
+  .itl-card-deck-folder>b{flex:0 0 52px;max-width:140px;font-weight:600;color:#ddd;overflow-wrap:anywhere}
+  .itl-card-deck-folder>b.wide{flex-basis:auto}
+  .itl-card-deck-from{min-width:0;overflow-wrap:anywhere;font:12px/1.4 Consolas,monospace;color:#f0c674}
+  .itl-card-deck-thumbs{display:flex;gap:2px;margin-left:auto}
+  .itl-card-deck-thumbs>*{width:22px;height:22px;border-radius:3px}
+  .itl-card-deck-folder>.itl-card-hint.twice{flex:1 0 100%;color:#e0a030}
+  .itl-card-deck-thumb{flex:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden;background:#333;
+    color:#888;font-size:10px;line-height:1.2;text-align:center}
+  .itl-card-deck-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .itl-card-deck-thumb.icon img{object-fit:contain}
+  .itl-card-deck-left>.itl-card-deck-thumb{width:64px;height:64px;border:1px solid #444;border-radius:5px}
+  .itl-card-deck-left.pic{width:64px}
+  .itl-card-deck td>.itl-card-deck-thumb{width:30px;height:30px;border-radius:3px;font-size:0}
+  .itl-card-deck-picture{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;min-width:0;min-height:30px;padding:2px 7px 2px 3px;
+    background:#1e1e1e;color:#e6e6e6;border:1px solid #4b4b4b;border-radius:5px;font:13px/1.3 ${FONT};text-align:left;cursor:pointer}
+  .itl-card-deck-picture:hover{border-color:#777}
+  .itl-card-deck-picture:focus-visible{outline:none;border-color:#e0a030}
+  .itl-card-deck-picture .itl-card-deck-thumb{width:24px;height:24px;border-radius:3px}
+  .itl-card-deck-picture .words{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .itl-card-deck-picture i{display:block;font:11px/1.3 ${FONT};color:#e0a030;overflow:hidden;text-overflow:ellipsis}
+  .itl-card-deck-picture.none .words{color:#888}
+  .itl-card-deck-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;max-height:350px;overflow:auto;overscroll-behavior:contain;margin:8px 0 5px;outline:none}
+  .itl-card-deck-tile{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:4px 2px;background:none;border:1px solid transparent;
+    border-radius:6px;color:#ddd;font:11px/1.25 ${FONT};cursor:pointer}
+  .itl-card-deck-tile:hover,.itl-card-deck-tile:focus-visible{background:#3a3a3a;outline:none}
+  .itl-card-deck-tile.on{border-color:#e0a030}
+  .itl-card-deck-tile .itl-card-deck-thumb{width:64px;height:64px;border-radius:4px}
+  .itl-card-deck-tile .words{width:100%;max-height:2.5em;overflow:hidden;overflow-wrap:anywhere;text-align:center}
+  .itl-card-deck-wide{display:block;width:100%;margin-top:6px}
+  .itl-card-deck td[data-kind=picture]{min-width:160px}
   .itl-card-deck-empty{padding:12px;text-align:center;color:#999;border:1px dashed #4b4b4b;border-radius:7px}
   .itl-card-deck-foot{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
   .itl-card-deck-row{display:flex;gap:7px}
@@ -212,6 +250,30 @@ function keepStep() {
 const shortened = (text) => { const [start, isCut] = C.cutText(text, MOST_NAMED); return isCut ? `${start}...` : start; };
 const counted = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+// ---------- pictures ----------
+const COLUMN_LABELS = { art: "Art", frame: "Frames", icons: "Icons" };
+const labelOf = (column) => (Object.hasOwn(COLUMN_LABELS, column) ? COLUMN_LABELS[column] : C.quoted(column.charAt(0).toUpperCase() + column.slice(1)));
+const folderWord = (column) => (column === "frame" ? "frames" : "art");       // as in the sentence of drawCard
+
+/** A small picture, loaded when it comes into sight; without an address the words instead. */
+function setThumb(box, url, words = "") {
+  const shows = url ?? `: ${words}`;
+  if (box.itlShows === shows) return;
+  box.itlShows = shows;
+  const img = url ? Object.assign(el("img"), { alt: "", loading: "lazy", decoding: "async", draggable: false }) : null;
+  if (img) img.src = url;
+  box.replaceChildren(...(img ? [img] : words ? [words] : []));
+}
+
+function thumb(url, title = "", cls = "") {
+  const box = el("span", `itl-card-deck-thumb ${cls}`, null, title);
+  setThumb(box, url);
+  return box;
+}
+
+// "a.png, b.png, c.png and 4 more"
+const firstThree = (texts) => texts.slice(0, 3).join(", ") + (texts.length > 3 ? ` and ${texts.length - 3} more` : "");
+
 // ---------- deck files ----------
 // The text of a deck as a node holds it when its file has a name: with that name in it, and every value as text.
 function namedDeck(text, name) {
@@ -241,7 +303,8 @@ function readSheet(text) {
 // ---------- the editor of one node ----------
 class DeckEditor {
   constructor(node, widget) {
-    Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null });
+    Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
+      foldersLook: "", isReading: false, isGone: false, panel: null });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -271,6 +334,7 @@ class DeckEditor {
     const onKey = (e) => this.key(e);
     window.addEventListener("keydown", onKey, true);
     chainCallback(node, "onRemoved", () => {
+      this.isGone = true;
       app.api.removeEventListener("executed", onRun);
       window.removeEventListener("keydown", onKey, true);
       clearTimeout(this.rest);
@@ -378,6 +442,7 @@ class DeckEditor {
 
   // ----- the parts that stay -----
   build() {
+    this.folders = el("div", "itl-card-deck-pics");
     this.tools = el("div", "itl-card-deck-tools");
     const views = el("div", "itl-card-deck-views");
     this.viewButtons = { cards: this.button("Cards", "One block per card, with room for long texts", () => this.setView("cards")),
@@ -414,7 +479,7 @@ class DeckEditor {
     this.add.style.flex = "2";
     this.make = this.button("\u25b6 Make this card", "Runs only the ITL Card Composer, for the chosen card", () => this.makeChosen());
     this.actions.append(this.add, this.make);
-    this.inner.append(this.tools, this.main, this.foot, this.actions);
+    this.inner.append(this.folders, this.tools, this.main, this.foot, this.actions);
   }
 
   button(text, title, run) {
@@ -509,6 +574,7 @@ class DeckEditor {
     clearTimeout(this.rest);
     this.files.refresh();
     this.drawMadeWith();
+    this.drawFolders();
     this.drawFoot();
     this.showSample();
   }
@@ -618,7 +684,8 @@ class DeckEditor {
   redraw() {
     const layout = upstreamLayout(this.node), [columns] = this.columnsOf(this.cards);
     this.columns = columns.map((name) => ({ name, kind: C.cellKind(layout, name), choices: C.choices(layout, name) }));
-    const look = JSON.stringify([this.view, this.columns]);
+    this.artColumn = C.artColumns(layout)[0] ?? null;       // the one a card shows at the start of its line
+    const look = JSON.stringify([this.view, this.columns, this.artColumn]);
     if (look !== this.look) this.blocks.clear();            // the cards have to be built anew
     this.look = look;
     for (const [view, button] of Object.entries(this.viewButtons)) button.classList.toggle("on", view === this.view);
@@ -627,6 +694,7 @@ class DeckEditor {
     const jsonLink = this.node.inputs?.find((i) => i.name === "json_in")?.link ?? null;
     if (jsonLink !== this.jsonLink) [this.jsonLink, this.jsonIn] = [jsonLink, ""];             // what came through another wire
     this.fromJson.style.display = jsonLink === null ? "none" : "";
+    this.drawFolders();
     this.drawList();
     this.drawFoot();
     this.drawDraft();
@@ -668,7 +736,7 @@ class DeckEditor {
       else this.noLayout.replaceChildren("Wire an ITL Card Layout into ", el("code", "", "layout"), " to see the card.");
       return;
     }
-    const wrong = drawCard(this.pic, layout, card, DRAFT_WIDTH, samplePictures).map((w) => w.message);
+    const wrong = drawCard(this.pic, layout, card, DRAFT_WIDTH, deckPictures(this.deck)).map((w) => w.message);
     this.about.replaceChildren(el("b", "", shortened(C.cardLabel(card, this.node._cardChosen))),
       `Card ${this.node._cardChosen + 1} of ${this.cards.length}`,
       ...(wrong.length ? [el("div", "", shortened(`\u26a0 ${wrong[0]}${wrong.length > 1 ? ` (and ${wrong.length - 1} more)` : ""}`), wrong.join("\n"))] : []));
@@ -678,6 +746,258 @@ class DeckEditor {
   showSample() {
     const layoutNode = upstreamLayoutNode(this.node);
     if (layoutNode && deckbuildersBehind(layoutNode)[0] === this.node) layoutNode._cardLayoutEditor?.takeSample();
+  }
+
+  // ----- the folders with the pictures -----
+  drawFolders() {
+    const layout = upstreamLayout(this.node), columns = this.deck ? C.pictureSources(layout, this.cards) : [];
+    const lines = columns.map((column) => ({ column, part: partOf(this.deck, column) }));
+    const look = JSON.stringify([Boolean(layout), Boolean(this.deck), this.isReading, C.artColumns(layout),
+      lines.map(({ column, part }) => [column, part && { ...part, files: [part.files.length, C.namesTwice(part.files), part.files.slice(0, FOLDER_THUMBS)] }])]);
+    if (look === this.foldersLook) return;
+    this.foldersLook = look;
+    this.folders.style.display = this.deck ? "" : "none";
+    if (!columns.length) {
+      const words = layout ? "This layout uses no pictures and no icons." : "The folders for the pictures show up here when a layout is wired in.";
+      this.folders.replaceChildren(el("div", "itl-card-hint", words));
+      return;
+    }
+    this.folders.replaceChildren(...lines.map(({ column, part }) => this.folderLine(column, part)));
+    if (C.artColumns(layout).length) {
+      const row = el("div", "itl-card-deck-folder"), match = this.button("Match pictures to cards by name", "", () => this.matchPictures());
+      match.disabled = this.isReading;
+      row.append(match, el("span", "itl-card-hint", "A picture named like a card's id or name is set for that card."));
+      this.folders.append(row);
+    }
+  }
+
+  folderLine(column, part) {
+    const line = el("div", "itl-card-deck-folder"), files = part?.files ?? [], thumbs = el("span", "itl-card-deck-thumbs"), twice = C.namesTwice(files);
+    thumbs.append(...files.slice(0, FOLDER_THUMBS).map((file) => thumb(fileUrl(part, file), C.quoted(file.name), column === "icons" ? "icon" : "")));
+    const choose = this.button("Choose folder\u2026", "", () => this.openPlace(column, choose));
+    const again = this.button("\u27f3", "Read the folder again: new and changed pictures only", () => this.readAgain(column));
+    choose.disabled = again.disabled = this.isReading;
+    line.append(el("b", Object.hasOwn(COLUMN_LABELS, column) ? "" : "wide", labelOf(column)),
+      part ? el("span", "itl-card-deck-from", `\u{1F4C1} ${C.quoted(part.folder)}`) : el("span", "itl-card-hint", "no folder chosen"),
+      ...(part ? [el("span", "itl-card-hint", counted(files.length, "picture"))] : []), thumbs, choose, again);
+    if (twice) line.append(el("div", "itl-card-hint twice", `${twice === 1 ? "1 name occurs" : `${twice} names occur`} twice; the first in order is used.`));
+    return line;
+  }
+
+  /** A pop-over that its own button closes again. */
+  openPanel(anchor, content, width) {
+    if (this.panel?.anchor === anchor) { this.panel.close(); return null; }
+    const mine = { anchor };
+    mine.close = popover(anchor, content, width, () => { if (this.panel === mine) this.panel = null; }).close;
+    this.panel = mine;
+    return mine;
+  }
+
+  openPlace(column, anchor) {
+    const box = el("div"), part = partOf(this.deck, column), word = labelOf(column).toLowerCase();
+    const choice = (text, run) => {
+      const b = this.button(text, "", () => { this.panel?.close(); run(); });
+      b.classList.add("itl-card-deck-wide");
+      return b;
+    };
+    const about = el("div", "itl-card-hint itl-card-pop-foot"), more = el("div", "itl-card-hint itl-card-pop-foot");
+    about.append("Every .png, .jpg, .jpeg and .webp directly in the folder is read, in name order. The pictures are copied into ",
+      el("code", "", `ComfyUI/input/${part?.subfolder ?? "itl_cards"}`),
+      ", so the deck file and a saved workflow keep working when the folder moves. \u27f3 reads the folder again.");
+    more.append("Pictures made in ComfyUI: pick the folder your Save Image node writes to, for example ",
+      el("code", "", `output/cards/${column === "frame" ? "frames" : column === "icons" ? "icons" : "art"}`), ".");
+    box.append(el("div", "itl-card-pop-head", `Where ${["frame", "icons"].includes(column) ? "do" : "does"} the ${word} come from?`),
+      choice("\u{1F4C1} Pick a folder on this PC\u2026", () => this.chooseFolder(column)),
+      choice("Add single pictures\u2026", () => this.addPictures(column)), about, more);
+    this.openPanel(anchor, box, 360);
+  }
+
+  /** The first name of the place where the copies of this deck go. One that has no name yet gets one of its own. */
+  placeName() {
+    const { name, pictures } = this.deck;
+    if (name && name !== "untitled") return name;
+    const known = Object.values(pictures).map((part) => part.subfolder.split("/")[1]).find((place) => /^untitled-[a-z]{6}$/.test(place));
+    return known ?? "untitled-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => String.fromCharCode(97 + n % 26)).join("");
+  }
+
+  /** Open the folder dialog: what was picked, or null. */
+  async askFolder() {
+    try { return await pickFolder(); } catch (e) {
+      this.status.say(`The folder could not be read (${e.message}). Try it again.`, "error");
+      return null;
+    }
+  }
+
+  async chooseFolder(column) {
+    const { deck } = this, picked = await this.askFolder();
+    if (!picked || deck !== this.deck) return;
+    const subfolder = C.pictureSubfolder(this.placeName(), picked.folder);
+    await rememberFolder(subfolder, picked.handle);
+    await this.bringIn(deck, column, picked.files, { folder: picked.folder, subfolder });
+  }
+
+  /** Read the folder of a column again. Its pictures stay where they are, whatever the deck or the folder is called now. */
+  async readAgain(column) {
+    const { deck } = this, part = partOf(deck, column);
+    if (!part) { await this.chooseFolder(column); return; }
+    let found = await rereadFolder(part.subfolder);
+    if (found === "ask") {
+      found = await this.askFolder();
+      if (found) await rememberFolder(part.subfolder, found.handle);
+    }
+    if (found && deck === this.deck) await this.bringIn(deck, column, found.files, { folder: found.folder, subfolder: part.subfolder });
+  }
+
+  async addPictures(column) {
+    const { deck } = this, picked = await pickFiles();
+    if (!picked.length || deck !== this.deck) return;
+    const folder = column === "frame" ? "frames" : column;
+    const place = partOf(deck, column) ?? { folder, subfolder: C.pictureSubfolder(this.placeName(), folder) };
+    await this.bringIn(deck, column, picked, place, { isWhole: false });
+  }
+
+  /**
+   * Copy the pictures of a folder into ComfyUI and let a column take its pictures from there. Of a folder only new and
+   * changed ones are copied; single pictures (`isWhole` false) all are. A picture that fails is named and the rest goes on.
+   */
+  async bringIn(deck, column, picked, { folder, subfolder }, { isWhole = true } = {}) {
+    const old = partOf(deck, column), known = old?.subfolder === subfolder ? old.files : [], notes = [];
+    const good = picked.filter((file) => C.isPictureName(file.name)), odd = picked.filter((file) => !C.isPictureName(file.name));
+    if (odd.length) notes.push(`${counted(odd.length, "picture")} left out, because the name cannot be used: ${firstThree(odd.map((f) => C.quoted(f.name)))}.`);
+    const names = new Set(known.map((file) => file.name));
+    let room = C.MOST_PICTURES - (isWhole ? 0 : names.size);
+    const taken = good.filter((file) => (!isWhole && names.has(file.name)) || room-- > 0), tooMany = good.length - taken.length;
+    if (tooMany) notes.push(`${counted(tooMany, "picture")} left out: a folder can have at most ${C.MOST_PICTURES} here.`);
+    if (!taken.length) {
+      this.status.say(notes.join(" ") || "There is no .png, .jpg, .jpeg or .webp directly in this folder.", "warn");
+      return;
+    }
+    if (!old && Object.keys(deck.pictures).length >= MOST_FOLDERS) {
+      this.status.say(`A deck can have at most ${MOST_FOLDERS} folders with pictures.`, "warn");
+      return;
+    }
+    const plan = C.reread(known, taken.map(entryOf)), unchanged = isWhole ? plan.unchanged : [];
+    const skipped = new Set(unchanged.map((file) => file.name)), wanted = taken.filter((file) => !skipped.has(file.name));
+    const isOver = () => this.isGone || deck !== this.deck;
+    this.isReading = true;
+    this.drawFolders();
+    let done;
+    try {
+      done = await uploadPictures(wanted, subfolder, (count, total) => {
+        if (!isOver()) this.status.say(`Uploading ${count + 1} of ${total}\u2026`);
+        return !isOver();
+      });
+    } finally {
+      this.isReading = false;
+      this.drawFolders();
+    }
+    if (isOver()) {
+      if (!this.isGone) this.status.say("Another deck was opened, so the pictures were not taken into it.", "warn");
+      return;
+    }
+    const { entries, failed } = done, now = C.reread(known, [...unchanged, ...entries]);
+    if (failed.length) notes.push(`${counted(failed.length, "picture")} could not be uploaded: ${firstThree(failed.map((f) => `${C.quoted(f.name)} (${f.reason})`))}.`);
+    const all = isWhole ? now.files : [...now.files].sort((a, b) => C.naturalCompare(a.name, b.name)), files = all.slice(0, C.MOST_PICTURES);
+    if (all.length > files.length) notes.push(`${counted(all.length - files.length, "picture")} that ${all.length - files.length === 1 ? "is" : "are"} gone from the folder left the list.`);
+    const part = { ...(known.length ? old : {}), folder: C.cutText(folder, C.MOST_FOLDER_NAME)[0], subfolder, files };
+    if (files.length && JSON.stringify(part) !== JSON.stringify(old)) {
+      this.edit(() => {
+        deck.pictures = { ...deck.pictures };
+        C.setCell(deck.pictures, column, part);
+      });
+    }
+    this.status.say([`${now.text}.`, ...notes].join(" "), notes.length ? "warn" : "ok");
+  }
+
+  /** Set a picture for every card without one that has the id or the name of a card. All columns are one change. */
+  matchPictures() {
+    const layout = upstreamLayout(this.node), columns = C.artColumns(layout).filter((column) => partOf(this.deck, column)?.files.length);
+    if (!columns.length) {
+      this.status.say("There are no pictures to match yet. Choose a folder first.", "warn");
+      return;
+    }
+    const found = columns.map((column) => [column, ...C.matchByName(this.cards, column, partOf(this.deck, column).files, C.nameColumn(layout))]);
+    if (found.some(([, , report]) => report.matched)) {
+      this.edit((cards) => {
+        for (const [column, matched] of found) matched.forEach((card, i) => { if (card !== cards[i]) C.setCell(cards[i], column, card[column]); });
+      });
+    }
+    this.status.say(found.map(([column, , { text }]) => (found.length > 1 ? `${labelOf(column)}: ${text}.` : `${text}.`)).join(" "), "ok");
+  }
+
+  // ----- choosing a picture -----
+  /** Whether a card can take a value in a column. A card has only so many columns, and one more would make the deck unreadable. */
+  hasRoomFor(card, name) {
+    const hasRoom = Object.hasOwn(card, name) || Object.keys(card).length < C.MOST_COLUMNS;
+    if (!hasRoom) this.status.say(`A card can have at most ${C.MOST_COLUMNS} columns, and this one has them already.`, "warn");
+    return hasRoom;
+  }
+
+  /** The cell of a picture column: a button with the picture and its name. `itlShow` shows what the deck holds now. */
+  pictureCell(card, name) {
+    const button = this.button(null, name, () => this.openPicker(card, name, button)), small = thumb(null), words = el("span", "words");
+    button.className = "itl-card-deck-picture";
+    button.append(small, words);
+    button.itlShow = () => {
+      const value = C.cellText(card, name), wanted = C.strip(value), url = wanted ? deckPictures(this.deck).url(name, wanted) : null;
+      button.value = value;
+      setThumb(small, url);
+      button.classList.toggle("none", !wanted);
+      words.replaceChildren(wanted ? C.quoted(value) : "(no picture)", ...(wanted && !url ? [el("i", "", `not in the ${folderWord(name)} folder`)] : []));
+    };
+    button.itlShow();
+    return button;
+  }
+
+  /** The picture at the start of a card, of the first column that is no frame. */
+  cardThumb(card) {
+    const box = thumb(null);
+    box.itlShow = () => {
+      const wanted = C.strip(C.cellText(card, this.artColumn));
+      setThumb(box, wanted ? deckPictures(this.deck).url(this.artColumn, wanted) : null, "no picture");
+    };
+    box.itlShow();
+    return box;
+  }
+
+  // The pictures a column can take, as [{ value, url }]. Of two files with one name only the first can be named by a card.
+  choicesOf(name) {
+    const part = partOf(this.deck, name), kind = folderWord(name);
+    if (!part) return C.SAMPLE_NAMES[kind].map((value) => ({ value, url: assetUrl(`samples/${kind}/${value}.jpg`) }));
+    return part.files.filter((file) => C.findPicture(part.files, C.stem(file.name)) === file)
+      .map((file) => ({ value: C.stem(file.name), url: fileUrl(part, file) }));
+  }
+
+  openPicker(card, name, anchor) {
+    const all = this.choicesOf(name), now = deckPictures(this.deck).url(name, C.strip(C.cellText(card, name)));
+    const box = el("div"), search = el("input"), tiles = el("div", "itl-card-deck-tiles"), count = el("div", "itl-card-hint");
+    const tile = (value, url, words) => {
+      const b = el("button", "itl-card-deck-tile", null, value);
+      b.classList.toggle("on", value ? url === now : !C.strip(C.cellText(card, name)));
+      b.append(thumb(url), el("span", "words", words));
+      b.addEventListener("click", () => {
+        this.panel?.close();
+        if (value !== C.cellText(card, name) && this.cards.includes(card) && this.hasRoomFor(card, name)) this.edit(() => C.setCell(card, name, value));
+        if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      });
+      return b;
+    };
+    const show = () => {
+      const wanted = C.strip(search.value).toLowerCase(), found = all.filter(({ value }) => value.toLowerCase().includes(wanted));
+      const shown = found.slice(0, MOST_TILES);
+      tiles.replaceChildren(tile("", null, "(no picture)"), ...shown.map(({ value, url }) => tile(value, url, C.quoted(value))));
+      tiles.scrollTop = 0;
+      count.textContent = found.length > shown.length ? `${shown.length} of ${found.length} shown. Type to find the others.`
+        : found.length ? "" : all.length ? "No picture has these words in its name." : "There are no pictures yet. Choose a folder above.";
+    };
+    search.placeholder = "Search the pictures";
+    search.style.marginTop = 0;
+    search.addEventListener("input", show);
+    box.dataset.captureWheel = "true";  // see the list of the cards
+    tiles.tabIndex = -1;
+    box.append(search, tiles, count);
+    show();
+    if (this.openPanel(anchor, box, 340)) search.focus({ preventScroll: true });
   }
 
   // ----- the list -----
@@ -726,7 +1046,7 @@ class DeckEditor {
     for (const piece of this.pieces) if (!now.includes(piece)) this.makeRoom(piece, guess * piece.itlCards.length);
     if (isTable) {
       const table = el("table"), head = el("thead"), row = el("tr");
-      row.append(el("th"), ...this.columns.map(({ name }) => { const th = el("th"); th.append(el("div", "itl-card-deck-name", name, name)); return th; }), el("th"));
+      row.append(el("th"), ...(this.artColumn === null ? [] : [el("th")]), ...this.columns.map(({ name }) => { const th = el("th"); th.append(el("div", "itl-card-deck-name", name, name)); return th; }), el("th"));
       head.append(row);
       table.append(head, ...this.pieces);
       list.replaceChildren(table);
@@ -820,6 +1140,8 @@ class DeckEditor {
       return kind === "choice" ? text : text.replace(/\r\n?/g, "\n");         // as a text box gives it
     };
     for (const [card, block] of this.blocks) {
+      block.itlThumb?.itlShow();
+      for (const cell of block.itlCells) cell.input.itlShow?.();                // its folder can have other pictures now
       const old = block.itlCells.filter((cell) => cell.input.value !== shownText(card, cell));
       const isFit = (cell) => (cell.kind === "choice" ? [...cell.input.options].some((o) => o.value === shownText(card, cell))
         : cell.kind === "long" || this.cellColumn(card, cell.column).kind === cell.kind);
@@ -834,6 +1156,7 @@ class DeckEditor {
 
   /** The input of a cell. Typing in it changes this card and the draft, and nothing else of the list. */
   cellInput(card, { name, kind, choices }) {
+    if (kind === "picture") return this.pictureCell(card, name);
     const value = C.cellText(card, name), input = el({ long: "textarea", choice: "select" }[kind] ?? "input");
     if (kind === "choice") {
       const known = new Set(["", ...choices]);
@@ -845,11 +1168,7 @@ class DeckEditor {
     input.spellcheck = false;
     const type = kind === "choice" ? "change" : "input";
     input.addEventListener(type, () => {
-      if (!Object.hasOwn(card, name) && Object.keys(card).length >= C.MOST_COLUMNS) {
-        input.value = "";
-        this.status.say(`A card can have at most ${C.MOST_COLUMNS} columns, and this one has them already.`, "warn");
-        return;
-      }
+      if (!this.hasRoomFor(card, name)) { input.value = ""; return; }
       if (kind === "long") this.grow([input]);
       this.node._cardChosen = this.cards.indexOf(card);
       this.edit(() => C.setCell(card, name, input.value), "typing");
@@ -878,7 +1197,9 @@ class DeckEditor {
     row.itlCells = [];
     first.append(el("div", "itl-card-deck-no"));
     last.append(this.acts(card));
-    row.append(first, ...this.columns.map((c) => {
+    const small = el("td");
+    if (this.artColumn !== null) small.append(row.itlThumb = this.cardThumb(card));
+    row.append(first, ...(row.itlThumb ? [small] : []), ...this.columns.map((c) => {
       const cell = el("td"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
       const input = this.cellInput(card, column);
@@ -893,7 +1214,12 @@ class DeckEditor {
   cardBlock(card) {
     const block = el("div", "itl-card-deck-card"), left = el("div", "itl-card-deck-left"), cells = el("div", "itl-card-deck-cells");
     const grip = el("div", "itl-card-deck-grip", "\u283f", "Drag this card to another place");
-    left.append(el("div", "itl-card-deck-no"), grip);
+    left.append(el("div", "itl-card-deck-no"));
+    if (this.artColumn !== null) {
+      left.classList.add("pic");
+      left.append(block.itlThumb = this.cardThumb(card));
+    }
+    left.append(grip);
     block.itlCells = [];
     cells.append(...this.columns.map((c) => {
       const cell = el("div", "itl-card-deck-cell"), column = this.cellColumn(card, c);
