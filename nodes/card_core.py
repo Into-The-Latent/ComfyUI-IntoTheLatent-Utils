@@ -26,6 +26,15 @@ SMALLEST_LINE_PX = 4        # a single line is never set smaller
 _NUMBER_KEYS = ("weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate")
 _TEXT_KEYS = ("takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border")
 _BY_KEYS = ("colorBy", "fillBy")
+_COLOUR_KEYS = ("color", "line", "border", "colorBy")       # read by parse_colour
+_FILL_KEYS = ("fill", "fillBy")                             # read by parse_fill
+_FROM_0 = ("0 or more", lambda v: v >= 0)
+_ABOVE_0 = ("above 0", lambda v: v > 0)
+_RANGES = {
+    "scale": ("above 0 and at most 2 - it is the text size as a part of the box height", lambda v: 0 < v <= 2),
+    "weight": ("from 1 to 1000", lambda v: 1 <= v <= 1000),
+    "max": _ABOVE_0, "min": _ABOVE_0, "lineW": _FROM_0, "borderW": _FROM_0, "radius": _FROM_0,
+}
 
 _COLUMN = re.compile(r"\[([^\[\]]+)\]")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
@@ -111,6 +120,17 @@ def _read_fonts(fonts):
     return fonts
 
 
+def _check_colours(where, key, texts):
+    """Parse colours or fills while the layout is read, so a wrong one stops with its place. An empty one is not set."""
+    parse = parse_fill if key in _FILL_KEYS or key == "background" else parse_colour
+    for text in texts:
+        try:
+            if text:
+                parse(text)
+        except ValueError as e:
+            raise ValueError(f'The card layout has a problem in {where}"{key}": {e}') from e
+
+
 def _read_field(field, index):
     where = f"field {index + 1}"
     if not isinstance(field, dict):
@@ -127,6 +147,9 @@ def _read_field(field, index):
     for key in _NUMBER_KEYS:
         if field.get(key) is not None and not _is_number(field[key]):
             raise ValueError(f'The card layout has a problem in {where}: "{key}" must be a number.')
+    for key, (allowed, is_allowed) in _RANGES.items():
+        if field.get(key) is not None and not is_allowed(field[key]):
+            raise ValueError(f'The card layout has a problem in {where}: "{key}" must be {allowed}.')
     for key in _TEXT_KEYS:
         if field.get(key) is not None and not isinstance(field[key], str):
             raise ValueError(f'The card layout has a problem in {where}: "{key}" must be a text.')
@@ -140,6 +163,11 @@ def _read_field(field, index):
     cols = field.get("cols")
     if cols is not None and not (isinstance(cols, list) and all(_is_number(v) for v in cols)):
         raise ValueError(f'The card layout has a problem in {where}: "cols" must be a list of numbers.')
+    if cols and min(cols) < 0:
+        raise ValueError(f'The card layout has a problem in {where}: every number of "cols" must be 0 or more.')
+    for key in _COLOUR_KEYS + _FILL_KEYS:
+        value = field.get(key)
+        _check_colours(f"{where}: ", key, value["map"].values() if isinstance(value, dict) else [value])
     return field
 
 
@@ -158,6 +186,7 @@ def read_layout(raw):
     background = data.get("background")
     if background is not None and not isinstance(background, str):
         raise ValueError('"background" of the card layout must be a colour, e.g. "#ffffff".')
+    _check_colours("", "background", [background])
     return {
         **data,
         "name": _as_text(data.get("name")),

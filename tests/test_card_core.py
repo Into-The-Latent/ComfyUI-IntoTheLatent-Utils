@@ -229,3 +229,45 @@ def test_a_card_label_is_one_line():
 def test_stat_part():
     assert [C.stat_part(v) for v in ("88", " 12 ", "7,5", "7.5", "0", "150", "-3")] == [0.88, 0.12, 0.075, 0.075, 0.0, 1.0, 0.0]
     assert [C.stat_part(v) for v in ("", "strong", "88%", "88/100", "1e3", "nan", "1.2.3")] == [None] * 7
+
+
+def _layout_with(**field):
+    return {"format": "itl-card-layout", "size": {"width_mm": 63.5, "height_mm": 88.9},
+            "fields": [{"kind": "shape", "box": [0, 0, 1, 1]}, {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.1], **field}]}
+
+
+@pytest.mark.parametrize("field, words", [
+    ({"color": "red"}, ['field 2', '"color"', 'red']),
+    ({"line": "#12"}, ['field 2', '"line"']),
+    ({"border": "black"}, ['field 2', '"border"', 'black']),
+    ({"fill": "linear-gradient(90deg, red, #fff)"}, ['field 2', '"fill"']),
+    ({"colorBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"colorBy"', 'orange']),
+    ({"fillBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"fillBy"', 'orange']),
+    ({"scale": 62}, ['field 2', '"scale"']),
+    ({"scale": 0}, ['field 2', '"scale"']),
+    ({"weight": 0}, ['field 2', '"weight"']),
+    ({"weight": 1001}, ['field 2', '"weight"']),
+    ({"max": -4}, ['field 2', '"max"']),
+    ({"min": 0}, ['field 2', '"min"']),
+    ({"lineW": -1}, ['field 2', '"lineW"']),
+    ({"borderW": -1}, ['field 2', '"borderW"']),
+    ({"radius": -1}, ['field 2', '"radius"']),
+    ({"cols": [0.5, -0.1]}, ['field 2', '"cols"']),
+])
+def test_a_wrong_value_in_a_field_names_the_field_and_the_key(field, words):
+    with pytest.raises(ValueError) as e:
+        C.read_layout(_layout_with(**field))
+    assert all(w in str(e.value) for w in words), str(e.value)
+
+
+def test_a_wrong_background_is_a_sentence():
+    with pytest.raises(ValueError, match="background"):
+        C.read_layout({**_layout_with(), "background": "white"})
+
+
+def test_the_limits_of_a_field_themselves_are_fine():
+    # a gradient is a fill, a background and a value of fillBy; an empty colour is one that is not set
+    C.read_layout({**_layout_with(scale=2, weight=1000, max=0.5, min=0.5, lineW=0, borderW=0, radius=0, cols=[0, 1],
+                                  fill="linear-gradient(#fff, #000)", color="", line=None, border="",
+                                  fillBy={"col": "a", "map": {"x": "linear-gradient(#fff, #000)", "y": ""}}),
+                   "background": "linear-gradient(#fff, #000)"})
