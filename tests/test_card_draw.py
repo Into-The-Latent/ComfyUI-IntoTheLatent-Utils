@@ -318,13 +318,40 @@ def test_a_fourth_cell_in_a_list_row_is_reported():
     assert draw(lay, {"moves": "A | Fire | 30 |"})[1] == []                 # an empty fourth cell is no mistake
 
 
+def outside(warnings):
+    return [w["kind"] for w in warnings if w["message"].endswith("lies outside the card")]
+
+
 def test_words_outside_the_card_are_reported():
-    outside = tiny([{"kind": "text", "takes": "name", "box": [1.2, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
-    warnings = draw(outside, {"name": "7"})[1]
-    assert len(warnings) == 1 and warnings[0]["message"].endswith("lies outside the card")
-    assert draw(outside, {"name": ""})[1] == []
+    for box in ([1.2, 0.1, 0.3, 0.1], [-0.5, 0.1, 0.3, 0.1], [0.1, -0.5, 0.3, 0.1], [0.1, 1.2, 0.3, 0.1]):
+        off = tiny([{"kind": "text", "takes": "name", "box": box}], **PLAYING_CARD)
+        warnings = draw(off, {"name": "7"})[1]
+        assert len(warnings) == 1 and outside(warnings) == ["text"], box
+        assert draw(off, {"name": ""})[1] == []
     partly = tiny([{"kind": "text", "takes": "name", "box": [0.9, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
     assert draw(partly, {"name": "7"})[1] == []                             # the part on the card is drawn
+    turned = tiny([{"kind": "text", "takes": "name", "box": [5, 5, 0.3, 0.1], "rotate": 180}], **PLAYING_CARD)
+    assert outside(draw(turned, {"name": "7"})[1]) == ["text"]              # a turned field far away as well
+    # a narrow box beside the card that reaches onto it once it is turned: 15 x 630 pixels become 630 x 15
+    reaches = tiny([{"kind": "text", "takes": "name", "box": [1.01, 0.2, 0.02, 0.6], "rotate": 90}], **PLAYING_CARD)
+    assert outside(draw(reaches, {"name": "7"})[1]) == []
+
+
+def test_an_empty_pattern_says_nothing():
+    # the pattern's own characters are no words: "{[cost]}" and "[a] | [b]" with empty columns have nothing to lose
+    for field in ({"kind": "icons", "takes": "{[cost]}"}, {"kind": "list", "takes": "[a] | [b]"},
+                  {"kind": "text", "takes": "[a] / [b]"}):
+        for box in ([1.2, 0.1, 0.3, 0.1], [0.1, 0.1, 0, 0.2]):
+            lay = tiny([{**field, "box": box}], **PLAYING_CARD)
+            assert draw(lay, {"cost": "", "a": " ", "b": ""})[1] == [], (field, box)
+    lay = tiny([{"kind": "text", "takes": "[a] / [b]", "box": [0.1, 0.1, 0, 0.2]}], **PLAYING_CARD)
+    assert too_long(draw(lay, {"a": "1"})[1]) == ["text"]                   # one column with a value is enough
+
+
+def test_braces_around_braces_are_no_mistake():
+    lay = tiny([{"kind": "icons", "takes": "{[cost]}", "box": [0, 0, 1, 0.2]}])
+    assert draw(lay, {"cost": "{3}{ember}"})[1] == []                       # "{{3}{ember}}": both icons are drawn
+    assert draw(lay, {"cost": "3"})[1] == []
 
 
 def test_a_centred_line_has_no_space_beside_it(monkeypatch):

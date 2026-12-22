@@ -241,6 +241,14 @@ def field_text(field, card):
     return _as_text(card.get(takes)) if takes else ""
 
 
+def field_filled(field, card):
+    """Whether a card has something for a field: a column the field takes holds more than spaces.
+
+    The pattern's own characters do not count: ``[power] / [guard]`` of a card without both is not filled.
+    """
+    return any(_as_text(card.get(column)).strip() for column in _takes_columns(field))
+
+
 def field_shown(field, card):
     """Whether a field is drawn for a card: not hidden, and its ``showIf`` column has a value."""
     if field.get("hide"):

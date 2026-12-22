@@ -274,12 +274,12 @@ class _Card:
 
     def warn_no_room(self):
         """For a field whose box has no width or height: what the card says there is missing on it."""
-        if self.field["kind"] in WORD_KINDS and core.field_text(self.field, self.card).strip():
+        if self.field["kind"] in WORD_KINDS and core.field_filled(self.field, self.card):
             self.warn_text("is too long for its box")
 
     def warn_outside(self):
-        """For a field whose box does not touch the card: what the card says there is missing on it."""
-        if self.field["kind"] in WORD_KINDS and core.field_text(self.field, self.card).strip():
+        """For a field that does not touch the card: what the card says there is missing on it."""
+        if self.field["kind"] in WORD_KINDS and core.field_filled(self.field, self.card):
             self.warn_text("lies outside the card")
 
     def role(self, *wanted):
@@ -459,9 +459,10 @@ class _Card:
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         runs = core.parse_runs(core.field_text(self.field, self.card))
         names = [text for kind, text in runs if kind == "icon"]
-        # What is not an icon, as it stands apart ("3{ember}4" -> "3 4"). Empty braces are no mistake: a layout
-        # may put them around a column, "{[cost]}", and the column may be empty.
-        loose = " ".join(" ".join(_EMPTY_BRACES.sub(" ", text) for kind, text in runs if kind != "icon").split())
+        # What is not an icon, as it stands apart ("3{ember}4" -> "3 4"). Braces alone are no mistake: a layout
+        # may put them around a column, "{[cost]}", and the column may be empty or bring braces of its own.
+        loose = " ".join(" ".join(_EMPTY_BRACES.sub(" ", text).replace("{", " ").replace("}", " ")
+                                  for kind, text in runs if kind != "icon").split())
         if loose:                                                       # "3 ember" draws nothing: say so
             self.warn("icon", f'"{loose}" is not in braces - write an icon as {{ember}}, a number as {{3}}')
         if not names:
@@ -571,18 +572,19 @@ class _Card:
         if right <= left or bottom <= top:
             self.warn_no_room()
             return
-        turn = _number(field, "rotate", 0) % 360
-        if not turn and (right <= 0 or bottom <= 0 or left >= self.size[0] or top >= self.size[1]):
-            self.warn_outside()                                         # still drawn below: nothing of it shows
         layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
         if layer is None:
             return
+        turn = _number(field, "rotate", 0) % 360
         if turn:
             layer = layer.rotate(-turn, Image.BICUBIC, expand=True)
             left += round((right - left - layer.width) / 2)
             top += round((bottom - top - layer.height) / 2)
         else:
             left, top = left - out, top - out
+        if left >= self.size[0] or top >= self.size[1] or left + layer.width <= 0 or top + layer.height <= 0:
+            self.warn_outside()                                         # where it ends up, turned or not
+            return
         _over(canvas, layer, left, top)
 
     def draw(self, corners):
