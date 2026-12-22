@@ -628,6 +628,8 @@ line. Wire `deck` into the ITL Card Composer.
   deck unless you set them otherwise.
 - **Another layout** never costs you a text. A column that the layout does not read stays in the deck, and a line under
   the list names it.
+- **Delete and Backspace** never remove the node while you work in it: in a text they delete letters, and on a list of
+  values they choose "(none)". To remove the node, click its title first, or use its menu.
 
 How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column takes the
 name of a picture.

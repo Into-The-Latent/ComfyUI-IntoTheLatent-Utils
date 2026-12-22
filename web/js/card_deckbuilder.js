@@ -442,8 +442,8 @@ class DeckEditor {
       at.dispatchEvent(new Event("change"));
       return;
     }
-    this.status.say("Delete does not remove the node while the pointer is over its cards. Use the node's menu, or press it with "
-      + "the pointer on the title.", "warn");
+    this.status.say("Delete does not remove the node while its cards have the focus or the pointer is over them. Click the "
+      + "node's title first, or use the node's menu.", "warn");
   }
 
   // ----- the deck -----

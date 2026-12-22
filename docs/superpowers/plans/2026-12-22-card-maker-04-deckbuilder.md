@@ -409,7 +409,7 @@ Reason: the editor handles no keys. With the focus on a dropdown or a button of 
   - The focus is in a text field (ours or any other): nothing is done; the key edits the text.
   - Otherwise, when the focus is inside the editor's root, or the pointer is over it (`root.matches(":hover")`): the key is kept with `claimKey(e)`.
     - On a dropdown of a cell it chooses `(none)` and runs the dropdown's change.
-    - Anywhere else it does nothing to the deck, and the status line says, as a warning: `Delete does not remove the node while the pointer is over its cards. Use the node's menu, or press it with the pointer on the title.`
+    - Anywhere else it does nothing to the deck, and the status line says, as a warning: `Delete does not remove the node while its cards have the focus or the pointer is over them. Click the node's title first, or use the node's menu.` (Reworded after the build: with the focus on a button of the node and the pointer on the title, the first wording told the person to do what they were doing.)
   - While a question of the file bar is open (`isAsking()`), the key is kept and nothing happens.
 - [ ] **B2: Check on screen** (Part J, point 3).
 
