@@ -121,6 +121,7 @@ export function missingFont(layout, role, italic = false, weight = 400) {
 // ---------- pop-over, questions, window, status line ----------
 const GAP = 6, MARGIN = 8;              // between anchor and pop-over, and between pop-over and the edge of the window
 let closeOpen = null;                   // closes the pop-over that is open: there is never a second one
+const isShown = (anchor) => anchor.isConnected && anchor.getBoundingClientRect().width > 0;       // false: its node is gone
 
 /**
  * A panel under `anchor` that holds `content`. It hangs on the page, not in the node, so the canvas zoom neither cuts
@@ -147,8 +148,8 @@ export function popover(anchor, content, width = 300, onClose = null) {
   const onDown = (e) => { if (!panel.contains(e.target) && !anchor.contains(e.target)) close(); };
   const onKey = (e) => { if (e.key === "Escape") { claimKey(e); close(); } };
   const follow = () => {
+    if (!isShown(anchor)) { close(); return; }
     const r = anchor.getBoundingClientRect();
-    if (!anchor.isConnected || !r.width) { close(); return; }
     panel.style.left = Math.max(MARGIN, Math.min(r.left, window.innerWidth - width - MARGIN)) + "px";
     const height = panel.offsetHeight;
     const below = r.bottom + GAP + height <= window.innerHeight - MARGIN || r.top - GAP - height < MARGIN;
@@ -205,11 +206,13 @@ async function copyText(text, pre) {
   return document.execCommand("copy");
 }
 
-// A window over the page with a file as text.
-function showText(title, path, text) {
+// A window over the page with a file as text. It goes when the node of its anchor goes.
+function showText(anchor, title, path, text) {
   const back = el("div", "itl-card-modal"), box = el("div"), head = el("div", "itl-card-modal-head"), pre = el("pre", "", text);
   const copy = el("button", "itl-card-btn", "Copy"), shut = el("button", "itl-card-btn", "Close");
-  const close = () => { window.removeEventListener("keydown", onKey, true); back.remove(); };
+  let frame = 0;
+  const close = () => { cancelAnimationFrame(frame); window.removeEventListener("keydown", onKey, true); back.remove(); };
+  const watch = () => { if (isShown(anchor)) frame = requestAnimationFrame(watch); else close(); };
   const onKey = (e) => { if (e.key === "Escape") { claimKey(e); close(); } };
   copy.addEventListener("click", async () => { copy.textContent = (await copyText(text, pre)) ? "Copied" : "Press Ctrl+C"; });
   shut.addEventListener("click", close);
@@ -221,6 +224,7 @@ function showText(title, path, text) {
   back.append(box);
   document.body.append(back);
   shut.focus({ preventScroll: true });
+  watch();
 }
 
 /** One line for what just happened. Kinds: "ok", "warn", "error", "". */
@@ -235,19 +239,22 @@ const claimed = new WeakSet();
 
 /**
  * Keep a key press for a card node: the browser and ComfyUI's shortcuts do not get it. ComfyUI's own undo listens
- * before any extension can, but acts one frame later; it is told then to leave this press alone.
+ * before any extension can, but acts one frame later; it is told then to leave this press alone. Where this ComfyUI does
+ * not let itself be told, the press still reaches the editor.
  */
 export function claimKey(e) {
   e.preventDefault();
   e.stopImmediatePropagation();
   claimed.add(e);
-  const tracker = window.comfyAPI?.changeTracker?.ChangeTracker?.prototype;
-  if (typeof tracker?.undoRedo !== "function" || tracker.undoRedo._itlCard) return;
-  const original = tracker.undoRedo;
-  tracker.undoRedo = async function (event, ...rest) {
-    return claimed.has(event) ? true : original.call(this, event, ...rest);
-  };
-  tracker.undoRedo._itlCard = true;
+  try {
+    const tracker = window.comfyAPI?.changeTracker?.ChangeTracker?.prototype, original = tracker?.undoRedo;
+    if (typeof original !== "function" || original._itlCard) return;
+    const undoRedo = async function (event, ...rest) {
+      return claimed.has(event) ? true : original.call(this, event, ...rest);
+    };
+    undoRedo._itlCard = true;
+    tracker.undoRedo = undoRedo;
+  } catch { /* a ComfyUI whose undoRedo cannot be replaced */ }
 }
 
 // ---------- files in ComfyUI's user folder ----------
@@ -266,8 +273,12 @@ export const files = {
   },
   /** The text of a file, or null when it is not there. */
   async read(path) {
-    const answer = await app.api.getUserData(path, { cache: "no-store" });
-    return answer.status === 200 ? await answer.text() : null;
+    try {
+      const answer = await app.api.getUserData(path, { cache: "no-store" });
+      if (answer.status === 404) return null;
+      if (answer.status !== 200) throw new Error(`${answer.status} ${answer.statusText}`.trim());
+      return await answer.text();
+    } catch (e) { throw new Error(`${path} could not be read (${e.message}).`); }
   },
   async write(path, text) {
     try {
@@ -324,7 +335,8 @@ function recalled(state) {
  *
  *   label          "layout" or "deck", used in the texts
  *   dir            the folder of the files, "itl/cards/layouts"
- *   starters       async () => [{ name, text }], shown first and read-only; () => [] for none
+ *   starters       async () => [{ name, text }], shown first and read-only; () => [] for none. It may throw
+ *   starterNames   their names, which no file of one's own can take; known also when the starters cannot be read
  *   current        () => the JSON text in the node now
  *   open           (text, name, origin) => void; origin: "starter" | "mine" | "import" | "new"
  *   blank          () => the JSON text New makes
@@ -342,7 +354,7 @@ function recalled(state) {
  * and reload() after a workflow has put another text and another state into the node.
  */
 export function fileBar(opts) {
-  const { label, dir, say } = opts;
+  const { label, dir, say, starterNames = [] } = opts;
   const shownPath = (name) => `${dir}/${name}.json`;                  // for texts only
   // The path of a file. Everything that is read, written or removed goes through here, and nothing leaves the folder.
   function path(name) {
@@ -353,6 +365,7 @@ export function fileBar(opts) {
   let isNamed = true;           // false: the name came with a workflow and was none for a file, so Save asks for one
   let saved = null;             // the text of the open file, as last opened or saved; null: there is no such file
   let known = false;            // false until `saved` has been looked up
+  let mineOnDisk = null;        // the text of the open file as this node last read it into itself or wrote it; null: never
   let turn = 0;                 // counts what was opened, so an answer that comes late does not count
 
   const bar = el("div", "itl-card-files"), file = el("div", "itl-card-file"), buttons = el("div", "itl-card-file-btns");
@@ -370,16 +383,16 @@ export function fileBar(opts) {
   }
   function setState(newName, newOrigin, text) {
     turn++;
-    [name, origin, isNamed, saved, known] = [newName, newOrigin, true, text, true];
+    [name, origin, isNamed, saved, known, mineOnDisk] = [newName, newOrigin, true, text, true, text];
     opts.remember({ name, origin });
     refresh();
   }
   const setName = (newName, newOrigin) => setState(safeName(newName), newOrigin, newOrigin === "import" ? null : opts.current());
 
   async function reload() {
-    const mine = ++turn;
+    const mine = ++turn, inNode = opts.current();
     ({ name, origin, isNamed } = recalled(opts.recall()));
-    known = false;
+    [known, mineOnDisk] = [false, null];
     refresh();
     let text = null;
     try {
@@ -388,7 +401,8 @@ export function fileBar(opts) {
       else if (origin === "new") text = opts.blank();
     } catch { /* the file cannot be read now, so nothing says that the node's text is saved */ }
     if (mine !== turn) return;
-    [saved, known] = [text, true];
+    // A workflow brings its own text: a file that holds another one was never read into this node, so Save asks first.
+    [saved, known, mineOnDisk] = [text, true, text !== null && sameJson(inNode, text) ? text : null];
     refresh();
   }
 
@@ -404,48 +418,68 @@ export function fileBar(opts) {
   }
 
   // ----- save -----
-  function canBeSaved() {
-    const checked = opts.importers[0].read(opts.current(), shownPath(name));
-    if (!checked.ok) say(`Not saved. ${checked.error}`, "error");
-    return checked.ok;
-  }
-  async function write(newName) {
-    const text = opts.current();
-    await files.write(path(newName), text);
-    setState(newName, "mine", text);
+  // A job is one save: { anchor, text, turn }, the text in the node when it began. What it finds out or has written counts
+  // only while its turn lasts: once something else has been opened, it writes nothing more and leaves the bar alone.
+  const isOver = (job) => job.turn !== turn;
+  async function write(job, newName) {
+    if (isOver(job)) return false;
+    await files.write(path(newName), job.text);
+    if (isOver(job)) return false;
+    setState(newName, "mine", job.text);
     say(`Saved: ${shownPath(newName)}`, "ok");
     return true;
   }
-  const isStarter = async (wanted) => (await opts.starters()).some((s) => s.name.toLowerCase() === wanted.toLowerCase());
+  const mayOverwrite = async (job, question) => !isOver(job)
+    && await ask(job.anchor, `${question} Overwrite it?`, ["Overwrite", "Cancel"]) === "Overwrite";
+  const isStarter = (wanted) => starterNames.some((n) => n.toLowerCase() === wanted.toLowerCase());
   // Writes under a name, but asks when a file has it already (Windows takes "Duel" and "duel" for one name).
-  async function writeAsNew(anchor, wanted) {
+  async function writeAsNew(job, wanted) {
     const same = (await files.list(dir)).find((n) => n.toLowerCase() === wanted.toLowerCase());
-    if (same && await ask(anchor, `${same}.json exists already. Overwrite it?`, ["Overwrite", "Cancel"]) !== "Overwrite") return false;
-    return write(same ?? wanted);
+    if (same && !await mayOverwrite(job, `${same}.json exists already.`)) return false;
+    return write(job, same ?? wanted);
   }
-  // Runs a way to save. Whatever goes wrong is said, and the node stays as it is.
-  const saying = (run) => async (anchor) => {
-    try { return canBeSaved() && await run(anchor); } catch (e) {
+  // Writes the open file, but asks when it is not the one this node knows: another node or program has changed it.
+  async function writeAgain(job) {
+    const own = name, there = await files.read(path(own));
+    if (there !== null && there !== mineOnDisk && !await mayOverwrite(job, `${own}.json was changed since you opened it.`)) return false;
+    return write(job, own);
+  }
+  async function writeUnderNewName(job) {
+    const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : name;
+    const typed = await askName(job.anchor, `Name of the ${label} file`, proposal);
+    if (typed === null) return false;
+    const wanted = safeName(typed);
+    if (isStarter(wanted)) throw new Error(`${wanted} is the name of a starter ${label}. Take another name.`);
+    return writeAsNew(job, wanted);
+  }
+  function writeSomehow(job) {
+    if (origin === "mine") return writeAgain(job);
+    if (origin === "import" && isNamed && !isStarter(name)) return writeAsNew(job, name);
+    return writeUnderNewName(job);
+  }
+
+  // Does a job. Whatever goes wrong is said, and the node stays as it is.
+  async function attempt(run, job) {
+    try {
+      const checked = opts.importers[0].read(job.text, shownPath(name));
+      if (!checked.ok) throw new Error(checked.error);
+      return await run(job);
+    } catch (e) {
       say(`Not saved. ${e.message}`, "error");
       return false;
     }
+  }
+  let running = null;           // the save that is under way: { turn, done }
+  const saving = (run) => async (anchor) => {
+    closeOpen?.();                                          // the question of a save that waits for its answer
+    while (running?.turn === turn) await running.done;      // the same file again: one after the other
+    const job = { anchor, text: opts.current(), turn }, mine = { turn, done: attempt(run, job) };
+    running = mine;
+    const isSaved = await mine.done;
+    if (running === mine) running = null;
+    return isSaved;
   };
-  const saveAs = saying(async (anchor) => {
-    const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : name;
-    const typed = await askName(anchor, `Name of the ${label} file`, proposal);
-    if (typed === null) return false;
-    const wanted = safeName(typed);
-    if (await isStarter(wanted)) {
-      say(`Not saved: ${wanted} is the name of a starter ${label}. Take another name.`, "error");
-      return false;
-    }
-    return writeAsNew(anchor, wanted);
-  });
-  const save = saying(async (anchor) => {
-    if (origin === "mine") return write(name);
-    if (origin === "import" && isNamed && !await isStarter(name)) return writeAsNew(anchor, name);
-    return saveAs(anchor);
-  });
+  const save = saving(writeSomehow), saveAs = saving(writeUnderNewName);
 
   // ----- open -----
   function entry(item, itemOrigin, pop) {
@@ -467,7 +501,7 @@ export function fileBar(opts) {
         : opts.importers[0].read(item.text, shownPath(item.name));
       if (!checked.ok) { say(checked.error, "error"); return; }
       if (!await mayLeave(openButton)) return;
-      open(item.text, item.name, itemOrigin);
+      try { open(item.text, item.name, itemOrigin); } catch (e) { say(e.message, "error"); return; }
       say(`Opened ${item.name}.json.`);
     };
     row.addEventListener("click", choose);
@@ -490,7 +524,7 @@ export function fileBar(opts) {
       try { await files.remove(path(item.name)); } catch (err) { say(err.message, "error"); return; }
       row.remove();
       say(`Removed ${shownPath(item.name)}`);
-      if (origin === "mine" && item.name === name) { saved = null; refresh(); }
+      if (origin === "mine" && item.name === name) { [saved, mineOnDisk] = [null, null]; refresh(); }
     });
     row.append(b);
   }
@@ -501,10 +535,10 @@ export function fileBar(opts) {
     foot.append("Every .json in ", el("code", "", dir), " of ComfyUI's user folder shows up here. Import brings in a file from anywhere.");
     const pop = popover(openButton, box, 350, () => { list = null; });
     list = pop;
-    const starters = await opts.starters();
-    if (starters.length) {
-      box.append(el("div", "itl-card-pop-head", `Starter ${label}s`), ...starters.map((s) => entry(s, "starter", () => pop)));
-    }
+    try {
+      const rows = (await opts.starters()).map((s) => entry(s, "starter", () => pop));
+      if (rows.length) box.append(el("div", "itl-card-pop-head", `Starter ${label}s`), ...rows);
+    } catch (e) { box.append(el("div", "itl-card-hint", `The starter ${label}s cannot be shown: ${e.message}`)); }
     box.append(el("div", "itl-card-pop-head", `My ${label}s`), own, foot);
     let names;
     try { names = await files.list(dir); } catch (e) { own.append(el("div", "itl-card-hint", e.message)); return; }
@@ -553,7 +587,7 @@ export function fileBar(opts) {
 
   function button(text, hint, run) {
     const b = el("button", "itl-card-btn", text, hint);
-    b.addEventListener("click", () => run(b));
+    b.addEventListener("click", async () => { try { await run(b); } catch (e) { say(e.message, "error"); } });
     buttons.append(b);
     return b;
   }
@@ -564,7 +598,7 @@ export function fileBar(opts) {
   button("Save as\u2026", "Write it under another name", saveAs);
   const importButton = button("Import" + many(opts.importers), "Read a file from anywhere on this computer", (b) => choose(b, opts.importers, importWith));
   button("Export" + many(opts.exporters), "Download it as a file", (b) => choose(b, opts.exporters, exportWith));
-  button("{ } JSON", "Show the file as text", () => showText(`The ${label} file`, origin === "mine" ? shownPath(name) : `${name}.json`, opts.current()));
+  button("{ } JSON", "Show the file as text", (b) => showText(b, `The ${label} file`, origin === "mine" ? shownPath(name) : `${name}.json`, opts.current()));
   refresh();
 
   return { el: bar, name: () => name, setName, refresh, reload };

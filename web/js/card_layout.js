@@ -154,7 +154,7 @@ class LayoutEditor {
     this.inner.append(this.bar.el);
     this.status = statusLine(this.inner);
     this.files = fileBar({
-      label: "layout", dir: LAYOUTS_DIR, starters,
+      label: "layout", dir: LAYOUTS_DIR, starters, starterNames: C.STARTERS,
       current: () => widget.value,
       open: (text) => { widget.value = text; this.rebuild(); },
       blank: () => C.writeLayout(emptyLayout()),
