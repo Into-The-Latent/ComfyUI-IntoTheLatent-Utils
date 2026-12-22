@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-deckbuilder`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 02 merged. Does not need plan 03.
+**Branch:** `feature/card-deckbuilder`, cut from the milestone branch `feature/card-maker`. **Needs:** plans 02 and 03 merged (both are).
 
 ## Global Constraints
 
@@ -24,6 +24,34 @@ All of "Global constraints" in the shared file. For this plan in particular:
 - **The text boxes get room** (the issue's section of that name): default node width 760 px; in cards view a text block or list takes the card's whole width and shows at least 5 lines, growing to 12; in table view at least 320 px wide and 3 lines, growing to 8; text 13 px or larger.
 - CSV out: comma, `\r\n`, UTF-8 with a byte order mark. CSV in: comma, semicolon or tab, found from the first line.
 - 60 cards must work smoothly, 200 should.
+
+## Brought in line with plans 01 to 03 as built (2026-12-22)
+
+This plan was written before the code existed. Plans 01, 02 and 03 are merged; where this plan and the code disagree about what they built, the code is right. Read the three lists "What the build and the review … settled" in the shared file (plans 01, 02 and 03). For this plan in particular:
+
+- **The file bar is used as it is** (`fileBar` in `web/js/card_ui.js`, "Shared interfaces → Plan 02" in the shared file). It builds every path itself and writes only under a name that passes `isSafeName`; do not build a path to a deck file anywhere else. Pass `starterNames: C.STARTER_DECKS`. Its first importer's `read` also checks every file the bar opens or saves, so the first importer is the deck's JSON reader. `describe(text)` throws an `Error` with a sentence for a file it cannot read. Call `refresh()` after every change of the deck text and `reload()` after a workflow has loaded. The question before a save uses the bar's `label`, so a deck gets "holds another deck than this workflow".
+- **Nothing from a file or a workflow is trusted.** A deck file, a CSV, the text on `json_in` and `node.properties` of a shared workflow all hold untrusted text. Column names and cell texts reach the page as text nodes or as `value` (through `el`), never as HTML, never inside a `style`, a URL or an attribute built by joining texts. `node._cardChosen` and whatever else the node keeps in `properties` is checked when it is read back (a whole number inside the deck, else the first card).
+- **Limits of a deck, the same in Python and JavaScript, each with a sentence:** at most 5,000 cards; at most 200 columns in a card; a column name of at most 200 characters; a value of at most 100,000 characters. A file that is imported is refused above 20 MB before it is parsed (the browser only). `read_csv` applies the same limits. Reason: plan 02's review froze the page with values no person would type; a deck comes from files too. A shown text is cut at 4,000 characters when it is drawn (plan 02), so a long value does not stall the drawing.
+- **Columns whose names are whole numbers.** JavaScript lists such keys of an object first, in rising order, whatever order they were written in. So that both languages agree, `all_columns` and `write_csv` use this order for the columns the layout does not read: first the names that are whole numbers without a sign or leading zero (`"0"`, `"7"`, `"12"`), by their value, then all others in the order of their first appearance. Python does this on purpose; say so in a comment, and put cases into `tests/card_cases.json`.
+- **The same in both languages:** `read_csv`, `write_csv`, `all_columns`, `select_cards`, `write_deck` and the limits give the same results and the same sentences; their cases go into `tests/card_cases.json` (lists `csv`, `columns`, `select`, `deck_errors`), read by both test files. Patterns name their characters (no `\s`, no `.`). `__proto__`, `constructor` and `toString` as column names are plain keys in both (build cards with `Object.fromEntries` or a `Map`, look up with an own-key test).
+- **The Composer's new inputs go last,** after `edge`: `make`, then `card_number`.
+- **The Layout node's sample:** `node._cardSample = { cards, index }` is reset whenever a layout is opened or loaded; the Deckbuilder sets it again after that and calls `node._cardLayoutEditor.drawCard()`. `node._cardLayout` is `null` while its text cannot be read. `drawCard` needs `loadFonts(layout)` first.
+- **Keys rest while a question is open:** check `isAsking()` (from `web/js/card_ui.js`) before the editor acts on a key.
+- **Check typed fields with typed keys** (`press_sequentially` or `keyboard.type`, not `fill()`), and take screenshots through the browser, never of the whole screen.
+- I ran this plan's expectations against the code: `read_deck` keeps unknown keys and adds an empty `pictures`; `party-quiz` reads the columns `category`, `id`, `question`, `answer`; the choices of `team` in `stat-battle` are `Fire`, `Forest`, `Sea`; the label of a card without a name is its `id`.
+
+## Task 0: Two leftovers of plans 02 and 03, before the Deckbuilder
+
+**Files:**
+- Modify: `web/js/card_ui.js`, `web/js/card_layout.js`, `web/js/card_draw.js`
+
+Reason: both were found by reviews, are small, and the Deckbuilder builds on the same pieces.
+
+- [ ] **Step 1: One helper for a typed number, in `web/js/card_ui.js`.** `numberField(opts) -> { el, show() }` with `opts = { read() -> number, take(number), parse(text) -> number | null, allowed(number) -> boolean, format(number) -> text, held() -> anything, putBack(held), done() }`. It behaves as the shared file says under "What the build and the review of plan 03 settled": on focus it calls `held()` and keeps the result; while typing, a text that `parse` reads and `allowed` takes goes to `take`; any other text turns the field red and calls `putBack` with what was held; on `blur` a refused text is replaced by `format(read())` and the red goes, and `done()` is called once (the editor makes its step of undo there). The size fields of plan 03 (`buildSizeInputs` in `web/js/card_layout.js`) move to this helper without changing what they do.
+- [ ] **Step 2: The number fields of a field's settings in the Layout editor** (the box X, Y, W, H in millimetres, largest and smallest text size, and any other typed number there) use the helper. Before: typing `500` into W took `50` on the way and left a red `500` over a box 50 mm wide.
+- [ ] **Step 3: A small picture of a card does not search for text sizes.** `drawCard(root, layout, card, width, pictures)` in `web/js/card_draw.js`: when `width` is below 120 px, a text block is set at its smallest size and a single line at its first size, with what does not fit hidden, and no warnings are worked out for texts. Reason: the Open list draws a 40 px picture of every layout file, and a layout made to be slow (a text block over the whole card at the largest size with thousands of characters) took seconds per picture. At 40 px no text can be read anyway.
+- [ ] **Step 4: Check on screen (BenQ), with typed keys:** in the Layout editor, choose a text block and type `500` into W of its box: red, and the box is as wide as before; leave the field: it shows the old width. Type `40`: the box is 40 mm wide; one undo brings the old width back. The same for "largest". The size fields of plan 03 still behave (type `500` into Width of a custom card). The Open list still shows a small picture of each starter, and a layout file in the folder that holds a text block over the whole card with `"max": 500` and a `takes` of 2,000 characters does not hold the list up (it opens in well under a second).
+- [ ] **Step 5: Run everything, commit, push.** `fix(cards): typed numbers of the layout editor go through one helper, small card pictures do not search for text sizes`
 
 ## Review Focus
 
@@ -165,7 +193,7 @@ git commit -m "feat(cards): CSV, deck columns and the choice of cards"
 **Interfaces:**
 - Produces:
   - `class ITLCardDeckbuilder`, node id `ITLCardDeckbuilder`, display name `ITL Card Deckbuilder`. Inputs in this order: `layout` (STRING, `force_input=True`, optional), `json_in` (STRING, `force_input=True`, optional), `deck_json` (STRING, default `""`). Outputs: `deck` (STRING), `count` (INT). Its `ui` result carries `{"itl_card_json_in": [<the text that arrived on json_in, or "">]}`.
-  - The Composer gets, after `edge` (or after `corners` if plan 03 is not merged yet): `make` (combo of `MAKE`, default `"all cards"`) and `card_number` (INT, default 1, min 1, max 100000).
+  - The Composer gets, after `edge`: `make` (combo of `MAKE`, default `"all cards"`) and `card_number` (INT, default 1, min 1, max 100000).
 
 - [ ] **Step 1: Write the failing tests** (append to `tests/test_card_nodes.py`)
 
