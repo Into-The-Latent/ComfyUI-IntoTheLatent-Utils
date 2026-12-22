@@ -3,11 +3,23 @@
 # Draws a finished card with Pillow from a layout and a card (nodes/card_core.py reads both files and
 # fits the text). No ComfyUI import and no AI: text set in a font stays sharp, is the same on every
 # card and can be changed any time. The node is in nodes/card_nodes.py.
+import math
 import os
+import re
 
-from PIL import ImageFont
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
+
+from . import card_core as core
 
 CARDS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web", "cards"))
+
+PICTURE_ENDINGS = (".png", ".jpg", ".jpeg", ".webp")
+COVER_POINT = (0.5, 0.45)           # which part of a picture stays when it is cut to its box: across, down
+BLOCK_PAD = 0.022                   # the space around a text block, as a part of the card width
+LINE_PAD = 0.22                     # the space beside a single line, as a part of its box height
+DISC_DARK, DISC_LIGHT = "#2a1d10", "#d9ccb0"
+MAX_FIELD_AREA = 16                 # a field bigger than this many cards is a mistake in the layout
 
 REGULAR_WEIGHT = 400
 BOLD_WEIGHT = 700
@@ -81,3 +93,459 @@ class Fonts:
         def width(kind, text, px):
             return self.run_font(role, kind, px, weight).getlength(text)
         return width
+
+
+# ---------- pictures ----------
+def _to_rgba(image):
+    """Any picture as RGBA, with its EXIF rotation applied."""
+    image = ImageOps.exif_transpose(image)
+    if image.mode.startswith("I;16"):           # 16-bit greyscale: a plain convert would cut it off at 255
+        image = Image.fromarray((np.asarray(image) // 256).astype(np.uint8))
+    elif image.mode == "CMYK":
+        image = image.convert("RGB")
+    return image.convert("RGBA")
+
+
+def _open_picture(path):
+    try:
+        with Image.open(path) as image:
+            return _to_rgba(image)
+    except (OSError, SyntaxError, ValueError) as e:
+        raise ValueError(f'The picture "{os.path.basename(path)}" cannot be read: {e}.') from e
+
+
+def _find_by_stem(folder, name):
+    """The picture in ``folder`` whose name without ending is ``name``, or ``None``."""
+    if not name or not os.path.isdir(folder):
+        return None
+    for file in sorted(os.listdir(folder)):
+        stem, ending = os.path.splitext(file)
+        if stem == name and ending.lower() in PICTURE_ENDINGS:
+            return os.path.join(folder, file)
+    return None
+
+
+class Pictures:
+    """Where a card's pictures come from: wired ones first, then the pack's samples.
+
+    ``wired`` maps a column to a picture; it goes to every card drawn with this object. ``folders`` is the
+    place for the deck's own folders, which come between the two; nothing fills or reads it yet.
+    """
+
+    def __init__(self, wired=None, folders=None, samples_dir=None):
+        self.wired = dict(wired or {})
+        self.folders = dict(folders or {})
+        self.samples_dir = samples_dir
+        self._icons = {}
+
+    def _sample(self, folder, name):
+        path = _find_by_stem(os.path.join(self.samples_dir, folder), name) if self.samples_dir else None
+        return _open_picture(path) if path else None
+
+    def get(self, column, name):
+        """The picture for a column's value as an RGBA picture, or ``None``."""
+        if self.wired.get(column) is not None:
+            return _to_rgba(self.wired[column])
+        return self._sample("frames" if column == "frame" else "art", name)
+
+    def icon(self, name):
+        """The icon of a name as an RGBA picture, or ``None``."""
+        if name not in self._icons:
+            self._icons[name] = self._sample("icons", name)
+        return self._icons[name]
+
+
+# ---------- shapes ----------
+def _round_mask(width, height, radius):
+    """A filled mask with smooth round corners (Pillow draws them with steps, so they are made bigger first)."""
+    mask = Image.new("L", (width, height), 255)
+    r = min(round(radius), width // 2, height // 2)
+    if r > 0:
+        big = Image.new("L", (r * 8, r * 8), 0)
+        ImageDraw.Draw(big).ellipse((0, 0, r * 8 - 1, r * 8 - 1), fill=255)
+        disc = big.resize((r * 2, r * 2), Image.BOX)
+        for x, y in ((0, 0), (r, 0), (0, r), (r, r)):
+            mask.paste(disc.crop((x, y, x + r, y + r)), (x and width - r, y and height - r))
+    return mask
+
+
+def _filled(size, colour, mask):
+    """A layer of one colour behind a mask; the colour's own transparency counts too."""
+    layer = Image.new("RGBA", size, colour)
+    layer.putalpha(mask.point([round(v * colour[3] / 255) for v in range(256)]))
+    return layer
+
+
+def _gradient(width, height, angle, stops):
+    """A linear gradient as CSS draws it: 0 degrees runs up, 90 to the right, 180 down."""
+    turn = math.radians(angle)
+    dx, dy = math.sin(turn), -math.cos(turn)
+    length = abs(width * dx) + abs(height * dy)
+    x = (np.arange(width, dtype=np.float32) + 0.5 - width / 2) * dx
+    y = (np.arange(height, dtype=np.float32) + 0.5 - height / 2) * dy
+    t = (x[None, :] + y[:, None]) / length + 0.5
+    places = [place for _, place in stops]
+    # Colours are mixed with their transparency multiplied in, so a see-through stop adds no grey.
+    alpha = np.interp(t, places, [c[3] for c, _ in stops])
+    channels = [np.interp(t, places, [c[i] * c[3] / 255 for c, _ in stops]) * 255 / np.maximum(alpha, 1e-6)
+                for i in range(3)]
+    pixels = np.stack([*channels, alpha], axis=-1)
+    return Image.fromarray(np.clip(np.rint(pixels), 0, 255).astype(np.uint8))
+
+
+def _fill_layer(width, height, fill, mask=None):
+    fill = core.parse_fill(fill)
+    if fill["kind"] == "solid":
+        return _filled((width, height), fill["colour"], mask or Image.new("L", (width, height), 255))
+    layer = _gradient(width, height, fill["angle"], fill["stops"])
+    if mask is not None:
+        layer.putalpha(ImageChops.multiply(layer.getchannel("A"), mask))
+    return layer
+
+
+def _over(canvas, layer, x, y):
+    """Lay ``layer`` over ``canvas`` at a place that may lie partly or wholly outside of it."""
+    left, top = max(0, x), max(0, y)
+    right, bottom = min(canvas.width, x + layer.width), min(canvas.height, y + layer.height)
+    if left < right and top < bottom:
+        canvas.alpha_composite(layer.crop((left - x, top - y, right - x, bottom - y)), (left, top))
+
+
+# ---------- one card ----------
+class _Card:
+    """Draws the fields of one card. Each ``draw_<kind>`` returns a layer and how far it reaches out of the box."""
+
+    def __init__(self, layout, card, pictures, dpi, font_dirs):
+        self.layout, self.card, self.pictures = layout, card, pictures
+        self.size = core.card_px(layout, dpi)
+        self.k = (dpi or layout["size"]["dpi"]) / 300           # sizes inside a field are given for 300 dpi
+        self.fonts = Fonts(layout, font_dirs)
+        self.warnings = []
+        self.field = {}
+
+    # ----- helpers -----
+    def warn(self, kind, message):
+        field = self.field
+        name = field.get("name") or field.get("label") or field.get("takes") or field["kind"]
+        warning = {"field": name, "kind": kind, "message": message}
+        if warning not in self.warnings:
+            self.warnings.append(warning)
+
+    def warn_text(self, words):
+        field = self.field
+        self.warn("text", f'"{field.get("name") or field.get("label") or field.get("takes")}" {words}')
+
+    def role(self, *wanted):
+        """The font role of the field, else the first of ``wanted`` the layout has, else its first role."""
+        roles = self.layout["fonts"]
+        named = self.field.get("font")
+        if named or not roles:
+            return named or "body"
+        return next((r for r in wanted if r in roles), next(iter(roles)))
+
+    def colour(self, default="#222222"):
+        return core.parse_colour(core.pick(self.field.get("colorBy"), self.card, self.field.get("color") or default))
+
+    def text_layer(self, w, h, colour):
+        """An empty layer in the text's own colour, so the soft edges of the letters do not turn grey."""
+        layer = Image.new("RGBA", (w, h), (*colour[:3], 0))
+        return layer, ImageDraw.Draw(layer)
+
+    def check_italic(self, role):
+        if not self.fonts.has_italic(role):
+            self.warn("font", f'the font "{role}" has no italic file, its regular file is used')
+
+    # ----- icons -----
+    def number_disc(self, label, d):
+        """A number or X of a cost: drawn by code, so it is always readable."""
+        layer = _filled((d, d), core.parse_colour(DISC_DARK), _round_mask(d, d, d / 2))
+        rim = max(1, round(d * 0.08))
+        inner = d - 2 * rim
+        if inner > 0:
+            _over(layer, _filled((inner, inner), core.parse_colour(DISC_LIGHT), _round_mask(inner, inner, inner / 2)),
+                  rim, rim)
+        role = next(iter(self.layout["fonts"]), "body")
+        px, _ = core.fit_line(label, d * 0.76, d * 0.62, self.fonts.measure(role, 800))
+        font = self.fonts.get(role, px, 800)
+        left, top, right, bottom = font.getbbox(label, anchor="ls")
+        ImageDraw.Draw(layer).text(((d - left - right) / 2, (d - top - bottom) / 2), label, font=font,
+                                   fill=core.parse_colour(DISC_DARK), anchor="ls")
+        return layer
+
+    def icon(self, name, d):
+        """An icon or number disc ``d`` pixels high, or ``None`` (reported) when there is no such icon."""
+        d = max(1, round(d))
+        if re.fullmatch(r"[0-9]+|X", name):
+            return self.number_disc(name, d)
+        picture = self.pictures.icon(name)
+        if picture is None:
+            self.warn("icon", f'no icon named "{name}"')
+            return None
+        scale = d / max(picture.size)
+        size = tuple(max(1, round(side * scale)) for side in picture.size)
+        layer = Image.new("RGBA", (d, d), (0, 0, 0, 0))
+        layer.paste(picture.resize(size, Image.LANCZOS), ((d - size[0]) // 2, (d - size[1]) // 2))
+        return layer
+
+    # ----- text -----
+    def draw_units(self, layer, draw, units, x, base, px, role, weight, colour):
+        """Set the units of one line from ``x`` on, standing on ``base``."""
+        measure = self.fonts.measure(role, weight)
+        for unit in units:
+            kind, text = unit
+            if kind == "icon":
+                d = max(1, round(px * 0.95))
+                icon = self.icon(text, d)
+                if icon is not None:
+                    _over(layer, icon, round(x + (core.ICON_ADVANCE * px - d) / 2), round(base - d * 0.86))
+            else:
+                if kind == "italic":
+                    self.check_italic(role)
+                draw.text((x, base), text, font=self.fonts.run_font(role, kind, px, weight), fill=colour, anchor="ls")
+            x += core.unit_width(unit, px, measure)
+
+    def baseline(self, role, px, weight, top, height):
+        """Where letters stand so that they sit in the middle of a line, as a browser places them."""
+        ascent, descent = self.fonts.run_font(role, "text", px, weight).getmetrics()
+        return top + (height + ascent - descent) / 2
+
+    def cell(self, layer, draw, text, x, w, h, top, start_px, role, colour, *, kind="text", weight=None, align="left"):
+        """One line of plain text in a part of a field."""
+        text = " ".join(text.split())
+        if not text or w <= 0:
+            return
+        measure = self.fonts.measure(role, weight)
+        px, shrunk = core.fit_line(text, w, start_px, lambda _, t, p: measure(kind, t, p))
+        width = measure(kind, text, px)
+        if width > w:
+            self.warn_text("is too long for its box")
+        elif shrunk:
+            self.warn_text("had to shrink a lot")
+        if kind == "italic":
+            self.check_italic(role)
+        x += {"left": 0, "center": (w - width) / 2, "right": w - width}.get(align, 0)
+        draw.text((x, self.baseline(role, px, weight, top, h)), text, font=self.fonts.run_font(role, kind, px, weight),
+                  fill=colour, anchor="ls")
+
+    def draw_text(self, w, h):
+        field, colour = self.field, self.colour()
+        align = field.get("align") or "left"
+        pad = 0 if align == "center" else h * LINE_PAD
+        layer, draw = self.text_layer(w, h, colour)
+        self.cell(layer, draw, core.field_text(field, self.card), pad, w - 2 * pad, h, 0, h * (field.get("scale") or 0.62),
+                  self.role("body"), colour, kind="italic" if field.get("italic") else "text",
+                  weight=field.get("weight"), align=align)
+        return layer, 0
+
+    def draw_textblock(self, w, h):
+        field, colour = self.field, self.colour()
+        role, weight = self.role("body"), field.get("weight")
+        layer, draw = self.text_layer(w, h, colour)
+        paragraphs = core.split_paragraphs(core.field_text(field, self.card))
+        pad = BLOCK_PAD * self.size[0]
+        inner_w, inner_h = w - 2 * pad, h - 2 * pad
+        if not paragraphs:
+            return layer, 0
+        if inner_w <= 0 or inner_h <= 0:
+            self.warn_text("is too long for its box")
+            return layer, 0
+        measure = self.fonts.measure(role, weight)
+        block = core.fit_block(paragraphs, inner_w, inner_h, (field.get("max") or 30) * self.k,
+                               (field.get("min") or 14) * self.k, 0.25 * self.k, measure)
+        px, lines = block["px"], block["lines"]
+        widths = [core.line_width(line["units"], px, measure) for line in lines]
+        if not block["fits"] or max(widths) > inner_w:
+            self.warn_text("is too long for its box")
+        y = pad + max(0.0, (inner_h - core.block_height(lines, paragraphs, px)) / 2)
+        line_h = core.LINE_HEIGHT * px
+        before = None
+        for line, width in zip(lines, widths):
+            at = line["paragraph"]
+            if before is not None and at != before:
+                gap = core.paragraph_gap(paragraphs[at], px)
+                if paragraphs[at]["flavour"]:
+                    rule_y = y + gap / 2
+                    draw.line((w * 0.3, rule_y, w * 0.7, rule_y), fill=(*colour[:3], round(colour[3] * 0.4)),
+                              width=max(1, round(self.k * 1.5)))
+                y += gap
+            before = at
+            x = pad + {"center": (inner_w - width) / 2, "right": inner_w - width}.get(field.get("align"), 0)
+            self.draw_units(layer, draw, line["units"], x, self.baseline(role, px, weight, y, line_h), px, role, weight,
+                            colour)
+            y += line_h
+        return layer, 0
+
+    # ----- the other kinds -----
+    def draw_picture(self, w, h):
+        field = self.field
+        column, name = field.get("takes") or "", core.field_text(field, self.card).strip()
+        picture = self.pictures.get(column, name)
+        fill = field.get("fit") == "fill"
+        if picture is None:
+            if name:
+                folder = "frames" if column == "frame" else "art"
+                self.warn("picture", f'"{name}" is not in the {folder} folder')
+            elif not fill:
+                self.warn("picture", f'no picture for "{column or "picture"}"')
+            return None, 0
+        if fill:
+            shown = picture.resize((w, h), Image.LANCZOS)
+        else:
+            scale = max(w / picture.width, h / picture.height)
+            part_w, part_h = min(w / scale, picture.width), min(h / scale, picture.height)
+            left, top = (picture.width - part_w) * COVER_POINT[0], (picture.height - part_h) * COVER_POINT[1]
+            shown = picture.resize((w, h), Image.LANCZOS, box=(left, top, left + part_w, top + part_h))
+        if not field.get("line"):
+            return shown, 0
+        out = max(1, round((field.get("lineW") or 1.5) * self.k))       # the line runs around the box, not over the picture
+        layer = Image.new("RGBA", (w + 2 * out, h + 2 * out), core.parse_colour(field["line"]))
+        layer.paste((0, 0, 0, 0), (out, out, out + w, out + h))
+        layer.alpha_composite(shown, (out, out))
+        return layer, out
+
+    def draw_icons(self, w, h):
+        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        names = [text for kind, text in core.parse_runs(core.field_text(self.field, self.card)) if kind == "icon"]
+        if not names:
+            return layer, 0
+        d, gap = h * 0.92, h * 0.92 * 0.08
+        total = len(names) * d + (len(names) - 1) * gap
+        if total > w:                                                   # a long cost gets smaller instead of being cut
+            d, gap, total = d * w / total, gap * w / total, w
+        x = {"right": w - total, "center": (w - total) / 2}.get(self.field.get("align"), 0)
+        for name in names:
+            icon = self.icon(name, d)
+            if icon is not None:
+                _over(layer, icon, round(x), round((h - icon.height) / 2))
+            x += d + gap
+        return layer, 0
+
+    def draw_statbar(self, w, h):
+        field, grey = self.field, core.parse_colour("#333333")
+        value = core.field_text(field, self.card).strip()
+        try:
+            part = min(100.0, max(0.0, float(value))) / 100
+        except ValueError:
+            part = 0.0
+        part = 0.0 if math.isnan(part) else part
+        layer, draw = self.text_layer(w, h, grey)
+        role, px = self.role("sans", "body"), h * 0.5
+        label_w, number_w, gap = w * 0.34, w * 0.14, w * 0.03
+        self.cell(layer, draw, field.get("label") or "", 0, label_w, h, 0, px, role, grey, weight=BOLD_WEIGHT)
+        self.cell(layer, draw, value, w - number_w, number_w, h, 0, px, role, grey, weight=BOLD_WEIGHT, align="right")
+        track_w, track_h = round(w - label_w - number_w - 2 * gap), max(1, round(h * 0.46))
+        if track_w > 0:
+            x, y = round(label_w + gap), (h - track_h) // 2
+            mask = _round_mask(track_w, track_h, track_h / 2)
+            _over(layer, _filled((track_w, track_h), core.parse_colour("#00000022"), mask), x, y)
+            fill_w = round(track_w * part)
+            if fill_w > 0:
+                bar = Image.new("L", (track_w, track_h), 0)
+                bar.paste(_round_mask(fill_w, track_h, track_h / 2), (0, 0))
+                _over(layer, _filled((track_w, track_h), self.colour("#777777"), ImageChops.multiply(bar, mask)), x, y)
+        return layer, 0
+
+    def draw_list(self, w, h):
+        field, colour = self.field, self.colour()
+        role, weight = self.role("body"), field.get("weight")
+        layer, draw = self.text_layer(w, h, colour)
+        rows = [row for row in core.field_text(field, self.card).splitlines() if row.strip()]
+        if not rows:
+            return layer, 0
+        cols = (list(field.get("cols") or []) + [0.3, 0.5, 0.2][len(field.get("cols") or []):])[:3]
+        row_h = h / len(rows)
+        px = h / max(2, len(rows)) * 0.3
+        measure = self.fonts.measure(role, weight)
+        for i, row in enumerate(rows):
+            top = i * row_h
+            cells = ([c.strip() for c in row.split("|")] + ["", "", ""])[:3]
+            units = core.parse_runs(cells[0])
+            size = px
+            while size > core.SMALLEST_LINE_PX and core.line_width(units, size, measure) > cols[0] * w:
+                size -= 0.5
+            if core.line_width(units, size, measure) > cols[0] * w:
+                self.warn_text("is too long for its box")
+            elif size < px * 0.5:
+                self.warn_text("had to shrink a lot")
+            self.draw_units(layer, draw, units, 0, self.baseline(role, size, weight, top, row_h), size, role, weight, colour)
+            self.cell(layer, draw, cells[1], cols[0] * w, cols[1] * w, row_h, top, px, role, colour, weight=BOLD_WEIGHT)
+            self.cell(layer, draw, cells[2], (cols[0] + cols[1]) * w, cols[2] * w, row_h, top, px * 1.3, role, colour,
+                      weight=800, align="right")
+            if i:
+                thin = max(1, round(self.k))
+                _over(layer, Image.new("RGBA", (w, thin), (0, 0, 0, 51)), 0, round(top))
+        return layer, 0
+
+    def draw_shape(self, w, h):
+        field = self.field
+        radius = (field.get("radius") or 0) / 100 * self.size[0]
+        mask = _round_mask(w, h, radius)
+        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        fill = core.pick(field.get("fillBy"), self.card, field.get("fill") or ("#555555" if field.get("fillBy") else ""))
+        if fill:
+            layer.alpha_composite(_fill_layer(w, h, fill, mask))
+        if field.get("border"):
+            line = max(1, round((field.get("borderW") or 2) * self.k))
+            ring = mask
+            if w > 2 * line and h > 2 * line:
+                hole = Image.new("L", (w, h), 0)
+                hole.paste(_round_mask(w - 2 * line, h - 2 * line, max(0, radius - line)), (line, line))
+                ring = ImageChops.subtract(mask, hole)
+            layer.alpha_composite(_filled((w, h), core.parse_colour(field["border"]), ring))
+        return layer, 0
+
+    # ----- the whole card -----
+    def draw_field(self, canvas, field):
+        self.field = field
+        x, y, w, h = field["box"]
+        if w <= 0 or h <= 0:
+            return
+        if w * h > MAX_FIELD_AREA or max(map(abs, field["box"])) > 100:
+            raise ValueError(f'The box of the field "{field.get("name") or field.get("takes") or field["kind"]}" is far '
+                             "bigger than the card - its numbers are parts of the card, 0 to 1.")
+        left, top = round(x * self.size[0]), round(y * self.size[1])
+        right, bottom = round((x + w) * self.size[0]), round((y + h) * self.size[1])
+        if right <= left or bottom <= top:
+            return
+        layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
+        if layer is None:
+            return
+        turn = (field.get("rotate") or 0) % 360
+        if turn:
+            layer = layer.rotate(-turn, Image.BICUBIC, expand=True)
+            left += round((right - left - layer.width) / 2)
+            top += round((bottom - top - layer.height) / 2)
+        else:
+            left, top = left - out, top - out
+        _over(canvas, layer, left, top)
+
+    def draw(self, corners):
+        canvas = Image.new("RGBA", self.size, (255, 255, 255, 255))
+        canvas.alpha_composite(_fill_layer(*self.size, self.layout["background"]))
+        for field in self.layout["fields"]:
+            if core.field_shown(field, self.card):
+                self.draw_field(canvas, field)
+        if corners == "round":
+            radius = self.layout["size"]["corner_mm"] / 25.4 * self.k * 300
+            canvas.putalpha(_round_mask(*self.size, radius))
+        return canvas
+
+
+def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None):
+    """Draw one card. Returns the RGBA picture and what is wrong with it.
+
+    ``layout`` comes from ``read_layout``, ``pictures`` is a ``Pictures``. ``corners="round"`` cuts the
+    card with the layout's corner radius. A warning is ``{"field", "kind", "message"}`` with the kinds
+    text, picture, icon and font; the card is made anyway.
+    """
+    job = _Card(layout, card, pictures, dpi, font_dirs or [os.path.join(CARDS_DIR, "fonts")])
+    return job.draw(corners), job.warnings
+
+
+def report_lines(cards, warnings):
+    """One line per card: a tick and its name, or a warning sign, its name and what is wrong."""
+    lines = []
+    for i, (card, found) in enumerate(zip(cards, warnings)):
+        label = core.card_label(card, i)
+        lines.append(f"\u26A0 {label}: {', '.join(w['message'] for w in found)}" if found else f"\u2713 {label}")
+    return lines
