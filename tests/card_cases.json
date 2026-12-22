@@ -258,7 +258,9 @@
     {"text": "size,name\n5\" nail,\"x\"y\n", "cards": [{"size": "5\" nail", "name": "xy"}]},
     {"text": "id,name\n1,\"\"\n", "cards": [{"id": "1", "name": ""}]},
     {"text": "7,id,2\na,b,c\n", "cards": [{"7": "a", "id": "b", "2": "c"}]},
-    {"text": "id,name\n1,a\n2,\"b\nc,d\n", "error": "The sheet has a quoted cell that does not end. It starts in line 3."}
+    {"text": "id,name\n1,a\n2,\"b\nc,d\n", "error": "The sheet has a quoted cell that does not end. It starts in line 3."},
+    {"text": "id,name\n1,a,\u2003\n", "error": "Row 2 of the sheet has a text beyond its last column: \"\u2003\". A text that holds the separator needs quotes around it."},
+    {"text": "id,name\n1,a,\u00a0, \t\n", "cards": [{"id": "1", "name": "a"}]}
   ],
   "csv_out": [
     {"columns": ["id", "missing"], "cards": [{"id": "1"}], "text": "\ufeffid,missing\r\n1,\r\n"},
@@ -266,7 +268,9 @@
     {"columns": ["a,b", "c\"d", "e;f", "g\th"], "cards": [{"a,b": " x", "c\"d": "y\t", "e;f": "1;2", "g\th": "l\nm"}], "text": "\ufeff\"a,b\",\"c\"\"d\",\"e;f\",\"g\th\"\r\n\" x\",\"y\t\",\"1;2\",\"l\nm\"\r\n"},
     {"separator": ";", "columns": ["id", "a,b", "c;d", "name"], "cards": [{"id": "001", "a,b": "3,5", "c;d": "x;y", "name": "say \"hi\""}, {"id": "2", "name": "a\tb"}], "text": "\ufeffid;\"a,b\";\"c;d\";name\r\n001;\"3,5\";\"x;y\";\"say \"\"hi\"\"\"\r\n2;;;\"a\tb\"\r\n"},
     {"separator": ";", "columns": ["", "id", " \u00a0", "name"], "cards": [{"id": "1", "name": "a"}], "text": "\ufeffid;name\r\n1;a\r\n"},
-    {"columns": ["__proto__", "constructor", "toString"], "cards": [{"__proto__": "p"}], "text": "\ufeff__proto__,constructor,toString\r\np,,\r\n"}
+    {"columns": ["__proto__", "constructor", "toString"], "cards": [{"__proto__": "p"}], "text": "\ufeff__proto__,constructor,toString\r\np,,\r\n"},
+    {"columns": ["a", "b\rc"], "cards": [{"a": "x\ry", "b\rc": "z"}], "text": "\ufeffa,\"b\rc\"\r\n\"x\ry\",z\r\n"},
+    {"columns": ["\u2003", "id"], "cards": [{"\u2003": "em", "id": "1"}], "text": "\ufeff\u2003,id\r\nem,1\r\n"}
   ],
   "columns": [
     {"takes": ["name", "[power] / [guard]"], "cards": [{"rarity": "r", "name": "a", "artist": "b"}, {"guard": "1", "set": "s", "rarity": "x"}], "shown": ["name", "power", "guard"], "unused": ["rarity", "artist", "set"]},

@@ -147,15 +147,16 @@ const isMadeByWire = (composer) => Boolean(composer.inputs?.some((i) => ["make",
 
 /**
  * The names the server has for a node: its id, and in a subgraph the ids of the subgraph nodes that lead to it in front of
- * it, as in "6:3". There is one for every place where the subgraph is used, and none when it cannot be found.
+ * it, as in "6:3". There is one for every place where the subgraph is used and runs; `resting` counts the places whose
+ * subgraph node is muted or bypassed too. None when the node cannot be found.
  */
-function serverNames(node) {
+function serverNames(node, { resting = false } = {}) {
   if (isRoot(node.graph)) return [String(node.id)];
   const names = [];
   const look = (graph, ids, within) => {
     for (const n of graph?.nodes ?? []) {
       const inner = n.isSubgraphNode?.() ? n.subgraph : null, path = [...ids, n.id];
-      if (!inner || within.includes(inner)) continue;
+      if (!inner || within.includes(inner) || (!resting && [NEVER, BYPASS].includes(n.mode))) continue;
       if (inner === node.graph) names.push([...path, node.id].join(":"));
       else look(inner, path, [...within, inner]);
     }
@@ -164,6 +165,9 @@ function serverNames(node) {
   return names;
 }
 
+/** Whether a Composer sits only in subgraphs that are muted or bypassed: it is there, but no run reaches it. */
+const isAsleep = (composer) => !serverNames(composer).length && serverNames(composer, { resting: true }).length > 0;
+
 let making = Promise.resolve();         // one "Make this card" after the other: each sets widgets and puts them back
 
 /**
@@ -171,7 +175,7 @@ let making = Promise.resolve();         // one "Make this card" after the other:
  * values to ComfyUI than they hold: the workflow itself does not change, so there is nothing in it to undo or to save, and
  * the next Run makes all cards again. Gives "made", or why it was not: "refused" by the server, or "busy", when ComfyUI was
  * still sending another run. Then this one waits in ComfyUI's line and cannot be taken out of it; the values are put back
- * before its turn, or the other run would get them too, so it makes all cards.
+ * before its turn, or the other run would get them too, so it makes what the Composer's own widgets say.
  */
 function makeCard(composers, cardNumber) {
   const run = async () => {
@@ -321,6 +325,7 @@ class DeckEditor {
       describe: describeDeck, named: namedDeck,
       importers: this.importers,
       mayImport: (anchor) => this.mayReplace(anchor),
+      opened: keepStep,                 // another deck is a step of undo of its own, not a part of what was typed before it
       exporters: [
         { label: "Deck as JSON", hint: "the file this node saves", fileName: () => `${this.files.name()}.json`, text: () => widget.value },
         ...sheets,
@@ -485,9 +490,16 @@ class DeckEditor {
       clearTimeout(this.rest);
       this.rest = setTimeout(() => this.settle(), REST);
     } else {
+      const at = document.activeElement, held = at !== this.list && this.list.contains(at) ? at : null;
+      const marked = held && "selectionStart" in held ? [held.selectionStart, held.selectionEnd] : null;      // a dropdown has none
       this.settle();
       this.showCells();
       this.redraw();
+      // The list has been put together anew, which takes the focus away: a cell that is still there gets it back, with its cursor.
+      if (held?.isConnected && document.activeElement !== held) {
+        held.focus({ preventScroll: true });
+        if (marked) try { held.setSelectionRange(...marked); } catch { /* a kind of input without a selection */ }
+      }
     }
     this.node.setDirtyCanvas?.(true, true);
   }
@@ -540,11 +552,13 @@ class DeckEditor {
   }
 
   async makeChosen() {
-    const behind = composersBehind(this.node), composers = behind.filter((n) => !isMadeByWire(n)), number = this.node._cardChosen + 1;
+    const found = composersBehind(this.node), behind = found.filter((n) => !isAsleep(n));
+    const composers = behind.filter((n) => !isMadeByWire(n)), number = this.node._cardChosen + 1;
     if (!this.cards.length) { this.status.say("There is no card to make. Add one first.", "warn"); return; }
     if (!composers.length) {
+      const isResting = found.length > 0 || composersBehind(this.node, { resting: true }).length > 0;
       this.status.say(behind.length ? "The ITL Card Composer behind this deck takes make or card_number through a wire, so the card cannot be chosen here. Use Run."
-        : composersBehind(this.node, { resting: true }).length ? "Every ITL Card Composer behind this deck is muted or bypassed."
+        : isResting ? "Every ITL Card Composer behind this deck is muted or bypassed, or its subgraph is."
           : "No ITL Card Composer was found behind this deck. One inside a subgraph is not seen from outside it: use Run there.", "warn");
       return;
     }
@@ -553,8 +567,8 @@ class DeckEditor {
     try {
       const outcome = await makeCard(composers, number);
       if (outcome === "busy") {
-        this.status.say("ComfyUI was still sending another run, so this press was put in line behind it and makes all cards. "
-          + `Press again for card ${number} alone.${leftOut}`, "warn");
+        this.status.say("ComfyUI was still sending another run, so this press was put in line behind it and makes what the Composer "
+          + `itself is set to: all cards, unless you changed that. Press again for card ${number} alone.${leftOut}`, "warn");
       } else if (outcome === "refused") {
         this.status.say(`ComfyUI did not take the run for card ${number}. Its message says why.${leftOut}`, "error");
       }

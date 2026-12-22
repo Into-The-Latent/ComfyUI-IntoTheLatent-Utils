@@ -688,12 +688,18 @@ With the wrong one, Excel puts every line into one column. Import reads both.
 
 **A double-click on the file lets Excel change your texts.** `001` becomes `1`, `1/2` and `3-4` become dates, a text that
 starts with `=`, `+` or `-` is taken for a formula, and long numbers lose digits. The node cannot bring back what Excel
-changed. This way keeps every text as you typed it:
+changed. This way is meant to keep every text as you typed it:
 
 1. In an empty Excel sheet, choose Data > From Text/CSV and pick the file.
-2. Press "Transform Data" and set every column to Text. When the top line says Column1, Column2 ..., press "Use First Row as
-   Headers". Then load it.
-3. When you are done, save as "CSV UTF-8", and read that file with **Import ▾**.
+2. In the window that shows the sheet, set "Data Type Detection" to "Do not detect data types". Excel then takes every
+   column as text.
+3. When the top line shows your column names, press "Load". When it says Column1, Column2 ..., press "Transform Data" and
+   then "Use First Row as Headers". If a step called "Changed Type" appears in the list of steps after that, remove it: it
+   would turn `001` into `1` again. Then press "Close & Load".
+4. When you are done, save as "CSV UTF-8", and read that file with **Import ▾**.
+
+These steps follow Microsoft's description of the Text/CSV import; they were not tried in every Excel. Look at one card
+with a text like `001` before you rely on them.
 
 ### ITL Card Composer
 

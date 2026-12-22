@@ -417,6 +417,8 @@ function recalled(state) {
  *                  has its own name in it. It is what Save writes, and what the node's text is compared with
  *   saved          (name, before) => void, after Save or Save as has written the file: its name, and the one the bar showed
  *                  before; optional
+ *   opened         () => void, after Open, New or an import has put another text into the node and the state is
+ *                  remembered; optional
  *   mayImport      async (anchor) => false when the node's text should not be replaced by an import; optional
  *
  * Gives { el, name(), setName(name, origin), refresh(), reload(), importText(importer, text, fileName, anchor) }. Call
@@ -490,6 +492,7 @@ export function fileBar(opts) {
   function open(text, newName, newOrigin) {
     opts.open(text, newName, newOrigin);
     setState(newName, newOrigin, newOrigin === "import" ? null : text);
+    opts.opened?.();
   }
 
   // ----- save -----
