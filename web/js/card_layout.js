@@ -8,15 +8,16 @@
  * The layout lives as JSON text in the hidden widget `layout_json`, which is what Python reads and what a workflow
  * saves. On the page, for the other card nodes:
  *   node._cardLayout                   the layout as an object, or null while the text in the widget cannot be read
- *   node._cardLayoutChanged(reason)    call it after a change of that object: writes the widget and draws. The reasons
- *                                      are "setting" (one of the settings' own inputs: they are left alone), and none
+ *   node._cardLayoutChanged(reason)    call it after a change of that object: writes the widget, keeps a step for undo
+ *                                      and draws. The reasons are "typing" (the step is kept after a rest, and the
+ *                                      settings are left alone), "setting" (the settings are left alone), and none
  *   node._cardSample                   { cards, index }: the cards the draft can show. A column that a card does not
  *                                      have shows its own name
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { assetUrl, el, injectStyle, loadFonts, statusLine } from "./card_ui.js";
+import { assetUrl, claimKey, el, injectStyle, loadFonts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 const { app } = window.comfyAPI.app;
 
@@ -24,6 +25,9 @@ const NODE_ID = "ITLCardLayout";
 const DEFAULT_WIDTH = 700, MIN_WIDTH = 620;
 const CARD_ROOM = [364, 430];           // the largest card, in a node of the default width; it grows with the node
 const SNAP_MM = 0.5;
+const NUDGE_MM = 0.5, BIG_NUDGE_MM = 5;
+const STATES = 51;                      // undo keeps 50 steps back: the layout as it is now is one of the states
+const TYPING_REST = 800;                // ms without a key until typed text counts as a step
 const COPY_STEP = 0.03;                 // how far beside the field its copy lands, as a part of the card
 
 const KIND_LOOK = {
@@ -112,12 +116,14 @@ const emptyLayout = () => C.readLayout({
 
 const fieldName = (f) => f.name || f.label || f.takes || KIND_LOOK[f.kind][0];
 const hex = ([r, g, b]) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+const isTextField = (e) => e instanceof HTMLElement
+  && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
 const number = (text) => (/^\s*-?(\d+([.,]\d*)?|[.,]\d+)\s*$/.test(text) ? Number(text.replace(",", ".")) : null);
 
 // ---------- the editor of one node ----------
 class LayoutEditor {
   constructor(node, widget) {
-    Object.assign(this, { node, widget, chosen: -1, snap: true, flat: false, loads: 0 });
+    Object.assign(this, { node, widget, chosen: -1, snap: true, flat: false, loads: 0, typing: 0 });
     node._cardLayout = null;
     node._cardSample = { cards: [{}], index: 0 };
     node._cardLayoutChanged = (reason) => this.changed(reason);
@@ -129,6 +135,9 @@ class LayoutEditor {
     this.inner.append(this.bar.el);
     this.status = statusLine(this.inner);
     this.build();
+    const onKey = (e) => this.key(e);
+    window.addEventListener("keydown", onKey, true);
+    chainCallback(node, "onRemoved", () => { window.removeEventListener("keydown", onKey, true); clearTimeout(this.typing); });
   }
 
   get layout() { return this.node._cardLayout; }
@@ -172,6 +181,11 @@ class LayoutEditor {
     guides.firstElementChild.disabled = true;
     check(`Snap ${SNAP_MM} mm`, true, (on) => { this.snap = on; }, "Dragged boxes land on whole steps of half a millimetre");
     check("Flat sketch", false, (on) => { this.flat = on; this.drawCard(); }, "The boxes as flat colours with their names, without the card");
+    this.undo = this.button("\u21b6", "Undo (Ctrl+Z)", () => this.travel("undo"));
+    this.redo = this.button("\u21b7", "Redo (Ctrl+Y)", () => this.travel("redo"));
+    const steps = el("span", "itl-card-layout-row");
+    steps.append(this.undo, this.redo);
+    this.tools.append(steps);
     const sample = el("span", "itl-card-layout-sample", "Sample card ");
     this.sampleNo = el("b");
     const step = (by) => {
@@ -209,6 +223,10 @@ class LayoutEditor {
     this.status.say(read.ok ? "" : read.error, read.ok ? "" : "error");
     this.chosen = read.ok ? read.layout.fields.length - 1 : -1;
     this.node._cardSample = { cards: [{}], index: 0 };
+    clearTimeout(this.typing);
+    this.typing = 0;
+    this.history = C.makeHistory(STATES);
+    this.keepStep();
     this.draw();
     const load = ++this.loads, layout = this.shown();
     Promise.all([sampleCards(layout), loadFonts(layout)]).then(([cards]) => {
@@ -221,8 +239,80 @@ class LayoutEditor {
   shown() { return this.layout ?? emptyLayout(); }
 
   changed(reason = "") {
+    if (reason !== "typing") this.endTyping();              // what was typed before is a step of its own
     this.write(C.writeLayout(this.layout));
-    if (reason === "setting") { this.drawCard(); this.drawList(); } else this.draw();
+    if (reason === "typing") {
+      clearTimeout(this.typing);
+      this.typing = setTimeout(() => this.endTyping(), TYPING_REST);
+      this.showSteps();
+    } else this.keepStep();
+    if (reason) { this.drawCard(); this.drawList(); } else this.draw();
+  }
+
+  // ----- undo and redo: the texts of the widget -----
+  keepStep() {
+    this.history.push(this.widget.value);
+    this.showSteps();
+  }
+
+  endTyping() {
+    if (!this.typing) return;
+    clearTimeout(this.typing);
+    this.typing = 0;
+    this.keepStep();
+  }
+
+  showSteps() {
+    this.undo.disabled = !this.history.canUndo() && !this.typing;
+    this.redo.disabled = !this.history.canRedo();
+  }
+
+  travel(way) {
+    this.endTyping();
+    const text = this.history[way]();
+    if (text === null) return;
+    const inside = this.root.contains(document.activeElement);
+    this.write(text);
+    this.node._cardLayout = C.readLayout(text).layout;
+    this.chosen = Math.min(Math.max(this.chosen, 0), this.layout.fields.length - 1);
+    this.status.say("");
+    this.showSteps();
+    this.draw();
+    if (inside) this.root.focus({ preventScroll: true });   // the input that had it is gone; the keys stay with the node
+  }
+
+  // ----- keys -----
+  isUnderPointer() {
+    if (this.root.matches(":hover") || this.root.closest("[data-node-id]")?.matches(":hover")) return true;
+    const { canvas } = app;                                 // the node's title and edges are drawn on the canvas
+    return Boolean(canvas?.canvas?.matches(":hover")) && canvas.node_over === this.node;
+  }
+
+  key(e) {
+    const at = document.activeElement, inside = this.root.contains(at);
+    if (isTextField(at) && !inside) return;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, name = e.key.toLowerCase();
+    if (ctrl && (name === "z" || name === "y")) {
+      if (!inside && !this.isUnderPointer()) return;
+      claimKey(e);
+      this.travel(name === "y" || e.shiftKey ? "redo" : "undo");
+      return;
+    }
+    if (isTextField(at) || !this.card.matches(":hover")) return;
+    const way = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[name];
+    const isRemove = (name === "delete" || name === "backspace") && !ctrl, isCopy = ctrl && name === "d";
+    if (!isRemove && !isCopy && !(way && !ctrl && !e.altKey)) return;
+    claimKey(e);                                            // also without a field: Delete must not remove the whole node
+    const field = this.layout?.fields[this.chosen];
+    if (!field) return;
+    if (isRemove) this.removeField();
+    else if (isCopy) this.copyField();
+    else {
+      const by = C.mmToBox(way.concat(0, 0).map((v) => v * (e.shiftKey ? BIG_NUDGE_MM : NUDGE_MM)), this.layout);
+      field.box = C.holdBox(field.box.map((v, i) => v + by[i]));
+      this.changed(e.repeat ? "typing" : "setting");
+      this.showBox(field);
+    }
   }
 
   write(text) {
@@ -410,7 +500,9 @@ class LayoutEditor {
     }
     const { kind } = field, is = (...kinds) => kinds.includes(kind);
     // An empty value is a key that is not set.
-    const set = (key, value) => this.edit(() => { if (value === "" || value == null) delete field[key]; else field[key] = value; }, "setting");
+    const set = (key, value, reason = "typing") => this.edit(() => {
+      if (value === "" || value == null) delete field[key]; else field[key] = value;
+    }, reason);
     const textInput = (key, title) => {
       const input = el("input", "", null, title);
       input.value = field[key] ?? "";
@@ -421,7 +513,7 @@ class LayoutEditor {
       const box = el("select");
       for (const [v, words] of options) box.append(new Option(words, v));
       box.value = value;
-      box.addEventListener("change", () => set(key, read(box.value)));
+      box.addEventListener("change", () => set(key, read(box.value), "setting"));
       return box;
     };
     // An input for a number: what is none leaves the field as it was and turns the input red.
@@ -482,8 +574,11 @@ class LayoutEditor {
     this.boxInputs = C.boxToMm(field.box, layout).map((v, i) => numberInput("XYWH"[i], v, () => true, (mm) => {
       const box = [...field.box];
       box[i] = C.mmToBox([mm, mm, mm, mm], layout)[i];
-      this.edit(() => { field.box = C.holdBox(box); }, "setting");
+      this.edit(() => { field.box = C.holdBox(box); }, "typing");
     }));
+    for (const label of this.boxInputs) {                    // left with a number: show where the card has held it
+      label.addEventListener("change", () => { if (!label.querySelector(".bad")) this.showBox(field); });
+    }
     row("Box, mm", four(...this.boxInputs));
     const turns = [0, 90, 180, 270], turn = field.rotate ?? 0;
     row("Turn", select("rotate", (turns.includes(turn) ? turns : [...turns, turn]).map((a) => [a, a]), turn, (v) => Number(v) || null));
