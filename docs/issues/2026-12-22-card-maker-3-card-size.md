@@ -23,7 +23,7 @@ Three groups: **Standard sizes** (the six of issue 2), **My sizes**, and the ent
 - **Limits:** each side from 20 to 300 mm. Outside: the field turns red and the last good size stays.
 - The button that turns the card works for every size.
 - Under the fields, the size in pixels at the DPI, and the size with bleed: "750 x 1050 px at 300 dpi, with bleed
-  821 x 1121 px". Above 4096 px on a side a line warns that the run gets slow.
+  820 x 1120 px". Above 4096 px on a side a line warns that the run gets slow.
 
 ### My sizes
 - **"Save as my size…"** (shown while the size is custom) asks for a name and adds the size to the list. The layout

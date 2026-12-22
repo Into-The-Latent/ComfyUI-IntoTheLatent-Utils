@@ -1,0 +1,354 @@
+# ITL Card Deckbuilder Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A node ITL Card Deckbuilder in which the cards are typed as a table whose columns follow the layout, saved as a JSON file, read from and written to CSV; the Composer makes the whole deck in one run, or one card on a button.
+
+**Architecture:** The deck lives in the node's hidden `deck_json` widget and goes to the Composer as text. CSV, columns and the choice of cards are pure functions in `nodes/card_core.py` with twins in `web/js/card_core.js`. The editor is `web/js/card_deckbuilder.js`; it finds its layout by following the `layout` wire to the ITL Card Layout node and reuses the file bar of plan 02.
+
+**Tech Stack:** Python schema nodes, ES modules, ComfyUI's userdata API and prompt queue.
+
+**Spec:** `docs/issues/2026-12-22-card-maker-4-deck.md`, with the milestone file.
+
+**Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
+
+**Branch:** `feature/card-deckbuilder`, cut from `main`. **Needs:** plan 02 merged. Does not need plan 03.
+
+## Global Constraints
+
+All of "Global constraints" in the shared file. For this plan in particular:
+
+- The node is `ITLCardDeckbuilder`, "ITL Card Deckbuilder". What it builds is a deck: the output is `deck`, the file format `itl-card-deck`, the menu entries "Deck as JSON" and "Deck as CSV".
+- Files go to `ComfyUI/user/default/itl/cards/decks/<name>.json`.
+- Every value of a card is text. A column the layout does not read is kept and never deleted.
+- **The text boxes get room** (the issue's section of that name): default node width 760 px; in cards view a text block or list takes the card's whole width and shows at least 5 lines, growing to 12; in table view at least 320 px wide and 3 lines, growing to 8; text 13 px or larger.
+- CSV out: comma, `\r\n`, UTF-8 with a byte order mark. CSV in: comma, semicolon or tab, found from the first line.
+- 60 cards must work smoothly, 200 should.
+
+## Review Focus
+
+1. A CSV from Excel: a byte order mark, semicolons, quoted cells with line breaks and doubled quotes; and a first line with an empty or a repeated column name. Read without loss; a repeated name gets `_2`; a column without a name is left out with its cells. Task 1.
+2. Column names that are not plain words (`<b>`, `a"b`, a name with spaces, `__proto__`, `constructor`): shown as text in the page, and kept through deck file and CSV. Task 1 and Task 3.
+3. 200 cards: typing in one card does not redraw the others, the list scrolls inside the node, and the workflow saves and loads them all. Task 3, on screen.
+4. A deck opened or imported for another layout, and a layout changed under a full deck: no cell is lost; a line names the layout the deck was made with and the columns that are not shown. Tasks 1 and 4.
+5. "Make this card" with no Composer wired, with a muted one, with two, and pressed twice quickly: a sentence when there is none; muted ones are skipped; every live one is set and put back; two presses queue two runs of one card each. Task 5.
+
+## File Structure
+
+| File | Does |
+|---|---|
+| `nodes/card_core.py`, `web/js/card_core.js` | CSV, columns, choice of cards, writing a deck, cell kinds, search, moving cards (modify) |
+| `nodes/card_nodes.py`, `__init__.py` | `ITLCardDeckbuilder`; the Composer's `make` and `card_number` (modify) |
+| `web/js/card_deckbuilder.js` | The Deckbuilder's editor (new) |
+| `web/js/card_layout.js` | The sample card follows a wired Deckbuilder (modify) |
+| `tests/test_card_core.py`, `tests/test_card_nodes.py`, `tests/js/card_core.check.mjs` | Tests (modify) |
+| `README.md` | Section "ITL Card Deckbuilder" (modify) |
+
+---
+
+### Task 1: CSV, columns and the choice of cards
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`
+- Test: `tests/test_card_core.py`, `tests/js/card_core.check.mjs`
+
+**Interfaces:**
+- Produces (Python; twins in camelCase, tuples as arrays): `read_csv`, `write_csv`, `all_columns`, `select_cards`, `write_deck`.
+- Produces (JavaScript only): `cellKind(layout, column) -> "picture" | "choice" | "long" | "icons" | "line"`, `choices(layout, column) -> string[]`, `filterCards(cards, query) -> number[]`, `moveCard(cards, from, to) -> cards`, `blankCard(columns) -> card`, `MAKE = ["all cards", "only the chosen card"]`.
+
+- [ ] **Step 1: Write the failing tests** (append to `tests/test_card_core.py`)
+
+```python
+def test_csv_out_and_back():
+    cards = [{"id": "001", "name": 'Drake, the "Red"', "rules": "line one\nline two"}, {"id": "002", "name": "Ümlaut", "rules": ""}]
+    text = C.write_csv(["id", "name", "rules"], cards)
+    assert text.startswith("\ufeffid,name,rules\r\n") and text.endswith("\r\n")
+    assert C.read_csv(text) == cards
+    assert C.write_csv(["id", "missing"], [{"id": "1"}]) == "\ufeffid,missing\r\n1,\r\n"
+
+
+def test_csv_in_from_a_spreadsheet():
+    assert C.read_csv("id;name\r\n1;Drake\r\n2;Tide\r\n") == [{"id": "1", "name": "Drake"}, {"id": "2", "name": "Tide"}]
+    assert C.read_csv("id\tname\n1\tDrake\n") == [{"id": "1", "name": "Drake"}]
+    assert C.read_csv("id,name\n1,Drake\n\n,\n") == [{"id": "1", "name": "Drake"}]          # empty lines are no cards
+    assert C.read_csv("") == [] and C.read_csv("id,name\n") == []
+    assert C.read_csv("id,name\n1\n") == [{"id": "1", "name": ""}]                          # a short line
+    assert C.read_csv(" id , name \n1,2\n") == [{"id": "1", "name": "2"}]                   # names are trimmed
+    assert C.read_csv("id,name,name,\n1,a,b,c\n") == [{"id": "1", "name": "a", "name_2": "b"}]
+    assert C.read_csv('<b>,"a""b",__proto__\n1,2,3\n') == [{"<b>": "1", 'a"b': "2", "__proto__": "3"}]
+    assert C.read_csv('id;rules\n1;"a;b\nc"\n') == [{"id": "1", "rules": "a;b\nc"}]
+
+
+def test_columns_shown_and_columns_kept():
+    lay = _layout("party-quiz")
+    shown, unused = C.all_columns(lay, [{"id": "1", "question": "q", "rarity": "rare"}, {"artist": "me", "category": "Nature"}])
+    assert shown == ["category", "id", "question", "answer"] and unused == ["rarity", "artist"]
+    assert C.all_columns(None, [{"b": "1", "a": "2"}, {"c": "3"}]) == (["b", "a", "c"], [])
+
+
+def test_which_cards_a_run_makes():
+    cards = [{"id": "1"}, {"id": "2"}, {"id": "3"}]
+    assert C.select_cards(cards, "all cards", 2) == [(0, cards[0]), (1, cards[1]), (2, cards[2])]
+    assert C.select_cards(cards, "only the chosen card", 2) == [(1, cards[1])]
+    assert C.select_cards(cards, "only the chosen card", 3) == [(2, cards[2])]
+    for number in (0, 4):
+        with pytest.raises(ValueError, match="3 cards"):
+            C.select_cards(cards, "only the chosen card", number)
+    with pytest.raises(ValueError, match="no cards"):
+        C.select_cards([], "all cards", 1)
+
+
+def test_a_deck_written_and_read_again():
+    deck = C.read_deck({"format": "itl-card-deck", "version": 1, "name": "d", "layout": "creature-duel", "x": 1,
+                        "cards": [{"id": "1", "<b>": "y"}]})
+    assert json.loads(C.write_deck(deck)) == {"format": "itl-card-deck", "version": 1, "name": "d", "layout": "creature-duel",
+                                              "x": 1, "cards": [{"id": "1", "<b>": "y"}]}
+    assert json.loads(C.write_deck(C.read_deck([{"a": 1}])))["cards"] == [{"a": "1"}]
+```
+
+The same cases go into `tests/js/card_core.check.mjs`. One trap there: a JavaScript object literal with the key
+`__proto__` sets the prototype instead of a key, so compare that case through `JSON.stringify`, and let `readCsv`
+build its cards with `Object.fromEntries`, which makes it a plain key. Plus:
+
+```js
+t("how a cell is edited, search, moving, a blank card", () => {
+  const duel = layout("creature-duel"), stat = layout("stat-battle");
+  assert.deepEqual(["frame", "art", "name", "cost", "rules", "power", "nothing"].map((c) => C.cellKind(duel, c)),
+    ["picture", "picture", "line", "icons", "long", "line", "line"]);
+  assert.equal(C.cellKind(stat, "team"), "choice");
+  assert.deepEqual(C.choices(stat, "team"), ["Fire", "Forest", "Sea"]);
+  assert.equal(C.cellKind(layout("monster-battle"), "attacks"), "long");
+  const cards = [{ name: "Cinderwing Drake" }, { name: "Tide", rules: "a drake appears" }, { name: "Lantern" }];
+  assert.deepEqual(C.filterCards(cards, " DRAKE "), [0, 1]);
+  assert.deepEqual(C.filterCards(cards, ""), [0, 1, 2]);
+  assert.deepEqual(C.moveCard(cards, 2, 0).map((c) => c.name), ["Lantern", "Cinderwing Drake", "Tide"]);
+  assert.equal(cards[0].name, "Cinderwing Drake");                                  // the given list is not changed
+  assert.deepEqual(C.blankCard(["id", "name"]), { id: "", name: "" });
+  assert.deepEqual(C.MAKE, ["all cards", "only the chosen card"]);
+});
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `python -m pytest tests/test_card_core.py -q` and `node tests/js/card_core.check.mjs`
+Expected: FAIL, `write_csv` and `writeCsv` are not defined.
+
+- [ ] **Step 3: Write the functions in both files**
+
+Not fixed by the tests:
+- `read_csv`: a byte order mark at the start is dropped; the separator is the one of comma, semicolon and tab that the first line holds most often outside quotes (a tie goes to the comma); quotes as in RFC 4180. Python may use the `csv` module; the twin parses by hand (take `fromCSV` of mock-up 3 and add the separator).
+- `write_csv`: a cell with a comma, a quote, a line break or outer spaces is quoted.
+- `all_columns(layout, cards)`: shown are `layout_columns(layout)`; unused are the cards' other keys in order of first appearance. Without a layout, shown are all keys.
+- `select_cards` counts cards from 1; the sentence for a wrong number names the number and how many cards there are.
+- `write_deck`: keys in the order `format`, `version`, `name`, `layout`, `pictures` (left out while empty), unknown keys, `cards`; the cards' number lists do not occur, so plain `indent=2`.
+- `cellKind`: by the first field that reads the column: `picture` for a picture field; `icons` for an icons field; `long` for a text block or list; `choice` when a `colorBy` or `fillBy` of any field maps that column; else `line`.
+
+- [ ] **Step 4: Run the tests**
+
+Expected: all passed in both.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add nodes/card_core.py web/js/card_core.js tests/test_card_core.py tests/js/card_core.check.mjs
+git commit -m "feat(cards): CSV, deck columns and the choice of cards"
+```
+
+---
+
+### Task 2: The node, and the Composer making a deck
+
+**Files:**
+- Modify: `nodes/card_nodes.py`, `__init__.py`
+- Test: `tests/test_card_nodes.py`
+
+**Interfaces:**
+- Produces:
+  - `class ITLCardDeckbuilder`, node id `ITLCardDeckbuilder`, display name `ITL Card Deckbuilder`. Inputs in this order: `layout` (STRING, `force_input=True`, optional), `json_in` (STRING, `force_input=True`, optional), `deck_json` (STRING, default `""`). Outputs: `deck` (STRING), `count` (INT). Its `ui` result carries `{"itl_card_json_in": [<the text that arrived on json_in, or "">]}`.
+  - The Composer gets, after `edge` (or after `corners` if plan 03 is not merged yet): `make` (combo of `MAKE`, default `"all cards"`) and `card_number` (INT, default 1, min 1, max 100000).
+
+- [ ] **Step 1: Write the failing tests** (append to `tests/test_card_nodes.py`)
+
+```python
+QUIZ = (Path(__file__).resolve().parent.parent / "web" / "cards" / "layouts" / "party-quiz.json").read_text(encoding="utf-8")
+
+
+def test_the_deckbuilder_hands_its_deck_on():
+    from nodes.card_nodes import ITLCardDeckbuilder
+    deck = {"format": "itl-card-deck", "version": 1, "name": "d", "layout": "party-quiz",
+            "cards": [{"id": "1", "category": "Nature", "question": "Why?", "answer": "so"}, {"id": "2"}]}
+    out = ITLCardDeckbuilder.execute(layout=QUIZ, json_in='[{"id": "9"}]', deck_json=json.dumps(deck))
+    text, count = out.result
+    assert count == 2 and json.loads(text)["cards"][0]["question"] == "Why?"
+    assert out.ui["itl_card_json_in"] == ['[{"id": "9"}]']
+    assert ITLCardDeckbuilder.execute(deck_json="").result[1] == 0
+    with pytest.raises(ValueError, match="not valid JSON"):
+        ITLCardDeckbuilder.execute(deck_json="{nope")
+
+
+def test_the_composer_makes_the_deck_or_one_card():
+    deck = json.dumps([{"id": str(i), "category": "Nature", "question": f"Q{i}", "answer": "a"} for i in (1, 2, 3)])
+    cards, _, report = run(layout=QUIZ, deck=deck, make="all cards")
+    assert cards.shape[0] == 3 and len(report.splitlines()) == 3
+    cards, _, report = run(layout=QUIZ, deck=deck, make="only the chosen card", card_number=2)
+    assert cards.shape[0] == 1 and report.splitlines() == ["\u2713 2"]
+    with pytest.raises(ValueError, match="3 cards"):
+        run(layout=QUIZ, deck=deck, make="only the chosen card", card_number=7)
+```
+
+`run` of plan 01 fills `make="all cards"` and `card_number=1` when they are not given; add them to its defaults.
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run the runner script.
+Expected: FAIL, `ITLCardDeckbuilder` cannot be imported.
+
+- [ ] **Step 3: Write it**
+
+- `ITLCardDeckbuilder.execute` reads `deck_json` with `read_deck` (a broken deck stops here with its sentence) and gives out `write_deck` of it and the number of cards. `layout` and `json_in` are only used by the page; they are accepted so the sockets exist, as `json_in` in `nodes/image_batch.py`. `json_in` is handed back to the page in `ui` (how `ui` is given: `nodes/save_civitai_metadata.py`). `fingerprint_inputs` is the deck text.
+- The Composer uses `select_cards(deck["cards"], make, card_number)`; a wired `art` batch of as many pictures as the deck has cards still goes card by card, by the card's place in the deck. The report keeps one line per made card.
+- Register the node beside `ITLCardLayout`.
+
+- [ ] **Step 4: Run the tests**
+
+Run the runner script and `python -m pytest -q`.
+Expected: all passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add nodes/card_nodes.py __init__.py tests/test_card_nodes.py
+git commit -m "feat(cards): ITL Card Deckbuilder node; the Composer makes a deck or one card"
+```
+
+---
+
+### Task 3: The editor: cards, table, room for text
+
+**Files:**
+- Create: `web/js/card_deckbuilder.js`
+- Modify: `web/js/card_layout.js` (the sample card)
+
+**Interfaces:**
+- Consumes: Task 1; `drawCard`, `samplePictures` (plan 02); `supportBar`; `statusLine`, `el`, `injectStyle`.
+- Produces: `upstreamLayout(node)`, `composersBehind(node)` (exported from `web/js/card_deckbuilder.js`); on the node `_cardDeck` (the deck object), `_cardChosen` (index), `_cardDeckChanged(reason)` (writes `deck_json`, refreshes the file bar and the marks), `_cardRedraw()`.
+
+- [ ] **Step 1: Write the editor**
+
+An extension for `ITLCardDeckbuilder`, built as `web/js/image_batch.js` is (hidden `deck_json`, one DOM widget, rebuild on create and after a workflow loads, a status line; a broken `deck_json` is left alone and its sentence shown). Default width 760. As group 3 of mock-up 3 (`rows`, `cellInput`, `columns`, `marks`), without what later plans add (pictures part, check line, Place, writing buttons):
+- **`upstreamLayout(node)`**: follow the link of the input `layout` to its source node, as `readConnectedJson` in `web/js/prompt_batch.js` does; when that node is an `ITLCardLayout`, give its `_cardLayout`; else `null`. The editor asks again whenever the graph's links change and whenever that Layout node reports a change (the Layout editor calls `_cardRedraw` on every Deckbuilder behind it, found with `downstreamNodes` from `web/js/ideogram4_prompt_builder.js`).
+- **Columns:** `allColumns(layout, cards)`. Under the list one line when columns are not shown: "2 columns are not used by this layout: rarity, artist."
+- **Cards view:** one block per card: its number, then every column with its label and an input by `cellKind`: `line` and `icons` an `<input>`, `long` a `<textarea>`, `choice` a `<select>` of `choices`, `picture` an `<input>` for the name (plan 05 turns it into a picker). A grip to drag the block to another place (`moveCard`), and the buttons Duplicate and Remove.
+- **Table view:** one line per card, the header fixed while scrolling.
+- **Room for text:** the numbers of "Global Constraints". A text box grows with its text between its smallest and largest height (as `growAll` in `web/js/image_batch.js`).
+- **Search** above the list (`filterCards`); **"+ Add card"** under it (`blankCard` of the shown columns, added at the end and chosen).
+- **A click** in a card chooses it: amber border, `node._cardChosen`.
+- **The draft of the chosen card** (`drawCard`): above the list in cards view, beside it in table view, 150 px wide. No layout wired: one line instead, "Wire an ITL Card Layout into `layout` to see the card."
+- One line of help above the list: `{ember} icon   {3} number   **bold**   *italic*`.
+- **Typing** changes only that card's data, the draft and, after a rest of 150 ms, what depends on all cards; it never rebuilds the list (Review Focus 3). The list is built in pieces of 40 cards as it scrolls, so 200 cards do not make 200 blocks at once.
+- Column names and cell texts go into the page as text nodes or `value`, never as HTML (Review Focus 2).
+
+- [ ] **Step 2: Let the Layout node's sample follow**
+
+In `web/js/card_layout.js`: the sample cards are, first, the cards of the first Deckbuilder behind the Layout node (its `_cardDeck.cards`, starting at its `_cardChosen`); then, as before, the starter's sample deck; then the column names.
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add web/js/card_deckbuilder.js web/js/card_layout.js
+git commit -m "feat(cards): the Deckbuilder's cards and table view"
+```
+
+---
+
+### Task 4: Deck files, CSV, "Read from JSON"
+
+**Files:**
+- Modify: `web/js/card_deckbuilder.js`
+
+**Interfaces:**
+- Consumes: `fileBar`, `files`, `assetUrl` (plan 02); `readDeck`, `writeDeck`, `readCsv`, `writeCsv`, `allColumns`.
+
+- [ ] **Step 1: Put the file bar into the left part of the support bar**
+
+```js
+fileBar({
+  label: "deck", dir: "itl/cards/decks",
+  starters: /* the files of web/cards/decks, fetched through assetUrl */,
+  current: () => node.widgets.find((w) => w.name === "deck_json").value,
+  open: (text, name, origin) => { /* readDeck; on ok set node._cardDeck with name = the file's name, choose card 1, redraw */ },
+  blank: () => /* a deck with one blank card of the shown columns, "layout": the wired layout's file name */,
+  describe: (text) => /* "<n> cards · layout <name>" */,
+  importers: [
+    { label: "A deck file (.json)", hint: "saved or exported by this node, or a plain list of cards", accept: ".json", read: /* readDeck */ },
+    { label: "A sheet (.csv)", hint: "the first line holds the column names, one line per card", accept: ".csv", read: /* readCsv into a deck */ },
+  ],
+  exporters: [
+    { label: "Deck as JSON", hint: "the file this node saves", fileName: () => name + ".json", text: /* current */ },
+    { label: "Deck as CSV", hint: "for a spreadsheet; Import reads it back", fileName: () => name + ".csv", text: /* writeCsv of shown and unused columns */ },
+  ],
+  remember: (s) => { node.properties.cardFile = s; }, recall: () => node.properties.cardFile,
+  say: status.say,
+})
+```
+- An import into a deck that has cards asks first: "Replace the 12 cards of this deck?" with Replace and Cancel.
+- A deck whose `"layout"` is not the name of the wired Layout node's file gets a line under the bar: "This deck was made with the layout party-quiz." Nothing else happens.
+- **"Read from JSON"**: a button in the row of Search, shown while `json_in` is wired. It takes the text of the node wired into `json_in` (the way `readConnectedJson` does); when that node has no text widget, the text of the last run (`node.onExecuted` keeps `message.itl_card_json_in[0]`); with neither, a sentence that says to run once. The text goes through the JSON importer.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add web/js/card_deckbuilder.js
+git commit -m "feat(cards): deck files, CSV in and out, Read from JSON"
+```
+
+---
+
+### Task 5: "Make this card"
+
+**Files:**
+- Modify: `web/js/card_deckbuilder.js`
+
+**Interfaces:**
+- Consumes: `downstreamNodes`, `isRoot`, `rootGraph` from `web/js/ideogram4_prompt_builder.js`; the Composer's widgets `make` and `card_number`.
+
+- [ ] **Step 1: Add the button beside "+ Add card"**
+
+`composersBehind(node)`: the `ITLCardComposer` nodes among `downstreamNodes(node)` that are neither muted nor bypassed (`mode` 2 or 4). On a press:
+1. none: say "No ITL Card Composer is wired to this deck yet." and stop;
+2. remember each one's `make` and `card_number`, set them to `"only the chosen card"` and `node._cardChosen + 1`;
+3. queue with `app.queuePrompt(0, 1, <their ids as strings>)`, the way `runEdit` in `web/js/image_edit.js` does, with the same care for subgraphs (inside one, queue the whole workflow);
+4. right after the call returns, put the remembered values back. A queued run keeps the values it was queued with, so the next press on ComfyUI's Run makes all cards again.
+Say in the status line: "Card 2 is being made."
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add web/js/card_deckbuilder.js
+git commit -m "feat(cards): Make this card runs one card and nothing else"
+```
+
+---
+
+### Task 6: README, the check on screen, the pull request
+
+**Files:**
+- Modify: `README.md`
+
+- [ ] **Step 1: README**
+
+In "Card Maker", between "ITL Card Layout" and "ITL Card Composer": a section "### ITL Card Deckbuilder" with the two views, the file bar and where decks are kept, the deck file, CSV with the three separators, "Read from JSON" for cards written by a language model, and "Make this card". In "ITL Card Composer": `make` and `card_number`.
+
+- [ ] **Step 2: Check on screen (BenQ)**
+
+The nine steps of "Check in the browser" of the issue. For the Review Focus in addition: a CSV saved by Excel with German settings; a column renamed to `<b>` in a layout; 200 cards by duplicating, with a look at how typing feels and whether the saved workflow brings them back; "Make this card" with no Composer, a muted one, two, and pressed twice.
+
+- [ ] **Step 3: Commit, push, open the pull request**
+
+```bash
+git add README.md
+git commit -m "docs(cards): ITL Card Deckbuilder in the README"
+gh auth switch --user Into-The-Latent
+git push -u origin feature/card-deckbuilder
+gh pr create --base main --title "ITL Card Deckbuilder: the cards as a table, saved as a JSON file" --body-file <a file with the report>
+```

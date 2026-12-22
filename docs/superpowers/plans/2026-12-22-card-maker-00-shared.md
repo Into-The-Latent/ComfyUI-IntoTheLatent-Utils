@@ -1,0 +1,359 @@
+# Card Maker: what all twelve plans share
+
+This file is not a plan to execute. It holds what every plan of the milestone "Card Maker" needs: the working rules,
+where the reference material is, which file does what, the names and signatures the plans share, and how to test.
+Each plan names this file in its header. Read it before the plan.
+
+**The design:** `docs/issues/2026-12-22-card-maker-milestone.md` and the twelve issue files beside it. The owner
+approved it on 2026-12-22 ("design approved, write the plan for everything").
+
+## The plans, in build order
+
+| Step | Plan | Issue | Branch |
+|---|---|---|---|
+| 1 | `2026-12-22-card-maker-01-composer.md` | 1 | `feature/card-composer` (exists, holds the docs) |
+| 2 | `2026-12-22-card-maker-02-layout-editor.md` | 2 | `feature/card-layout-editor` |
+| 3 | `2026-12-22-card-maker-03-card-size.md` | 3 | `feature/card-size` |
+| 4 | `2026-12-22-card-maker-04-deckbuilder.md` | 4 | `feature/card-deckbuilder` |
+| 5 | `2026-12-22-card-maker-05-picture-folders.md` | 5 | `feature/card-picture-folders` |
+| 6 | `2026-12-22-card-maker-11-place-picture.md` | 11 | `feature/card-place-picture` |
+| 7 | `2026-12-22-card-maker-12-writing-helpers.md` | 12 | `feature/card-writing-helpers` |
+| 8 | `2026-12-22-card-maker-06-check-and-report.md` | 6 | `feature/card-check-report` |
+| 9 | `2026-12-22-card-maker-07-print-sheet.md` | 7 | `feature/card-print-sheet` |
+| 10 | `2026-12-22-card-maker-08-frame-from-layout.md` | 8 | `feature/card-frame-from-layout` |
+| 11 | `2026-12-22-card-maker-09-example-and-readme.md` | 9 | `feature/card-example-readme` |
+| 12 | `2026-12-22-card-maker-10-own-fonts.md` | 10 | `feature/card-own-fonts` |
+
+A plan is one issue and ends in one pull request. A plan may only start when the pull requests of the plans it names
+under "Needs" are merged into `main`; its branch is cut from that `main`. Plans written before their forerunners were
+built name the interfaces they expect (the section "Shared interfaces" below). If the code on `main` differs from what
+a plan expects, **stop and report** (see the working rules).
+
+## Working rules
+
+These come from the owner's standing instructions. They hold for every task.
+
+1. **Branch.** One branch per plan, named as in the table, cut from `main`. Never develop on `main`. Never delete a
+   branch on GitHub, and never merge a pull request yourself: the owner merges.
+2. **GitHub account.** This repo belongs to `Into-The-Latent`. Run `gh auth switch --user Into-The-Latent` before every
+   push and every `gh` call. A 403 on push means the other account is active: switch, do not work around it. The git
+   identity is the repo-local one (`Into The Latent`); never pass `--global`.
+3. **Commit and push after every task.** End each commit message with the `Co-Authored-By:` line your session gives.
+4. **Pull request.** At the end of the plan: `gh pr create --base main` with a body that says what was built, what was
+   checked and how, and what is open. No `--delete-branch` anywhere.
+5. **No version bump.** `pyproject.toml` is not touched. A merged version change publishes the pack; that is the
+   owner's decision.
+6. **Green before done.** After every task: `python -m pytest -q` and every `node tests/js/*.check.mjs` pass. Never
+   report a task as done with a red test.
+7. **Checks on screen run on the BenQ monitor, never on the LG** (recipe below).
+8. **When the plan does not fit, stop and report.** Do not improvise around a step that cannot work as written. Say
+   what you found; the owner's planning session decides and updates the plan.
+9. **Tool hygiene on this PC.** A script over 6,000 characters, or with a double backslash, goes into a file that Bash
+   then runs. Read a file before Edit or Write. Never Read a file in the same step that makes it.
+10. **Report back** at the end: the changes per file, the test and build output, what you checked on screen and how,
+    and every open point.
+
+## Global constraints
+
+Every task's requirements include these.
+
+1. **Dependencies:** only Pillow and NumPy, as now. Nothing is added to `requirements.txt` or `pyproject.toml`
+   (`tests/test_requirements.py` checks that both name exactly `pillow` and `numpy`).
+2. **No AI in the card nodes:** no model code, no downloads at run time.
+3. **Registry rules.** `tests/test_requirements.py::test_no_published_file_trips_the_registry_env_or_network_rules`
+   greps every shipped `.py`, `.js` and `.mjs`, comments included. Never write, in code or in a comment:
+   an environment read or write through the `os` module; the process-spawning module or `os` spawn calls; an import of
+   `requests`, `httpx`, `aiohttp`, `urllib3`, `socket`, `websocket(s)`, `ftplib`, `smtplib`, `telnetlib`; the stdlib
+   URL opener; `http.client` or `http.server`; and a plain `.connect(` on any object (write `.connect?.(`).
+   `fetch(...)` and `app.api.fetchApi(...)` are fine; the pack uses them.
+4. **No server route.** Never touch `PromptServer.instance.routes`. Files go through ComfyUI's userdata API
+   (`app.api.listUserDataFullInfo`, `getUserData`, `storeUserData`, `deleteUserData`), pictures through
+   `/upload/image` and `/view`.
+5. **Links** are `<a href="..." target="_blank" rel="noopener">`. No `window.open`.
+6. **Nodes** are schema nodes (`from comfy_api.latest import io`, class `io.ComfyNode`, `define_schema`, `execute`),
+   category `Into The Latent/cards`, registered in `__init__.py` in both `NODE_CLASS_MAPPINGS` and
+   `NODE_DISPLAY_NAME_MAPPINGS`. Follow `nodes/image_batch.py`.
+7. **A workflow carries its own copy:** a node's layout or deck lives in a hidden STRING widget (`layout_json`,
+   `deck_json`), as `rows_json` in ITL Image Batch. The file on disk is the library copy.
+8. **Mirror rule.** `nodes/card_core.py` imports only the standard library. Every function there that the browser also
+   needs has a twin of the same behaviour in `web/js/card_core.js` (camelCase name). Both file headers say so. Cases
+   that both must agree on live in `tests/card_cases.json`, read by `tests/test_card_core.py` and by
+   `tests/js/card_core.check.mjs`.
+9. **Errors are sentences.** A broken layout, deck or file raises `ValueError` with one readable sentence that names
+   the thing and the reason (as `parse_rows` in `nodes/image_batch_core.py`). The JS twins return
+   `{ ok: false, error }` instead of throwing.
+10. **Words in the interface:** layout, field, deck, card, picture, folder, Deckbuilder. Plain English. The exact
+    button and label texts are in the issue files and in mock-up 3; use them unchanged.
+11. **JavaScript style:** ES modules; `const { app } = window.comfyAPI.app;`; hooks through `chainCallback` from
+    `web/js/utility.js`; one `<style>` per file, injected once by id (as `itl-ib-style` in `web/js/image_batch.js`);
+    class names start with `itl-card-`.
+12. **The support bar** (`supportBar` from `web/js/card_support.js`) is the first thing in every card node.
+13. **Nothing copied from a published card game:** no frame, symbol, name or wording.
+
+## Reference material on the owner's machine
+
+Work folder: `E:\AI\ideas\trading-card-game-with-comfyui`. Read from it, write nothing into it.
+
+| What | Where | Use |
+|---|---|---|
+| Mock-up 3 | `09_mockup\mockup-3.html` | A working page of the whole tool. Open it in a browser; `#selftest` runs its own check. Its script is the reference for behaviour the plans say to "port": `renderCard`, `checkRow`, `layoutFile`, `fromLayoutFile`, `deckFile`, `toCSV`, `fromCSV`, `columns`, `fileBar`, `fileAct`, `sizeUI`, `editor`, `settings`, `drag`, `picsBar`, `pickPics`, `matchPics`, `openPlace`, `rows`, `cellHTML`, `act`, `suggest`, `take`, `grow`, `checkStrip`, `composer`, `report`, `printSheet`. It is a mock-up: one page, no ComfyUI, sample data in the page. Port the behaviour, not the page. |
+| Screenshots | `09_mockup\shots\*.png` | The look in ten states. |
+| Starter files | `11_milestone\starter-files\layouts\*.json`, `...\decks\*.json` | Six layouts and six decks in the final file formats. Plan 01 copies five of each, plan 09 the sixth (`card-back`). |
+| Prototype | `06_node\comfyui-card-composer\card_composer.py` | Pillow drawing that works inside ComfyUI: fonts with a weight axis, text runs, number discs, rounded corners. It has fixed spots, not fields. |
+| Fonts | `fonts\` | `Cinzel[wght].ttf`, `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `OFL.txt`. |
+| Pictures | `04_art\tries\<name>_s7.png`, `03_icons\final\<name>.png`, `09_mockup\img\frame-*.jpg` | Sources of the sample pictures (plan 01). |
+
+## Which file does what
+
+| File | Responsibility | Made in |
+|---|---|---|
+| `nodes/card_core.py` | Standard library only. File formats, columns, text runs, fitting, sizes, CSV, names, picture matching, placing, the deck check, the print grid. | 01, grows in 03, 04, 05, 11, 06, 07, 08, 10 |
+| `nodes/card_draw.py` | Pillow. Fonts, drawing a card from a layout and a card, the flat sketch. | 01, grows in 03, 05, 11, 08, 10 |
+| `nodes/card_print.py` | Pillow. Pages, PDF, PNG pages, single cards with one back. | 07 |
+| `nodes/card_frame.py`, `web/js/card_frame.js` | The frame's panels and its boxes for the Prompt Builder. They use `card_core` and the pack's `layout_formats`. | 08 |
+| `nodes/card_nodes.py` | The four ComfyUI nodes. The only card file that imports ComfyUI. | 01, grows in 02, 03, 04, 05, 06, 07, 08 |
+| `web/cards/layouts/`, `web/cards/decks/` | Starter layouts and their sample decks. | 01, 09 |
+| `web/cards/fonts/` | Shipped fonts with their licence texts. | 01 |
+| `web/cards/samples/art|frames|icons/` | Sample pictures. | 01 |
+| `web/js/card_core.js` | Twin of `card_core.py`, plus pure helpers only the browser needs. No DOM, no ComfyUI import. | 02, grows as `card_core.py` does, and in 12 |
+| `web/js/card_support.js` | The support bar and its panel. | 01 |
+| `web/js/card_ui.js` | Browser helpers the card nodes share: elements, styles, pop-over, status line, file bar, userdata files, asset URLs, font loading. | 02 |
+| `web/js/card_draw.js` | The draft of a card in the browser (DOM). | 02 |
+| `web/js/card_composer.js` | The Composer's part of the page. | 01, grows in 06 |
+| `web/js/card_layout.js` | The Layout node's editor. | 02, grows in 03, 08, 10 |
+| `web/js/card_deckbuilder.js` | The Deckbuilder's editor. | 04, grows in 05, 11, 12, 06 |
+| `web/js/card_print.js` | The Print Sheet's part of the page. | 07 |
+| `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/test_card_print.py` | Run with the system Python. | 01, 01, 07 |
+| `tests/test_card_nodes.py` | Runs only inside a ComfyUI environment (`pytest.importorskip("comfy_api")`). | 01 |
+| `tests/card_cases.json` | Cases both languages must agree on. | 01 |
+| `tests/js/card_core.check.mjs` | `node tests/js/card_core.check.mjs`. | 02 |
+
+The milestone's rule 7 says formats, fitting and drawing go into `nodes/card_core.py`. The plans split that into
+`card_core.py` (no Pillow, mirrored in JavaScript) and `card_draw.py` (Pillow), so the mirrored part stays small and
+testable in both languages. Nothing else changes about that rule.
+
+## Shared interfaces
+
+The names later plans rely on. Each plan's tasks give the tests that pin them. JavaScript twins have the same
+parameters and the camelCase name; where a Python function raises, the twin returns `{ ok: false, error }`.
+
+### Plan 01
+```python
+# nodes/card_core.py
+KINDS = ("text", "textblock", "picture", "icons", "statbar", "list", "shape")
+ICON_ADVANCE = 1.07                       # an icon in a text is this many em wide
+def read_layout(raw: str | dict) -> dict                    # validated, defaults filled, unknown keys kept
+def layout_columns(layout: dict) -> list[str]               # in order of first use
+def field_text(field: dict, card: dict) -> str              # "takes": a column, or a pattern with [columns]
+def field_shown(field: dict, card: dict) -> bool            # hide, showIf
+def pick(by: dict | None, card: dict, default: str) -> str  # colorBy / fillBy
+def parse_colour(text: str) -> tuple[int, int, int, int]    # "#rgb", "#rrggbb", "#rrggbbaa"
+def parse_fill(fill: str) -> dict       # {"kind": "solid", "colour": rgba} or {"kind": "gradient", "angle": float, "stops": [(rgba, 0..1)]}
+def read_deck(raw: str | dict | list) -> dict               # {"name", "layout", "pictures", "cards": [dict[str, str]]}
+def parse_runs(paragraph: str) -> list[tuple[str, str]]     # kinds: "text", "bold", "italic", "icon"
+def split_paragraphs(text: str) -> list[dict]               # [{"runs": [...], "flavour": bool}]
+def fit_line(text: str, width: float, start_px: float, measure) -> tuple[float, bool]        # (px, shrunk a lot)
+def fit_block(paragraphs: list[dict], width: float, height: float, max_px: float, min_px: float, step: float, measure) -> dict
+        # {"px": float, "fits": bool, "lines": [{"paragraph": int, "units": [(kind, text)]}]}
+def block_height(lines: list[dict], paragraphs: list[dict], px: float) -> float
+def card_px(layout: dict, dpi: int | None = None) -> tuple[int, int]
+def card_label(card: dict, index: int) -> str               # the name shown in reports
+# measure(kind: str, text: str, px: float) -> float         # width in px; kinds "text", "bold", "italic"
+
+# nodes/card_draw.py
+CARDS_DIR: str                                              # <pack>/web/cards
+class Fonts:
+    def __init__(self, layout: dict, font_dirs: list[str]): ...
+    def get(self, role: str, px: float, weight: int | None = None, italic: bool = False): ...   # PIL font
+    def measure(self, role: str, weight: int | None = None): ...                                 # a measure function
+class Pictures:                                             # where a card's pictures come from
+    def __init__(self, wired: dict | None = None, folders: dict | None = None, samples_dir: str | None = None): ...
+    def get(self, column: str, name: str): ...              # PIL image or None
+    def icon(self, name: str): ...                          # PIL image or None
+def render_card(layout: dict, card: dict, pictures: Pictures, *, dpi: int | None = None, corners: str = "square",
+                font_dirs: list[str] | None = None) -> tuple["Image.Image", list[dict]]
+        # RGBA picture and warnings: {"field": str, "kind": "text" | "picture" | "icon" | "font", "message": str}
+def report_lines(cards: list[dict], warnings: list[list[dict]]) -> list[str]
+```
+```js
+// web/js/card_support.js
+export function supportBar(node)   // -> { el, left }   el: the bar; left: the empty left part for file controls
+export const SUPPORT_LINKS         // [{ label, hint, href }], Patreon first
+```
+
+### Plan 02
+```js
+// web/js/card_core.js: twins of plan 01's card_core.py, and
+export function writeLayout(layout)            // -> pretty JSON text, number lists on one line
+export function safeName(text)                 // a file-safe name, as tplSafe in ideogram4_prompt_builder.js
+export function sameJson(a, b)                 // true when two JSON texts hold the same value
+export const STANDARD_SIZES                    // [{ key, name, width_mm, height_mm }] the six of issue 2
+// web/js/card_ui.js
+export function el(tag, cls, text, title)
+export function injectStyle(id, css)
+export function assetUrl(rel)                  // URL of a file under web/cards/, from import.meta.url
+export async function loadFonts(layout)        // registers the layout's font files with document.fonts
+export function popover(anchor, content, width)   // -> { close }, closes on a click outside and on Escape
+export function statusLine(parent)             // -> { say(text, kind) }
+export const files                             // { list(dir), read(path), write(path, text), remove(path) } over userdata
+export function fileBar(opts)                  // -> { el, setName(name), setDirty(bool) }; opts: see plan 02 task 3
+// web/js/card_draw.js
+export function drawCard(root, layout, card, width, pictures)  // -> warnings; pictures: { url(column, name), iconUrl(name) }
+// web/js/card_layout.js keeps the layout on the node as node._cardLayout (the parsed object)
+```
+```python
+# nodes/card_nodes.py
+class ITLCardLayout(io.ComfyNode)        # input layout_json (hidden STRING); output "layout" STRING
+```
+
+### Plan 03
+```python
+SIZE_LIMITS_MM = (20.0, 300.0)
+def to_mm(value: float, unit: str, dpi: int) -> float       # unit: "mm", "in", "px"
+def from_mm(mm: float, unit: str, dpi: int) -> float
+def parse_number(text: str) -> float | None                 # accepts a decimal comma
+def read_sizes(raw: str) -> tuple[list[dict], str]          # (sizes, problem sentence or "")
+def write_sizes(sizes: list[dict]) -> str
+def edge_sides(field: dict, layout: dict) -> set[str]       # the card edges a field reaches: "left", "top", ...
+def card_px(layout, dpi=None, bleed=False) -> tuple[int, int]      # gains "bleed"
+# render_card gains: edge: str = "cut"   ("cut" or "bleed")
+```
+
+### Plan 04
+```python
+def read_csv(text: str) -> list[dict[str, str]]
+def write_csv(columns: list[str], cards: list[dict]) -> str
+def all_columns(layout: dict, cards: list[dict]) -> tuple[list[str], list[str]]   # (shown, not used by the layout)
+def select_cards(cards: list[dict], make: str, card_number: int) -> list[tuple[int, dict]]
+def write_deck(deck: dict) -> str                           # JS: writeDeck
+class ITLCardDeckbuilder(io.ComfyNode)   # inputs layout, json_in, deck_json (hidden); outputs "deck", "count"
+```
+```js
+// web/js/card_deckbuilder.js keeps on the node: node._cardDeck (the deck object), node._cardChosen (index)
+export function upstreamLayout(node)           // the layout object of the ITL Card Layout wired into "layout", or null
+export function composersBehind(node)          // the ITL Card Composer nodes wired to this node's "deck"
+```
+
+### Plan 05
+```python
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+def natural_key(name: str)
+def folder_pictures(paths: list[str]) -> list[str]          # directly in the folder, natural order
+def reread(known: list[dict], found: list[dict]) -> dict    # {"new": [...], "changed": [...], "unchanged": [...]}
+def find_picture(files: list[dict], value: str) -> dict | None
+def match_by_name(cards, column: str, files: list[dict], name_column: str) -> tuple[list[dict], dict]
+def picture_sources(layout: dict, cards: list[dict]) -> list[str]  # the picture columns, then "icons" when needed
+def safe_subpath(base: str, subfolder: str, name: str) -> str      # raises when it leaves base
+# nodes/card_draw.py: def folders_of(deck: dict, input_dir: str) -> dict     # for Pictures(folders=...)
+# web/js/card_pictures.js: pickFolder, rereadFolder, pickFiles, uploadPictures, pictureUrl, deckPictures
+```
+
+### Plan 11
+```python
+DEFAULT_PLACE = (50.0, 45.0, 100.0)
+def parse_place(text) -> tuple[float, float, float] | None  # (across %, down %, zoom %)
+def write_place(place) -> str                               # "50 35 115"
+def cover_box(pic_w, pic_h, box_w, box_h, place) -> tuple[float, float, float, float]   # the part of the picture shown
+def place_of(field: dict, card: dict) -> tuple[float, float, float]                      # the card's value, else the field's
+def drag_place(place, dx, dy, pic_w, pic_h, box_w, box_h) -> tuple[float, float, float]
+```
+
+### Plan 12
+```js
+export function toggleMarks(text, start, end, mark)   // -> { text, start, end }
+export function insertToken(text, start, end, name)   // -> { text, start, end }
+export function removeLastToken(text)                 // -> text
+export function suggestTokens(text, cursor, names)    // -> { from, names } or null
+export function applySuggestion(text, cursor, name)   // -> { text, start, end }
+export function costParts(text, names)                // -> [{ kind: "icon" | "number" | "unknown", name }]
+export function toggleFlavour(text, cursor)           // -> { text, start, end }
+```
+
+### Plan 06
+```python
+def slug(text: str) -> str
+def card_file_names(pattern: str, cards: list[dict], suffix: str = "") -> tuple[list[str], list[str]]   # (names, notes)
+def folder_name(pattern: str, deck_name: str) -> str        # under ComfyUI's output; raises when it would leave it
+def check_deck(layout: dict, cards: list[dict], files: dict, text_warnings: list[list[dict]] | None = None) -> dict
+        # {"fields": int, "pictures": int | None, "icons": int | None, "text": int | None, "cards": [[reason, ...]]}
+def check_status(result: dict) -> str
+# ITLCardComposer gains inputs save_to, file_name and the output "filenames"
+```
+
+### Plan 07
+```python
+PAPERS = {"A4, 210 x 297 mm": (210.0, 297.0), "US Letter, 8.5 x 11 in": (215.9, 279.4), "A3, 297 x 420 mm": (297.0, 420.0)}
+def print_grid(paper_w, paper_h, card_w, card_h, gap, margin) -> dict
+        # {"cols", "rows", "landscape", "paper": (w, h), "places": [(x, y)], "xs": [...], "ys": [...]}; raises when no card fits
+def cut_marks(grid: dict, card_w, card_h, kind: str, length: float, width: float) -> list[tuple[float, float, float, float]]
+def expand_copies(cards: list[dict], column: str = "copies") -> tuple[list[int], list[str]]   # (indexes, repeated; notes)
+def mirror_places(grid: dict, count: int) -> list[tuple[float, float]]
+# nodes/card_print.py: card_kind, fit_back, build_pages, save_pdf, save_page_pictures, save_single_cards, grid_note
+class ITLCardPrintSheet(io.ComfyNode)
+```
+
+### Plan 08
+```python
+# nodes/card_frame.py (twin: web/js/card_frame.js)
+PANEL_KINDS = ("plate", "window", "badge", "none")
+def panel_kind(field: dict) -> str                          # the field's "frame" key, or the default of its kind
+def frame_panels(layout: dict) -> list[dict]                # [{"name", "kind", "box", "words"}], hidden fields left out
+def sketch_size(layout: dict) -> tuple[int, int]            # longer side 1568, both multiples of 32
+def frame_caption(layout: dict) -> dict                     # the caption the ITL Ideogram 4 Prompt Builder reads
+def frame_boxes(layout: dict) -> str                        # frame_caption as JSON text
+# nodes/card_draw.py: def render_sketch(layout: dict) -> "Image.Image"
+# ITLCardLayout gains the outputs "sketch" (IMAGE) and "frame_boxes" (STRING)
+```
+
+### Plan 10
+```python
+def font_file_ok(name: str) -> bool                         # a plain file name ending in .ttf or .otf
+def layout_fonts(layout: dict) -> list[str]                 # every font file the layout names
+def missing_fonts(layout: dict, present: list[str]) -> list[str]
+# Fonts(layout, font_dirs) falls back to the role "body" of the pack and reports it
+```
+
+## How to run the tests
+
+- **Everything without ComfyUI:** `python -m pytest -q` from the repo root (the system Python has Pillow; `conftest.py`
+  puts the repo on the path). Tests that need ComfyUI skip here.
+- **JavaScript:** `node tests/js/card_core.check.mjs` (and the other `tests/js/*.check.mjs`). They are not wired into
+  pytest on purpose: spawning a process from a shipped `.py` is something the registry scanner can flag.
+- **Tests inside ComfyUI** (`tests/test_card_nodes.py`): the live install is `E:\AI\ComfyUI`, its Python
+  `E:\AI\ComfyUI\venv\Scripts\python.exe` (3.12, torch, no pytest). Do not change that venv.
+  1. Once: `E:\AI\ComfyUI\venv\Scripts\python.exe -m pip install --target <scratch>/pytest_site pytest`
+  2. Write `<scratch>/run_card_tests.py` (in the scratchpad, never in the repo):
+     ```python
+     import os, sys
+     REPO = "E:/Repos/ComfyUI-IntoTheLatent-Utils"
+     sys.path.insert(0, "E:/AI/ComfyUI")
+     sys.path.insert(0, REPO)                    # the repo first: ComfyUI's own nodes.py would shadow our nodes/ package
+     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pytest_site"))
+     os.chdir(REPO)
+     import pytest
+     raise SystemExit(pytest.main(["-q", "tests/test_card_nodes.py", *sys.argv[1:]]))
+     ```
+  3. Run it with the venv's Python. Write paths with forward slashes.
+
+## How to check on screen (BenQ)
+
+1. **A ComfyUI of its own, with only this pack.** Make `<scratch>/comfy-card-test/custom_nodes/` and put a directory
+   junction to the repo into it (PowerShell: `New-Item -ItemType Junction -Path <...>\custom_nodes\ComfyUI-IntoTheLatent-Utils -Target E:\Repos\ComfyUI-IntoTheLatent-Utils`).
+   Start `E:\AI\ComfyUI\venv\Scripts\python.exe E:\AI\ComfyUI\main.py --port 8189 --cpu --base-directory <scratch>\comfy-card-test`
+   in the background. Check the flags with `--help` first; if this ComfyUI has no `--base-directory`, use
+   `--input-directory`, `--output-directory`, `--temp-directory`, `--user-directory` and an
+   `--extra-model-paths-config` file with a `custom_nodes:` entry, as `comfy-test\paths.yaml` in the work folder does.
+   The live install and its folders stay untouched.
+2. **Take the junction away with `cmd /c rmdir <junction>`.** Never with a recursive delete: that would empty the repo.
+3. A change in a `.py` needs the test ComfyUI restarted. Stop only the process you started, by its id.
+4. **The browser:** Playwright, headed, on the BenQ. Install into the scratchpad
+   (`pip install --target <scratch>/pw playwright`) and use the Chromium already on the machine
+   (`executable_path` = `%LOCALAPPDATA%\ms-playwright\chromium-1234\chrome-win64\chrome.exe`). Find the BenQ first:
+   it is the screen that is not primary, 16:9, left of 0 (`[System.Windows.Forms.Screen]::AllScreens`), and
+   `Get-CimInstance -Namespace root\wmi WmiMonitorID` must list `BNQ7F05`. Place the window there
+   (`--window-position=<its X>,0`). If the BenQ is not connected, stop and ask.
+5. In the page: wait for `window.LiteGraph.registered_node_types["ITLCard..."]`; press Escape to close the template
+   gallery of a first start; click buttons through `el.click()`; replace `window.prompt` and `navigator.clipboard`
+   when a step needs them; a queued graph needs an output node.
+6. Say in the pull request which steps of the issue's "Check in the browser" you did and what you saw. A step you
+   could not do (a real folder dialog, a printed page) is named as not done, for the owner to do.

@@ -1,0 +1,287 @@
+# Card Size Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A card can have any size, typed in mm, inches or pixels; a size can be kept under "My sizes" and removed again; the layout knows bleed and safe edge, shows them as guides, and the Composer can make cards with bleed.
+
+**Architecture:** Units, limits and the sizes file are pure functions in `nodes/card_core.py` with twins in `web/js/card_core.js`. Bleed is drawn by `nodes/card_draw.py`: the picture grows by a whole number of pixels on each side and the fields that reach a card edge are stretched into it. The size part of the Layout editor grows in `web/js/card_layout.js`; "My sizes" is one userdata file.
+
+**Tech Stack:** Python, Pillow, ES modules, ComfyUI's userdata API.
+
+**Spec:** `docs/issues/2026-12-22-card-maker-3-card-size.md`, with the milestone file.
+
+**Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
+
+**Branch:** `feature/card-size`, cut from `main`. **Needs:** plan 02 merged.
+
+## Global Constraints
+
+All of "Global constraints" in the shared file. For this plan in particular:
+
+- A layout file always holds millimetres. Units are only how a number is shown and typed.
+- Limits: each side from 20 to 300 mm.
+- "My sizes" is the one file `ComfyUI/user/default/itl/cards/sizes.json`, format `itl-card-sizes`, version 1.
+- **Pixels with bleed:** the cut size in pixels plus `round(bleed_mm / 25.4 * dpi)` on each side, so the cut-size card lies unchanged in the middle. Poker at 300 dpi with 3 mm is 820 x 1120. (The issue's example says 821 x 1121; that was the mock-up rounding the whole size. The line under the size fields shows the build's numbers.)
+- Texts exactly as in the issue: `Custom…`, `Save as my size…`, `Remove from my sizes`, the legend of the guides.
+
+## Review Focus
+
+1. A size typed as no number, as zero, negative, with a comma, or with its unit (`63,5`, `2.5 in`, `-4`, `abc`): a comma works; the rest turns the field red and the last good size stays. Task 1 and Task 4.
+2. A `sizes.json` that is broken, was edited by hand, has a size outside the limits or two sizes of one name: the usable ones show, one line says what was left out, and saving a size does not lose the others. Task 1.
+3. Bleed 0 with "with bleed": the cut-size card, no error. Task 2.
+4. A field that reaches an edge and is turned by 90 or 180 degrees: its box on the card is what is stretched into the bleed. Task 2.
+5. A 300 mm card at 600 dpi (7,087 px): the editor warns above 4,096 px, and the Composer's memory check of plan 01 still decides whether the run starts. Task 3.
+
+## File Structure
+
+| File | Does |
+|---|---|
+| `nodes/card_core.py`, `web/js/card_core.js` | Units, limits, the sizes file, edge fields, safe-edge test (modify) |
+| `nodes/card_draw.py` | `render_card(..., edge=...)` (modify) |
+| `nodes/card_nodes.py` | Composer input `edge` (modify) |
+| `web/js/card_layout.js` | The size part: custom, units, My sizes, DPI, corner, bleed, safe edge, guides (modify) |
+| `web/js/card_draw.js` | Nothing new to draw; the guides are the editor's (no change) |
+| `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/test_card_nodes.py`, `tests/js/card_core.check.mjs` | Tests (modify) |
+| `README.md` | Sizes in "ITL Card Layout" (modify) |
+
+---
+
+### Task 1: Units, limits and the sizes file
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`
+- Test: `tests/test_card_core.py`, `tests/js/card_core.check.mjs`
+
+**Interfaces:**
+- Produces (Python; JavaScript twins in camelCase): `SIZE_LIMITS_MM`, `to_mm`, `from_mm`, `parse_number`, `size_ok(width_mm, height_mm) -> bool`, `read_sizes`, `write_sizes`, and `card_px(layout, dpi=None, bleed=False)`.
+- Produces (JavaScript only): `setCustomSize(layout, width_mm, height_mm) -> layout`, `addSize(sizes, name, width_mm, height_mm) -> sizes` (a size of that name is replaced), `removeSize(sizes, name) -> sizes`, `sizeChoice(layout, sizes) -> "p:<key>" | "m:<name>" | "custom"`.
+
+- [ ] **Step 1: Write the failing tests** (append to `tests/test_card_core.py`)
+
+```python
+def test_units():
+    assert C.to_mm(2.5, "in", 300) == pytest.approx(63.5)
+    assert C.to_mm(750, "px", 300) == pytest.approx(63.5)
+    assert C.to_mm(63.5, "mm", 600) == 63.5
+    assert C.from_mm(63.5, "px", 300) == 750 and C.from_mm(63.5, "px", 600) == 1500
+    assert C.from_mm(63.5, "in", 300) == pytest.approx(2.5)
+    assert C.parse_number("63,5") == 63.5 and C.parse_number(" 2.5 ") == 2.5
+    for bad in ("abc", "", "2.5 in", "1,2,3", None):
+        assert C.parse_number(bad) is None
+
+
+def test_size_limits():
+    assert C.SIZE_LIMITS_MM == (20.0, 300.0)
+    assert C.size_ok(20, 300) and not C.size_ok(19.9, 80) and not C.size_ok(80, 300.1) and not C.size_ok(0, -4)
+
+
+def test_pixels_with_bleed():
+    lay = _layout("creature-duel")
+    assert C.card_px(lay, bleed=True) == (820, 1120) and C.card_px(lay, 600, bleed=True) == (1642, 2242)
+    lay["size"]["bleed_mm"] = 0
+    assert C.card_px(lay, bleed=True) == (750, 1050)
+
+
+def test_the_sizes_file():
+    one = {"name": "Dungeon tile", "width_mm": 80, "height_mm": 80}
+    text = C.write_sizes([one])
+    assert json.loads(text) == {"format": "itl-card-sizes", "version": 1, "sizes": [one]}
+    assert C.read_sizes(text) == ([one], "") and C.read_sizes("") == ([], "")
+    sizes, problem = C.read_sizes("{nope")
+    assert sizes == [] and "sizes.json" in problem
+    mixed = {"format": "itl-card-sizes", "version": 1, "sizes": [
+        one, {"name": "", "width_mm": 50, "height_mm": 50}, {"name": "tiny", "width_mm": 5, "height_mm": 50},
+        {"name": "Dungeon tile", "width_mm": 90, "height_mm": 90}, "words"]}
+    sizes, problem = C.read_sizes(json.dumps(mixed))
+    assert sizes == [{"name": "Dungeon tile", "width_mm": 90, "height_mm": 90}]      # of two with one name the later one counts
+    assert "3" in problem
+```
+
+And the same in `tests/js/card_core.check.mjs` (`toMm`, `fromMm`, `parseNumber`, `sizeOk`, `cardPx` with `{ bleed: true }` as third argument, `readSizes` returning `{ sizes, problem }`, `writeSizes`), plus:
+
+```js
+t("custom size, my sizes, and which entry the dropdown shows", () => {
+  const lay = layout("creature-duel");
+  const mine = C.addSize([], "Dungeon tile", 80, 80);
+  assert.equal(C.sizeChoice(lay, mine), "p:poker");
+  const custom = C.setCustomSize(lay, 80, 80);
+  assert.deepEqual([custom.size.name, custom.size.width_mm, custom.size.height_mm], ["Custom", 80, 80]);
+  assert.equal(C.sizeChoice(custom, []), "custom");
+  assert.equal(C.sizeChoice({ ...custom, size: { ...custom.size, name: "Dungeon tile" } }, mine), "m:Dungeon tile");
+  assert.equal(C.sizeChoice({ ...custom, size: { ...custom.size, name: "Dungeon tile" } }, []), "custom");   // removed from the list: custom
+  assert.deepEqual(C.addSize(mine, "Dungeon tile", 90, 90), [{ name: "Dungeon tile", width_mm: 90, height_mm: 90 }]);
+  assert.deepEqual(C.removeSize(mine, "Dungeon tile"), []);
+  assert.equal(C.sizeChoice(C.turnCard(lay), mine), "p:poker");                                              // a turned poker card is still Poker
+});
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `python -m pytest tests/test_card_core.py -q` and `node tests/js/card_core.check.mjs`
+Expected: FAIL, `to_mm` and `toMm` are not defined.
+
+- [ ] **Step 3: Write the functions in both files**
+
+Not fixed by the tests: `from_mm` rounds pixels to whole numbers and leaves mm and inches unrounded; `parse_number` accepts one decimal comma or point and outer spaces, nothing else; `read_sizes` never raises: what it cannot use it leaves out, and `problem` is one sentence that names the file and how many entries were left out; `write_sizes` writes the sizes in the given order.
+
+- [ ] **Step 4: Run the tests**
+
+Expected: all passed in both.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add nodes/card_core.py web/js/card_core.js tests/test_card_core.py tests/js/card_core.check.mjs
+git commit -m "feat(cards): units, size limits and the file of own sizes"
+```
+
+---
+
+### Task 2: Bleed in the finished card
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`, `nodes/card_draw.py`, `nodes/card_nodes.py`
+- Test: `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/test_card_nodes.py`, `tests/js/card_core.check.mjs`
+
+**Interfaces:**
+- Produces: `edge_sides(field, layout) -> set[str]` (twin `edgeSides`, giving a sorted array); `crosses_safe_edge(field, layout) -> bool` (twin `crossesSafeEdge`); `render_card(..., edge="cut")` with `edge` one of `"cut"`, `"bleed"`; a new warning kind `"bleed"`. The Composer gets the input `edge` (`"cut size"`, `"with bleed"`) after `corners`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+# tests/test_card_core.py
+def test_which_edges_a_field_reaches():
+    lay = _layout("creature-duel")                                   # 63.5 x 88.9 mm
+    assert C.edge_sides({"box": [0, 0, 1, 1]}, lay) == {"left", "top", "right", "bottom"}
+    assert C.edge_sides({"box": [0, 0, 1, 0.5]}, lay) == {"left", "top", "right"}
+    assert C.edge_sides({"box": [0.005, 0.1, 0.5, 0.5]}, lay) == {"left"}     # 0.3 mm from the edge counts
+    assert C.edge_sides({"box": [0.01, 0.1, 0.5, 0.5]}, lay) == set()         # 0.6 mm does not
+
+
+def test_text_over_the_safe_edge():
+    lay = _layout("creature-duel")                                   # safe edge 3 mm = 4.7 % of the width
+    assert C.crosses_safe_edge({"kind": "text", "box": [0.02, 0.5, 0.5, 0.1]}, lay)
+    assert not C.crosses_safe_edge({"kind": "text", "box": [0.085, 0.05, 0.56, 0.06]}, lay)
+    assert not C.crosses_safe_edge({"kind": "shape", "box": [0, 0, 1, 1]}, lay)       # only text, text blocks, lists and icons count
+```
+
+```python
+# tests/test_card_draw.py
+def test_bleed_grows_the_card_and_edge_fields_reach_into_it():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ff0000"},
+                {"kind": "shape", "box": [0.25, 0.25, 0.5, 0.5], "fill": "#0000ff"}], bleed_mm=2.54)
+    img, warnings = draw(lay, edge="bleed")
+    assert img.size == (120, 120) and warnings == []                 # a 100 px card with 10 px of bleed on every side
+    assert img.getpixel((2, 2)) == (255, 0, 0, 255)
+    assert img.getpixel((36, 60)) == (0, 0, 255, 255) and img.getpixel((33, 60)) == (255, 0, 0, 255)   # the inner field did not move
+
+
+def test_a_side_without_an_edge_field_gets_the_background_and_a_line():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 0.5], "fill": "#ff0000"}], bleed_mm=2.54)
+    img, warnings = draw(lay, edge="bleed")
+    assert img.getpixel((60, 117)) == (0, 0, 0, 255)
+    assert [w["kind"] for w in warnings] == ["bleed"] and "bottom" in warnings[0]["message"]
+
+
+def test_a_turned_edge_field_is_stretched_by_its_box_on_the_card():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "rotate": 180, "fill": "linear-gradient(#ff0000, #0000ff)"}], bleed_mm=2.54)
+    img, _ = draw(lay, edge="bleed")
+    assert img.getpixel((60, 2))[2] > 200 and img.getpixel((60, 117))[0] > 200
+
+
+def test_bleed_zero_and_round_corners():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"}], bleed_mm=0)
+    assert draw(lay, edge="bleed")[0].size == (100, 100)
+    with pytest.raises(ValueError, match="bleed"):
+        draw(tiny([]), edge="bleed", corners="round")
+```
+
+```python
+# tests/test_card_nodes.py
+def test_cards_with_bleed():
+    cards, mask, _ = run(edge="with bleed")
+    assert cards.shape == (3, 1120, 820, 3) and float(mask.min()) == 1.0
+    with pytest.raises(ValueError, match="bleed"):
+        run(edge="with bleed", corners="round, see-through")
+```
+
+The JavaScript check gets `edgeSides` and `crossesSafeEdge` with the same cases.
+
+- [ ] **Step 2: Run them to see them fail**
+
+Expected: FAIL, `edge_sides` is not defined; `render_card` knows no `edge`.
+
+- [ ] **Step 3: Write it**
+
+- `edge_sides`: a side is reached when the box's edge is within 0.5 mm of the card's edge on that side.
+- `crosses_safe_edge`: for the kinds `text`, `textblock`, `list`, `icons`: true when any side of the box is closer to the cut than `safe_mm`.
+- `render_card(..., edge="bleed")`: the picture is `card_px(layout, dpi, bleed=True)`. Every field is drawn where it would be on the cut-size card, moved in by the bleed. A field's box is first widened by the bleed on each side that `edge_sides` names, and the field is drawn into that wider box (a picture is fitted to the wider box, a shape fills it, a gradient runs over it); turning happens after that. A side that no drawn field reaches shows the layout's background and makes one warning of the kind `bleed`: `nothing reaches the <side> edge, so the bleed there is the background colour`.
+- `edge="bleed"` with `corners="round"` raises: `A card with bleed is cut later, so it has square corners. Choose "square", or make it at cut size.`
+- The Composer maps `"cut size"` to `"cut"` and `"with bleed"` to `"bleed"`, and its memory check uses the pixels with bleed.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `python -m pytest -q`, `node tests/js/card_core.check.mjs`, the runner script.
+Expected: all passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add nodes web/js/card_core.js tests
+git commit -m "feat(cards): cards with bleed, and which fields reach an edge"
+```
+
+---
+
+### Task 3: The size part of the Layout editor
+
+**Files:**
+- Modify: `web/js/card_layout.js`
+
+**Interfaces:**
+- Consumes: Task 1 and 2; `files` and `askName`, `ask` from `web/js/card_ui.js`.
+
+- [ ] **Step 1: Build it as in mock-up 3** (`sizeUI`, `sizeInfo`, and the handlers of `size`, `flip`, `sw`, `sh`, `unit`, `dpi`, `corner`, `bleed`, `safe`, `savesize`, `delsize`)
+
+- The dropdown has the groups "Standard sizes", "My sizes (sizes.json)" and the entry `Custom…`; it shows `sizeChoice(layout, sizes)`.
+- `Custom…` keeps the size the card has and makes Width and Height editable; a standard or own size shows them greyed.
+- Unit: mm, in, px; the unit is kept per node (`node.properties.cardUnit`), never in the layout.
+- Width and Height: `parseNumber`, `toMm`, `sizeOk`. A value that is no number or outside the limits turns the field red and changes nothing.
+- The line under them: `<w> x <h> px at <dpi> dpi` and `with bleed <w> x <h> px`; above 4,096 px on a side a second line in yellow: "Above 4096 px a run gets slow."
+- DPI 300 or 600; Corner, Bleed, Safe edge in mm, not below 0.
+- **My sizes:** read `itl/cards/sizes.json` when the node is made and every time the dropdown is opened (`readSizes`; its `problem` goes to the status line). `Save as my size…` (shown for a custom size) asks for a name, asks again before it replaces a size of that name, reads the file afresh, adds, writes, and sets `size.name`. `Remove from my sizes` (shown for an own size) reads afresh, removes, writes, and sets `size.name` to `Custom`.
+- **Guides** (the switch built in plan 02 now shows something): a red dashed line at the bleed, outside the card; a solid white line at the cut; a green dashed line at the safe edge; the one-line legend under the card. The editor's card area grows by the bleed while guides are on.
+- A text, text block, list or icons field for which `crossesSafeEdge` is true gets a small yellow corner on its box and one line in its settings: "Closer to the cut than the safe edge."
+- Every change goes through `node._cardLayoutChanged`, so undo covers sizes too.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add web/js/card_layout.js
+git commit -m "feat(cards): own sizes, units, bleed and safe edge in the layout editor"
+```
+
+---
+
+### Task 4: README, the check on screen, the pull request
+
+**Files:**
+- Modify: `README.md`
+
+- [ ] **Step 1: README**
+
+In "ITL Card Layout": sizes (the six, Custom, units), "My sizes" and where the file is, bleed and safe edge in two sentences each. In "ITL Card Composer": the input `edge`.
+
+- [ ] **Step 2: Check on screen (BenQ)**
+
+The six steps of "Check in the browser" of the issue. In addition, for the Review Focus: type `63,5`, `abc`, `-4`, `2.5 in` and `5` into Width; put a broken `sizes.json` into the test ComfyUI's user folder and open the dropdown; set 300 x 300 mm at 600 dpi and read the warning.
+
+- [ ] **Step 3: Commit, push, open the pull request**
+
+```bash
+git add README.md
+git commit -m "docs(cards): sizes, bleed and safe edge in the README"
+gh auth switch --user Into-The-Latent
+git push -u origin feature/card-size
+gh pr create --base main --title "Card size: your own sizes, bleed and safe edge" --body-file <a file with the report>
+```

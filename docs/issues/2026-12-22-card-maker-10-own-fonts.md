@@ -30,7 +30,8 @@ body     EB Garamond          regular ▾   italic ▾   bold ▾
 ### Python reads the same files
 The Composer looks for a font file first in the pack's `web/cards/fonts/`, then in the user folder
 (`folder_paths.get_user_directory()`, `default/itl/cards/fonts`). The name is checked to be a plain file name, without
-a path. A font that is not found stops the run with a sentence that names the role, the file and the two folders.
+a path. A font that is found in neither folder does not stop the run: the role is drawn with the pack's `body` font,
+and the report names the role, the file and the two folders (see "A layout that travels").
 
 ### The draft uses them too
 The browser loads your font from the userdata folder as it loads the shipped ones, so the draft and the finished card
