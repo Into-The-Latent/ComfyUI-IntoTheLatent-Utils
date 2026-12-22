@@ -2,8 +2,9 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * The top bar of every card node, with the "How to support me" button at its right end. The left part stays free
- * for the file name and file buttons of the node. A click on the button opens a small panel under it; a click
- * outside, Escape or a second click closes it. It never opens by itself, counts nothing and stores nothing.
+ * for the file name and file buttons of the node. A click on the button opens a small panel under it, or above it
+ * when only there is room; a click outside, Escape or a second click closes it. It never opens by itself, counts
+ * nothing and stores nothing.
  *
  * The wording and the links are kept here only, so they are changed in one place. Nothing at the top level touches
  * the browser: tests/js/card_support.check.mjs loads this file in Node.
@@ -20,6 +21,8 @@ export const SUPPORT_TEXT = {
 };
 
 const PANEL_WIDTH = 320;
+const GAP = 6;              // between the button and the panel
+const MARGIN = 8;           // between the panel and the edge of the window
 
 function ensureStyles() {
   if (document.getElementById("itl-card-support-style")) return;
@@ -83,9 +86,12 @@ function openPanel(button, onClose) {
   const follow = () => {
     const r = button.getBoundingClientRect();
     if (!button.isConnected || !r.width) { close(); return; }
-    const left = Math.min(r.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - 8);
-    panel.style.left = Math.max(8, left) + "px";
-    panel.style.top = r.bottom + 6 + "px";
+    const left = Math.min(r.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - MARGIN);
+    panel.style.left = Math.max(MARGIN, left) + "px";
+    const height = panel.offsetHeight;
+    const fitsBelow = r.bottom + GAP + height <= window.innerHeight - MARGIN;
+    const fitsAbove = r.top - GAP - height >= MARGIN;
+    panel.style.top = (fitsBelow || !fitsAbove ? r.bottom + GAP : r.top - GAP - height) + "px";
     frame = requestAnimationFrame(follow);
   };
   window.addEventListener("pointerdown", onDown, true);
@@ -106,6 +112,11 @@ export function supportBar(node) {
     if (close) close();
     else close = openPanel(button, () => { close = null; });
   });
+  const onRemoved = node.onRemoved;           // the panel goes away together with the node
+  node.onRemoved = function (...args) {
+    close?.();
+    return onRemoved?.apply(this, args);
+  };
   el.append(left, button);
   return { el, left };
 }
