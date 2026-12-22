@@ -451,7 +451,11 @@ class _Card:
 
     def draw_icons(self, w, h):
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        names = [text for kind, text in core.parse_runs(core.field_text(self.field, self.card)) if kind == "icon"]
+        runs = core.parse_runs(core.field_text(self.field, self.card))
+        names = [text for kind, text in runs if kind == "icon"]
+        loose = " ".join("".join(text for kind, text in runs if kind != "icon").split())
+        if loose:                                                       # "3 ember" draws nothing: say so
+            self.warn("icon", f'"{loose}" is not in braces - write an icon as {{ember}}, a number as {{3}}')
         if not names:
             return layer, 0
         d, gap = h * 0.92, h * 0.92 * 0.08

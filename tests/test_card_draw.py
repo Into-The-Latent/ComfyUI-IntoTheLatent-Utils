@@ -283,3 +283,13 @@ def test_font_files_are_looked_up_per_card_not_per_measurement(monkeypatch):
         return len([p for p in seen if p.lower().endswith((".ttf", ".otf"))])
 
     assert lookups(60) == lookups(5) > 0      # as built, 60 words asked the disk thousands of times more often
+
+
+def test_a_cost_written_without_braces_is_reported():
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 0.2]}])
+    for cost in ("3", "3 ember", "{3} ember"):                          # what is not in braces draws nothing
+        warnings = draw(lay, {"cost": cost})[1]
+        assert [w["kind"] for w in warnings] == ["icon"] and "braces" in warnings[0]["message"], cost
+    assert "ember" in draw(lay, {"cost": "{3} ember"})[1][0]["message"]
+    for cost in ("{3}{ember}", " {3} {ember} ", ""):
+        assert draw(lay, {"cost": cost})[1] == [], cost

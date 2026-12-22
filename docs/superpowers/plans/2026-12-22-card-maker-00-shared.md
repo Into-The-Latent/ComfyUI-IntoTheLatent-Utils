@@ -213,8 +213,8 @@ fixes from the review) brings the code for the points that Tasks 1 to 7 did not 
   colours and fills, `scale` (above 0, at most 2), `weight` (1 to 1000), `max` and `min` (above 0), `lineW`,
   `borderW`, `radius` and `cols` (0 or more). A default is used only for a missing key, never for a 0.
 - **List columns.** Missing numbers in `cols` share what is left of 1; a sum above 1 is brought down to 1.
-- **Nothing vanishes without a word.** A text or cell that is not empty and has no room, and a stat that is no number
-  (`stat_part`), each give a warning.
+- **Nothing vanishes without a word.** A text or cell that is not empty and has no room, a stat that is no number
+  (`stat_part`), and what stands outside braces in an `icons` field (`3 ember` for `{3}{ember}`) each give a warning.
 - **Differences between Python and JavaScript the twin must respect.** Add floats with a plain loop (Python's `sum()`
   corrects rounding errors, a JavaScript loop does not). Look up a map with an own-key test (`constructor` and
   `__proto__` are found in a plain JavaScript object). Never take the order of columns from the keys of a card:
