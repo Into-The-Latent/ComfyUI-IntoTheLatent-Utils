@@ -163,6 +163,8 @@ Expected: FAIL, the module does not exist.
 
 Function by function the twin of `nodes/card_core.py`, same rules, same sentences in the errors. The header says so and names the check, as `web/js/image_batch_core.js` does. `readLayout` keeps the keys of the file in their order and fills defaults only where a key is missing, so writing gives the file back. `writeLayout` is `JSON.stringify(layout, null, 2)` with every list of plain numbers put on one line (take `pretty` from mock-up 3), and a line break at the end.
 
+The sentence for text that is no JSON starts as in Python (`The card layout is not valid JSON: `); the reason behind the colon is the browser's own and may differ.
+
 One difference from Python must be handled: the starter files hold the filled defaults already, so "written and read again is the same" holds for them. Do not add keys the file did not have.
 
 Read "What the build of plan 01 settled" in the shared file before you write the twin. Two points bite here: `halfUp` is `Math.round` (Python's `half_up` exists so both give the same pixel count, e.g. 2.75 in at 150 dpi is 413 in both), and a line breaks only at a space (`_break_paragraph` and `_word_starts` in `nodes/card_core.py`). Add to `tests/card_cases.json` whatever case you need to pin a rule in both languages; a case added there must pass in `tests/test_card_core.py` too. That file has a third list since the review of plan 01, `parse_runs` (`{ text, runs, flavour }`): the check of Step 1 reads it as well and asserts `parseRuns(text)` against `runs` and the flavour of `splitParagraphs(text)[0]` against `flavour`. Take the mark patterns (`_EDGE`, `_BOLD3_SRC`, `_BOLD_SRC`, `_ITALIC_SRC`, `_ICON_SRC`) from `nodes/card_core.py` character for character; they were run in Node against all cases of that list.
@@ -170,7 +172,11 @@ Read "What the build of plan 01 settled" in the shared file before you write the
 - [ ] **Step 4: Run the checks**
 
 Run: `node tests/js/card_core.check.mjs` and `python -m pytest -q`
-Expected: `8 checks passed`; pytest green.
+Expected: every check passes (the eight of Step 1 and the ones you added for `parse_runs` and `layout_errors`); pytest green.
+
+- [ ] **Step 4b: One list of wrong layouts for both languages**
+
+`read_layout` refuses wrong values with a sentence that names the field and the key (plan 01, Task 8, Part C): colours and fills, `scale`, `weight`, `max`, `min`, `lineW`, `borderW`, `radius`, `cols`, `background`. The twin must refuse the same layouts with the same sentences. Move the rows of `test_a_wrong_value_in_a_field_names_the_field_and_the_key` in `tests/test_card_core.py` into `tests/card_cases.json` as the list `layout_errors` (`{ "field": {...}, "words": [...] }`), let that test read the list, and add a check to `tests/js/card_core.check.mjs` that reads it too: for each row, `readLayout` of the same two-field layout gives `ok: false` and an `error` that holds every one of the words. Then one check that compares the whole sentence: run `python -c` once by hand to print the sentences Python gives for three of the rows, and assert those three texts in the check, so "the same sentences" is pinned and not only the words.
 
 - [ ] **Step 5: Commit**
 
@@ -274,7 +280,7 @@ Expected: FAIL at "file names are made safe".
 - [ ] **Step 3: Add the functions to `web/js/card_core.js`**
 
 Not fixed by the checks:
-- `safeName`: take the last part after any slash; drop a trailing `.json`; the characters `/ \ : * ? " < > |` become `_`; leading and trailing dots and spaces go; a Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, any case) gets `_` at its end; at most 80 characters; empty becomes `untitled`.
+- `safeName`: cut the text at every `/` and `\`; drop the parts that are empty or hold only dots and spaces (so `../../x` is `x`); join the rest with `_` (so `a/b` is `a_b`); drop a trailing `.json`; the characters `: * ? " < > |` become `_`; leading and trailing dots and spaces go; a Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, any case) gets `_` at its end; at most 80 characters; empty becomes `untitled`.
 - `turnCard` swaps width and height and leaves the boxes as they are (they are parts of the card).
 - `setStandardSize` sets `size.name`, `width_mm`, `height_mm`; a layout that was turned stays turned.
 - `sizeLabel` uses `size.name` when the size equals that standard size in either direction or the name is no standard name; else `Custom`.
@@ -284,7 +290,7 @@ Not fixed by the checks:
 - [ ] **Step 4: Run the checks**
 
 Run: `node tests/js/card_core.check.mjs`
-Expected: `14 checks passed`.
+Expected: every check passes; the last line names their number (six more than after Task 1).
 
 - [ ] **Step 5: Commit**
 
@@ -378,7 +384,9 @@ Port `renderCard` of mock-up 3 to the real layout format: kinds `textblock`, `pi
 - the box counts as 2 % narrower than it is (padding of 1 % of the box width on each side, on top of the field's own);
 - the font of a role is `fontFamily(layout, role, italic)`;
 - sizes from `max` and `min` are multiplied by `width / cardPx(layout, 300)[0]`;
-- the card element has `font-optical-sizing: none`, so Inter is set at its default optical size as Python sets it (shared file, "What the build of plan 01 settled").
+- the card element has `font-optical-sizing: none`, so Inter is set at its default optical size as Python sets it (shared file, "What the build of plan 01 settled");
+- what stands together without a space (a word with the marks, icons and characters that touch it: `**Swift**.`, `{ember}{ember}:`) goes into one element with `white-space: nowrap`, so the browser can only break a line where Python breaks it; a non-breaking space stays one;
+- the widths of list columns and the space beside a single line are those of `nodes/card_draw.py` (shared file, "What the browser draft must copy").
 Warnings carry the same `kind` and the same sentences as `render_card` in `nodes/card_draw.py`. The card element gets the class `itl-card-draft`.
 
 - [ ] **Step 2: Commit**
