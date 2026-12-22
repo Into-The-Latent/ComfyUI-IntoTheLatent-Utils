@@ -55,7 +55,8 @@ export const samplePictures = {
 // ---------- measuring ----------
 let stage = null, ruler = null, pen = null;
 let widths = new Map();                 // text in a font -> its width at 1 px
-document.fonts.addEventListener("loadingdone", () => { widths = new Map(); });
+let sizes = new Map();                  // a text block and its box -> the size that fits, so a drag fits one block only
+document.fonts.addEventListener("loadingdone", () => { widths = new Map(); sizes = new Map(); });
 
 function makeStage() {
   if (stage?.isConnected) return;
@@ -276,7 +277,11 @@ class Draft {
       });
     });
     root.append(block);
-    const px = this.fitBlock(block, groups, room, high);
+    const known = JSON.stringify([text, block.style.fontFamily, block.style.fontWeight, room, high, this.scale, f.max, f.min]);
+    if (sizes.has(known)) block.style.fontSize = this.px(sizes.get(known));
+    const px = sizes.get(known) ?? this.fitBlock(block, groups, room, high);
+    if (sizes.size > 1000) sizes = new Map();
+    if (px !== null && !block.querySelector(".itl-card-torn")) sizes.set(known, px);
     if (px === null) this.warnText("is too long for its box");
     groups.forEach((group) => this.noLoneWord(group, room));
     const height = block.getBoundingClientRect().height / this.scale;

@@ -1,5 +1,6 @@
 # tests/test_card_nodes.py
 import json
+from pathlib import Path
 
 import pytest
 
@@ -129,3 +130,23 @@ def test_the_progress_bar_goes_one_step_per_card(monkeypatch):
     monkeypatch.setattr(comfy.utils, "PROGRESS_THROTTLE_MIN_INTERVAL", 0)
     run()
     assert steps == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_the_layout_node_hands_its_layout_on():
+    from nodes.card_nodes import ITLCardLayout
+    text = (Path(__file__).resolve().parent.parent / "web" / "cards" / "layouts" / "party-quiz.json").read_text(encoding="utf-8")
+    (out,) = ITLCardLayout.execute(layout_json=text).result
+    assert json.loads(out)["name"] == "Party quiz"
+    cards, _, _ = run(layout=out, deck=json.dumps({"category": "Nature", "question": "Why?", "answer": "so", "id": "1"}))
+    assert cards.shape == (1, 750, 1050, 3)
+    with pytest.raises(ValueError, match="not a card layout"):
+        ITLCardLayout.execute(layout_json='{"format": "x"}')
+
+
+def test_the_layout_node_starts_with_a_layout_that_can_be_used():
+    from nodes.card_core import read_layout
+    from nodes.card_nodes import ITLCardLayout
+    schema = ITLCardLayout.define_schema()
+    assert schema.node_id == "ITLCardLayout" and not schema.is_output_node
+    assert [i.id for i in schema.inputs] == ["layout_json"] and [o.display_name for o in schema.outputs] == ["layout"]
+    assert read_layout(schema.inputs[0].default)["name"] == "Creature duel"
