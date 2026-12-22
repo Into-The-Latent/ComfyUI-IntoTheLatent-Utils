@@ -25,6 +25,70 @@ All of "Global constraints" in the shared file. For this plan in particular:
 - A re-read never deletes anything.
 - Texts exactly as in the issue and mock-up 3: `Choose folder…`, `Pick a folder on this PC…`, `Add single pictures…`, `Match pictures to cards by name`.
 
+## Brought in line with plans 01 to 04 as built (2026-12-22)
+
+Written after plan 04 was merged (`feature/card-maker` at `10a48b9`). **Where this section and a task below differ, this section counts.** Read "Plan 04" and "What the build and the two reviews of plan 04 settled" in the shared file first.
+
+### What is there already and is used
+
+- **The deck carries `pictures` already.** `read_deck` (both languages) gives `pictures` as `{}` when the file has none, and `write_deck` leaves it out while it is empty. Nothing checks what is in it yet: this plan adds that (decision 1).
+- **`Pictures(wired=None, folders=None, samples_dir=None)`** in `nodes/card_draw.py` has `folders` already; nothing fills or reads it yet. `get(column, name)` is: wired, then the samples (`frames` for the column `frame`, `art` for every other).
+- **The warning for a value without a picture exists:** `"<name>" is not in the art folder` (or `frames folder`), in `draw_picture` of `nodes/card_draw.py` and in the draft of `web/js/card_draw.js`. Keep those words. The cell's mark of Task 4 is the same text without the name (`not in the art folder`, `not in the frames folder`); "the folder's own name" in Task 4 means these two words, not the name of the picked folder.
+- **The editor** is the class `DeckEditor` in `web/js/card_deckbuilder.js`, reached as `node._cardDeckEditor`. Its parts are appended to `inner` in this order: the support bar with the file bar, `madeWith`, the status line, `tools`, `main`, `foot`, `actions`. The Pictures part goes between the status line and `tools`.
+- **Cells** are made in `cellInput(card, { name, kind, choices })`, after `cellColumn(card, column)` has said how the cell is built. The picker goes where `kind === "picture"`. `C.cellKind(layout, column)` gives the kind. A picture field whose `takes` is a pattern (`[a]-[b]`) does not make a picture column; `picture_sources` follows the same rule (a picture field counts when its `takes` is the column's name itself).
+- **Built cards are kept** in the map `blocks` and built again only when the columns or the view change. When a folder's files change what a cell offers: `this.blocks.clear()` and `this.redraw()`.
+- **The list is built in pieces of 40** as they come into sight. Thumbnails exist only for built cards.
+- **Changing the deck:** `editor.edit(change, reason)`, or `node._cardDeckChanged(reason)` after a change of `node._cardDeck`. A cell is read with `C.cellText(card, name)` and set with `C.setCell(card, name, value)`, never by plain assignment.
+  - With any reason but `"typing"`, every built card then shows what the deck holds, and `edit` tells ComfyUI that one change is complete (`keepStep`). So a picture chosen in the picker, a picked folder and a "match by name" are each one step of ComfyUI's undo, with nothing more to do. Each of them is **one** call of `edit`.
+- **The draft** is `drawCard(this.pic, layout, card, DRAFT_WIDTH, samplePictures)` in `drawDraft()`; the Layout node's sample card (`web/js/card_layout.js`, line 682) and the pictures of its Open list (line 149, with `{ quick: true }`) use `samplePictures` too. The draft and the sample card get `deckPictures(deck)` in this plan; the Open list keeps the samples.
+- **The file bar** has the settings `named(text, name)`, `saved(name, before)` and `opened()`; "Save as" under a new name leaves every `subfolder` as it is.
+- **Keys and the wheel:** the editor keeps Delete and Backspace whenever the focus is inside it and not in a text field (`key()`), and the list takes the focus on a `pointerdown` that lands on no `input`, `select`, `textarea` or `button`. A picture cell is a `button`, so both leave it alone. A pop-over keeps its own keys (`popover` in `web/js/card_ui.js`). A list that scrolls inside a pop-over needs `data-capture-wheel="true"` and the focus, as the card list has it.
+- **The Composer** has `make` and `card_number`; wired pictures go by the place of the card in the deck. Nothing of that changes here.
+- **`uploadPicture` in `web/js/image_batch.js` does not set `overwrite`** (it lets ComfyUI rename). Take its form, and add the field `overwrite` with the value `true`.
+
+### Decisions added, each because the part comes from a file or a folder
+
+1. **`read_deck` checks `pictures`, in both languages,** with cases in the list `deck_errors` of `tests/card_cases.json`. A deck that fails is refused with a sentence, as for its cards.
+   - `pictures` is an object with at most 20 parts. A part's key is a column name or `icons`. (A picture column that is itself called `icons` shares the icons folder; that is accepted.)
+   - A part is an object with `folder` (text, at most 200 characters), `subfolder` (text, see 2) and `files` (a list of at most 2,000 entries, `MOST_PICTURES`).
+   - A file entry has `name`, `size` and `modified`. `name`: 1 to 200 characters, a picture ending, no `/`, no `\`, no character below U+0020, not starting with a dot. `size` and `modified`: whole numbers from 0 to 2^53 - 1 (not `true` or `false`).
+   - Sentences: `The deck has a problem in its pictures: "pictures" must be an object with at most 20 parts.` and `The deck has a problem in the pictures of "<part>": <what>.` with `<what>` one of: `it needs "folder", "subfolder" and "files"` · `its place in ComfyUI's input folder must be itl_cards/<deck>/<folder>` · `it lists more than 2000 pictures` · `"<name>" is no picture file name` · `the size and the date of "<name>" must be whole numbers`. A shown name is cut at 60 characters, with `...` behind it.
+2. **A `subfolder` is exactly `itl_cards/<a>/<b>`,** where `<a>` and `<b>` are each 1 to 80 of the characters `A-Z a-z 0-9 _ -`. Checked by `is_picture_subfolder(text)` (twins), used by `read_deck` and again inside `safe_subpath`, which raises its one sentence (`A picture path leaves ComfyUI's input folder: <subfolder>/<name>`) for a subfolder of another form too.
+   - Reason: uploads overwrite. A deck from someone else must not be able to point an upload, or a read, at another folder of `input`.
+   - The name is made in the browser only, by `pictureSubfolder(deckName, folderName)` in `web/js/card_pictures.js`: in each of the two names every run of other characters becomes `-`, outer `-` go, the rest is cut to 60 characters; when that changed or cut anything, `-` and six hex digits of a hash of the full name are added (FNV-1a, 32 bit, over the UTF-16 units), so two folders that differ only in such characters do not share a place; an empty result is `x` with the hash. The hash needs no twin. Check it in `tests/js/card_core.check.mjs` if the function can live in `card_core.js` without a DOM; put it there then.
+   - A deck still called `untitled` gets `untitled-<6 random lower-case letters>` as `<a>`, as Task 3 says.
+3. **Order is defined exactly, without `localeCompare`,** because Python cannot follow a browser's language rules. `natural_key` (twins): the name in lower case (`lower()`, `toLowerCase()`), cut into runs of the digits `0-9` and runs of everything else. Two names are compared run by run: two digit runs by their value (leading zeros off, the shorter is smaller, then as text), a digit run before a text run, two text runs by code point. A tie (`2.png`, `02.png`) is settled by the two names themselves, by code point. In JavaScript compare code points (`codePointAt`), not strings with `<`, which goes by UTF-16 units. Shared cases in a new list `natural` of `tests/card_cases.json`, among them `a2, a10, a02, A1, ä, B, İ, ẞ, Σ`, an emoji, `\uffff`, and a digit run of 30 digits. In JavaScript the twin is a compare function; `naturalCompare` of `web/js/image_batch_core.js` is not used.
+4. **`slug` is public from this plan on, with the rules and the test of plan 06, Task 1:** lower case; Unicode form NFKD with the marks (category M) dropped; `ß` becomes `ss`; every run of characters that are not letters or digits (categories L and N) becomes `-`; outer `-` go; `None` gives `""`. Python uses `unicodedata` (standard library), JavaScript `normalize("NFKD")` and `\p{M}`, `\p{L}`, `\p{N}`. Shared cases in a list `slug`: `Cinderwing Drake` gives `cinderwing-drake`, `  Ümlaut & Co. ` gives `umlaut-co`, `Straße_9` gives `strasse-9`, `東京 Tower` gives `東京-tower`, `???` gives the empty text. Plan 06 then only uses it.
+5. **`find_picture` and matching go through the same lower case in both languages.** If a shared case shows a letter that Python and JavaScript lower differently, stop and report it; do not invent a rule.
+6. **What makes a card again when a picture file changed.** ComfyUI does not hand a wired input to `fingerprint_inputs` (it is `None` there), and the deck usually comes through a wire. So:
+   - `ITLCardDeckbuilder.fingerprint_inputs` adds the state on disk of every file of the deck's `pictures` (size and modification time, or `missing`) to `deck_json`. ComfyUI makes everything behind a node again when that node's fingerprint changes, so the Composer follows.
+   - `ITLCardComposer.fingerprint_inputs` adds the same when `deck` is typed into its own widget (the test of Task 2).
+   - One helper in `nodes/card_nodes.py` does both. A deck that cannot be read adds nothing; the run says the sentence.
+   - Test in `tests/test_card_nodes.py`, beside the one of Task 2: the Deckbuilder's fingerprint changes when a listed file is replaced on disk. In the browser check: replace a file in `input/itl_cards/...` by hand, press Run, and the card is made again, with the deck coming through the wire.
+7. **The remembered folder is found by the part's `subfolder`,** not by `<deck name>|<column>`: the `subfolder` stays the same when the deck is saved under a new name, so ⟳ keeps working. The interface of Task 3 becomes:
+   - `pickFolder() -> Promise<{ folder, files, handle } | null>` (`handle` is `null` in a browser without the folder dialog)
+   - `rememberFolder(key, handle)`, called once the `subfolder` is known
+   - `rereadFolder(key) -> Promise<{ folder, files } | "ask">`
+   - A browser that refuses IndexedDB (a private window) counts as "no remembered folder": `"ask"`, never an error on screen.
+8. **Uploads.** One file after the other; the form is `image` (with the bare `file.name`), `type=input`, `subfolder`, `overwrite=true`. The name ComfyUI gives back is the one that is kept.
+   - A file whose name fails the check of decision 1 is not uploaded; the status line counts them and names the first three.
+   - A file ComfyUI refuses as too large (HTTP 413; its limit is 100 MB unless `--max-upload-size` says otherwise) is collected as failed with that reason in plain words; the rest go on.
+   - More than 2,000 pictures in one folder: the first 2,000 in order are taken, and the status line says how many were left out.
+9. **Thumbnails are `<img>` elements with `loading="lazy"` and `decoding="async"`,** their address set as a property, never as HTML. ComfyUI's `/view` has no small version of a picture, so:
+   - a card's thumbnail exists only while its card is built (the pieces of 40);
+   - the picker's pop-over shows at most 60 pictures at a time; the search narrows them, and a line says `60 of 300 shown. Type to find the others.`;
+   - measure a folder of 300 pictures of about 2 MB each in the browser (time until the picker can be used, and typing in a cell while thumbnails load) and put the numbers into the pull request.
+10. **Texts from a file are text.** A folder name, a file name and a card's value reach the page through `textContent` and element properties only, and a shown name is cut at 60 characters with `...`.
+
+### What this replaces further down
+
+- Global Constraints, the upload line: decisions 2 and 8.
+- Task 1, "Not fixed by the tests": the lines for `natural_key` (decision 3), the `slug` inside `match_by_name` (decision 4) and `safe_subpath` (decision 2).
+- Task 2, Step 3: the sentence about `fingerprint_inputs` (decision 6).
+- Task 3: the interface of `pickFolder` and `rereadFolder` and the key of the remembered folder (decision 7), and the uploads (decision 8).
+- Task 4: thumbnails and the picker (decision 9), and what "the folder's own name" means.
+- Task 5, the check on screen: see "How to check on screen" in the shared file, point 7. When the BenQ is the only screen that is on, the browser runs without a window.
+
 ## Review Focus
 
 1. A folder with 300 pictures, or a picture of 40 MB: the uploads run one after the other with a count in the status line ("Uploading 41 of 300…"), a failed one is named and the rest go on. Task 3, on screen.

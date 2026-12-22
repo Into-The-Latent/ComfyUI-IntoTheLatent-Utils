@@ -447,8 +447,13 @@ def find_picture(files: list[dict], value: str) -> dict | None
 def match_by_name(cards, column: str, files: list[dict], name_column: str) -> tuple[list[dict], dict]
 def picture_sources(layout: dict, cards: list[dict]) -> list[str]  # the picture columns, then "icons" when needed
 def safe_subpath(base: str, subfolder: str, name: str) -> str      # raises when it leaves base
+MOST_PICTURES = 2000                                               # of one folder of a deck
+def is_picture_subfolder(text) -> bool                             # exactly itl_cards/<a>/<b>, each of A-Z a-z 0-9 _ -
+def slug(text) -> str                                              # public from plan 05 on, with the rules of plan 06
+# read_deck checks deck["pictures"] from plan 05 on (see that plan, "Brought in line", decision 1)
 # nodes/card_draw.py: def folders_of(deck: dict, input_dir: str) -> dict     # for Pictures(folders=...)
-# web/js/card_pictures.js: pickFolder, rereadFolder, pickFiles, uploadPictures, pictureUrl, deckPictures
+# web/js/card_pictures.js: pickFolder() -> { folder, files, handle } | null, rememberFolder(key, handle),
+#   rereadFolder(key) -> { folder, files } | "ask", pickFiles, uploadPictures, pictureUrl, deckPictures, pictureSubfolder
 ```
 
 ### Plan 11
