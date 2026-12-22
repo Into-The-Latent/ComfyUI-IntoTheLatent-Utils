@@ -16,7 +16,8 @@
  *   node._cardRedraw()             the wired layout has changed
  *
  * A deck has up to 5,000 cards. The list is made of pieces of 40; a piece gets its cards when it comes into sight, and a card
- * that has been built is kept and moved, never built again, as long as the columns stay the same.
+ * that has been built is kept and moved, never built again, as long as the columns stay the same. A cell whose text has a line
+ * break when its card is built is a text box, whatever its column is: a browser takes line breaks out of a one-line input.
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
@@ -677,6 +678,12 @@ class DeckEditor {
   growAll() { this.grow([...this.list.querySelectorAll("textarea")]); }
 
   // ----- one card -----
+  /** How a cell of a card is built: as its column says, but a text with a line break needs a text box to keep it. */
+  cellColumn(card, column) {
+    const needsLines = column.kind !== "choice" && /[\r\n]/.test(C.cellText(card, column.name));
+    return needsLines ? { ...column, kind: "long" } : column;
+  }
+
   /** The input of a cell. Typing in it changes this card and the draft, and nothing else of the list. */
   cellInput(card, { name, kind, choices }) {
     const value = C.cellText(card, name), input = el({ long: "textarea", choice: "select" }[kind] ?? "input");
@@ -720,8 +727,8 @@ class DeckEditor {
     const row = el("tr"), first = el("td"), last = el("td");
     first.append(el("div", "itl-card-deck-no"));
     last.append(this.acts(card));
-    row.append(first, ...this.columns.map((column) => {
-      const cell = el("td");
+    row.append(first, ...this.columns.map((c) => {
+      const cell = el("td"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
       cell.append(this.cellInput(card, column));
       return cell;
@@ -734,8 +741,8 @@ class DeckEditor {
     const block = el("div", "itl-card-deck-card"), left = el("div", "itl-card-deck-left"), cells = el("div", "itl-card-deck-cells");
     const grip = el("div", "itl-card-deck-grip", "\u283f", "Drag this card to another place");
     left.append(el("div", "itl-card-deck-no"), grip);
-    cells.append(...this.columns.map((column) => {
-      const cell = el("div", "itl-card-deck-cell");
+    cells.append(...this.columns.map((c) => {
+      const cell = el("div", "itl-card-deck-cell"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
       cell.append(el("div", "itl-card-deck-name", column.name, column.name), this.cellInput(card, column));
       return cell;
