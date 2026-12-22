@@ -15,13 +15,16 @@
  *                                      the input of a number is left, and the settings are left alone), "setting"
  *                                      (the settings are left alone), and none
  *   node._cardSample                   { cards, index }: the cards the draft can show. A column that a card does not
- *                                      have shows its own name
+ *                                      have shows its own name. They are the cards of the first ITL Card Deckbuilder
+ *                                      that `layout` is wired to, else those of the starter the layout came from
+ * Every change of the layout is told to the Deckbuilders behind the node (node._cardRedraw).
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, askName, assetUrl, claimKey, el, fileBar, files, injectStyle, isAsking, loadFonts, numberField, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
+import { deckbuildersBehind } from "./card_deckbuilder.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardLayout";
@@ -162,7 +165,8 @@ async function previewLayout(text, element) {
 // ---------- the editor of one node ----------
 class LayoutEditor {
   constructor(node, widget) {
-    Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [] });
+    Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [],
+      ownSample: [{}] });                                   // the sample cards while no Deckbuilder is wired
     node._cardLayout = null;
     node._cardSample = { cards: [{}], index: 0 };
     node._cardLayoutChanged = (reason) => this.changed(reason);
@@ -183,7 +187,7 @@ class LayoutEditor {
       importers: [{ label: "A layout file (.json)", hint: "", accept: ".json",
         read: (text) => { const read = C.readLayout(text); return read.ok ? { ok: true, text } : read; } }],
       exporters: [{ label: "Layout as JSON", hint: "", fileName: () => `${this.files.name()}.json`, text: () => widget.value }],
-      remember: (state) => { node.properties.cardFile = state; },
+      remember: (state) => { node.properties.cardFile = state; this.tellDecks(); },
       recall: () => node.properties.cardFile,
       say: this.status.say,
     });
@@ -447,18 +451,33 @@ class LayoutEditor {
     this.node._cardLayout = read.ok ? read.layout : null;   // a text that cannot be read is left as it is
     this.status.say(read.ok ? "" : read.error, read.ok ? "" : "error");
     this.chosen = read.ok ? read.layout.fields.length - 1 : -1;
-    this.node._cardSample = { cards: [{}], index: 0 };
+    this.ownSample = [{}];
+    this.node._cardSample = { cards: this.ownSample, index: 0 };
     clearTimeout(this.typing);
     this.typing = 0;
     this.history = C.makeHistory(STATES);
     this.keepStep();
     this.draw();
+    this.tellDecks();
     const load = ++this.loads, layout = this.shown();
     Promise.all([sampleCards(layout), loadFonts(layout)]).then(([cards]) => {
       if (load !== this.loads) return;
-      this.node._cardSample = { cards, index: 0 };
-      this.drawCard();
+      this.ownSample = cards;
+      this.takeSample();
     });
+  }
+
+  /** The Deckbuilders behind this node follow the layout: its columns, and its file name. */
+  tellDecks() {
+    for (const deckNode of deckbuildersBehind(this.node)) deckNode._cardRedraw?.();
+  }
+
+  /** Show the chosen card of the first Deckbuilder behind this node, or a card of its own. */
+  takeSample() {
+    const deckNode = deckbuildersBehind(this.node)[0], cards = deckNode?._cardDeck?.cards ?? [];
+    if (cards.length) this.node._cardSample = { cards, index: deckNode._cardChosen };
+    else if (this.node._cardSample.cards !== this.ownSample) this.node._cardSample = { cards: this.ownSample, index: 0 };
+    this.drawCard();
   }
 
   shown() { return this.layout ?? emptyLayout(); }
@@ -546,6 +565,7 @@ class LayoutEditor {
   write(text) {
     this.widget.value = text;
     this.files.refresh();
+    this.tellDecks();
     this.node.setDirtyCanvas?.(true, true);
   }
 
@@ -950,6 +970,11 @@ app.registerExtension({
         this._cardLayoutEditor?.files.reload();
         this._cardLayoutEditor?.readSizes();
       });
+    });
+
+    // A Deckbuilder was wired to this node or taken off.
+    chainCallback(nodeType.prototype, "onConnectionsChange", function () {
+      setTimeout(() => this._cardLayoutEditor?.takeSample(), 0);
     });
   },
 });
