@@ -21,6 +21,7 @@ LINE_PAD = 0.22                     # the space beside a single line, as a part 
 LINE_PAD_MOST = 0.12                # ... and at most this part of its box width, so a narrow box keeps room for its text
 LIST_COLS = (0.3, 0.5, 0.2)         # the widths of the three columns of a list without "cols"
 WORD_KINDS = ("text", "textblock", "icons", "statbar", "list")      # the kinds that show what a card says
+_EMPTY_BRACES = re.compile(r"\{[ \t\u00a0]*\}")
 DISC_DARK, DISC_LIGHT = "#2a1d10", "#d9ccb0"
 MAX_FIELD_AREA = 16                 # a field bigger than this many cards is a mistake in the layout
 
@@ -276,6 +277,11 @@ class _Card:
         if self.field["kind"] in WORD_KINDS and core.field_text(self.field, self.card).strip():
             self.warn_text("is too long for its box")
 
+    def warn_outside(self):
+        """For a field whose box does not touch the card: what the card says there is missing on it."""
+        if self.field["kind"] in WORD_KINDS and core.field_text(self.field, self.card).strip():
+            self.warn_text("lies outside the card")
+
     def role(self, *wanted):
         """The font role of the field, else the first of ``wanted`` the layout has, else its first role."""
         roles = self.layout["fonts"]
@@ -388,7 +394,7 @@ class _Card:
         paragraphs = core.split_paragraphs(core.field_text(field, self.card))
         pad = BLOCK_PAD * self.size[0]
         inner_w, inner_h = w - 2 * pad, h - 2 * pad
-        if not paragraphs:
+        if not paragraphs or not core.field_text(field, self.card).strip():     # also a lone non-breaking space
             return layer, 0
         if inner_w <= 0 or inner_h <= 0:
             self.warn_text("is too long for its box")
@@ -453,7 +459,9 @@ class _Card:
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         runs = core.parse_runs(core.field_text(self.field, self.card))
         names = [text for kind, text in runs if kind == "icon"]
-        loose = " ".join("".join(text for kind, text in runs if kind != "icon").split())
+        # What is not an icon, as it stands apart ("3{ember}4" -> "3 4"). Empty braces are no mistake: a layout
+        # may put them around a column, "{[cost]}", and the column may be empty.
+        loose = " ".join(" ".join(_EMPTY_BRACES.sub(" ", text) for kind, text in runs if kind != "icon").split())
         if loose:                                                       # "3 ember" draws nothing: say so
             self.warn("icon", f'"{loose}" is not in braces - write an icon as {{ember}}, a number as {{3}}')
         if not names:
@@ -508,7 +516,10 @@ class _Card:
         measure = self.fonts.measure(role, weight)
         for i, row in enumerate(rows):
             top = i * row_h
-            cells = ([c.strip() for c in row.split("|")] + ["", "", ""])[:3]
+            cells = [c.strip() for c in row.split("|")]
+            if any(cells[3:]):                                          # a row has three cells; more would vanish
+                self.warn_text("has a row with more than three cells")
+            cells = (cells + ["", "", ""])[:3]
             units = core.parse_runs(cells[0])
             size = px
             while size > core.SMALLEST_LINE_PX and core.line_width(units, size, measure) > cols[0] * w:
@@ -560,10 +571,12 @@ class _Card:
         if right <= left or bottom <= top:
             self.warn_no_room()
             return
+        turn = _number(field, "rotate", 0) % 360
+        if not turn and (right <= 0 or bottom <= 0 or left >= self.size[0] or top >= self.size[1]):
+            self.warn_outside()                                         # still drawn below: nothing of it shows
         layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
         if layer is None:
             return
-        turn = _number(field, "rotate", 0) % 360
         if turn:
             layer = layer.rotate(-turn, Image.BICUBIC, expand=True)
             left += round((right - left - layer.width) / 2)

@@ -235,6 +235,8 @@ def test_list_columns():
     img, warnings = row([2, 1, 1])                                      # brought down to a sum of 1
     assert warnings == [] and ink(img, [0.1 + 0.8 * 0.75, 0.1, 0.8 * 0.25, 0.4])
     assert img.tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()
+    assert row([])[0].tobytes() == row([1 / 3, 1 / 3, 1 / 3])[0].tobytes()           # an empty list: three equal columns
+    assert row([0.5, 0.25, 0.25, 1])[0].tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()    # the first three count
 
 
 def test_a_line_width_of_0_draws_no_line():
@@ -293,3 +295,48 @@ def test_a_cost_written_without_braces_is_reported():
     assert "ember" in draw(lay, {"cost": "{3} ember"})[1][0]["message"]
     for cost in ("{3}{ember}", " {3} {ember} ", ""):
         assert draw(lay, {"cost": cost})[1] == [], cost
+    assert '"3 4"' in draw(lay, {"cost": "3{ember}4"})[1][0]["message"]      # the loose parts, as they stand apart
+
+
+def test_empty_braces_in_a_cost_are_no_mistake():
+    # a layout may put the braces around a column: "{[cost]}{[element]}" with the plain values 3 and ember
+    lay = tiny([{"kind": "icons", "takes": "{[cost]}{[element]}", "box": [0, 0, 1, 0.2]}])
+    for card in ({"cost": "3", "element": "ember"}, {"cost": "3", "element": ""}, {"cost": "", "element": ""}):
+        assert draw(lay, card)[1] == [], card
+
+
+def test_a_text_block_that_holds_only_spaces_is_empty():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0.1, 0.1, 0.03, 0.2]}], **PLAYING_CARD)   # no room inside
+    assert draw(lay, {"rules": "\u00a0"})[1] == [] and draw(lay, {"rules": " \t\n "})[1] == []
+    assert too_long(draw(lay, {"rules": "x"})[1]) == ["text"]
+
+
+def test_a_fourth_cell_in_a_list_row_is_reported():
+    lay = tiny([{"kind": "list", "takes": "moves", "box": [0.1, 0.1, 0.8, 0.4]}], **PLAYING_CARD)
+    warnings = draw(lay, {"moves": "A | Fire | 30 | extra"})[1]
+    assert len(warnings) == 1 and warnings[0]["message"].endswith("has a row with more than three cells")
+    assert draw(lay, {"moves": "A | Fire | 30 |"})[1] == []                 # an empty fourth cell is no mistake
+
+
+def test_words_outside_the_card_are_reported():
+    outside = tiny([{"kind": "text", "takes": "name", "box": [1.2, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
+    warnings = draw(outside, {"name": "7"})[1]
+    assert len(warnings) == 1 and warnings[0]["message"].endswith("lies outside the card")
+    assert draw(outside, {"name": ""})[1] == []
+    partly = tiny([{"kind": "text", "takes": "name", "box": [0.9, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
+    assert draw(partly, {"name": "7"})[1] == []                             # the part on the card is drawn
+
+
+def test_a_centred_line_has_no_space_beside_it(monkeypatch):
+    seen, real = [], C.fit_line
+
+    def fit_line(text, width, start_px, measure):
+        seen.append(width)
+        return real(text, width, start_px, measure)
+
+    monkeypatch.setattr(D.core, "fit_line", fit_line)
+    for align in ("center", "left"):
+        field = {"kind": "text", "takes": "name", "box": [0.1, 0.1, 0.4, 0.1], "align": align}
+        draw(tiny([field], **PLAYING_CARD), {"name": "7"})
+    # the box is 300 x 105 pixels; beside a line that is not centred: 22 % of the height, at most 12 % of the width
+    assert seen == pytest.approx([300, 300 - 2 * 0.22 * 105])
