@@ -68,17 +68,25 @@ function buildPanel() {
   return panel;
 }
 
+let closeOpen = null;       // closes the panel that is open: there is never a second one
+
 // The panel hangs on the page, not in the node, so the node cannot cut it off and the canvas zoom does not shrink
 // it. While it is open it follows its button (the canvas can be moved) and goes away together with it.
+// Gives the function that closes it, or null when it had to close at once.
 function openPanel(button, onClose) {
+  closeOpen?.();            // also when the other button was pressed without the mouse: that sends no pointerdown
   const panel = buildPanel();
   document.body.append(panel);
   let frame = 0;
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     cancelAnimationFrame(frame);
     window.removeEventListener("pointerdown", onDown, true);
     window.removeEventListener("keydown", onKey, true);
     panel.remove();
+    if (closeOpen === close) closeOpen = null;
     onClose();
   };
   const onDown = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
@@ -96,8 +104,9 @@ function openPanel(button, onClose) {
   };
   window.addEventListener("pointerdown", onDown, true);
   window.addEventListener("keydown", onKey, true);
+  closeOpen = close;
   follow();
-  return close;
+  return closed ? null : close;
 }
 
 /** The top bar of a card node: `el` is the bar, `left` its empty left part for the node's own controls. */

@@ -142,6 +142,21 @@ check("opening the panel of one node closes that of another", () => {
   assert.equal(panels().length, 0);
 });
 
+check("a button pressed without the mouse closes the other panel too", () => {
+  // Enter on a focused button, or el.click(), sends a click but no pointerdown
+  const a = makeBar(100), b = makeBar(300);
+  a.button.fire("click", { target: a.button });
+  b.button.fire("click", { target: b.button });
+  assert.equal(panels().length, 1);
+  assert.equal(parseFloat(panels()[0].style.top) > 300, true);
+  a.button.fire("click", { target: a.button });      // its own panel is gone, so this opens it again
+  assert.equal(panels().length, 1);
+  assert.equal(parseFloat(panels()[0].style.top) < 300, true);
+  a.button.fire("click", { target: a.button });
+  assert.equal(panels().length, 0);
+  assert.equal(open(), 0);
+});
+
 check("the panel goes away with its node", () => {
   let before = 0;
   const { node, button } = makeBar(100, { onRemoved() { before++; } });
