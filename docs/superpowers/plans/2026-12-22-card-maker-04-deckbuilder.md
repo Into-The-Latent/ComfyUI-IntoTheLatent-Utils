@@ -515,3 +515,24 @@ Reason: a starter layout cannot be saved over, so the first Save of a changed la
 - [ ] **J3: A comment on pull request 35** with what this task changed, the test output, and what was left. No new pull request, no merge.
 
 **Known and left:** an import into a deck that is not saved asks two questions. A Composer inside a subgraph is not found from a Deckbuilder outside it. A column name with a blank at its start or end comes back from a sheet without it. A text of several lines pasted into a one-line cell arrives on one line. What Excel changed in a sheet cannot be brought back.
+
+---
+
+### Task 8: Where plan 04 ended (done)
+
+Written on 2026-12-22, for the record. Nothing here is left to do.
+
+- **Task 7 was built** in nine commits (`c89581e` to `3b059b1`). Both decision trees took the better branch: inside a subgraph only the Composer runs (C4), and a typed text is a step of undo of its own (H2). For H2 the builder also tells ComfyUI after every change made by a button, because ComfyUI looks at the graph before a click does its work.
+- **A second review** looked at the fix commits only. It found nothing that blocks the merge. It ran 180,000 random sheets through both languages without a difference, never lost the node to a key, and found one step of undo for each kind of change. It asked for two small fixes and noted four more points.
+- **Changed after it,** in `fc7b72d` and `d76dff9`:
+  - Open, New, Import and "Read from JSON" are a step of undo of their own (the file bar's new setting `opened`).
+  - The README's Excel steps turn type detection off in the import window ("Do not detect data types"), as Microsoft's description of the Text/CSV import has it. They say that they were not tried in every Excel.
+  - A Composer that sits only in muted or bypassed subgraphs counts as resting. Before, a press there said that ComfyUI was still sending another run.
+  - The sentence for a press that was put in line says "makes what the Composer itself is set to", not "all cards".
+  - A cell that is being typed in keeps the focus and its cursor when a change comes from outside.
+  - The Delete sentence says to click the node's title first.
+  - Four shared cases: a lone `\r` is quoted, and what counts as blank is the pack's own list.
+- **Checked at the end:** `python -m pytest -q` 585 passed, 8 skipped; all eight `tests/js/*.check.mjs` pass; 23 passed inside ComfyUI. The three code changes of `d76dff9` were checked in a headless browser with the second reviewer's scripts (undo after Open, New and Import; the muted subgraph; typing after a change from outside).
+- **On screen:** the builder's checks ran on the BenQ. During the second review the LG went off and the BenQ became the only screen, so the later checks ran in a headless browser, which opens no window.
+- **Not checked by anyone:** a sheet in Excel itself.
+- What the later plans need from this one is in the shared file, under "Plan 04".
