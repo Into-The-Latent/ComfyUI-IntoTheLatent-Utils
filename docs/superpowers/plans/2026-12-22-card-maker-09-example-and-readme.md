@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-example-readme`, cut from `main`. **Needs:** plans 01 to 07 merged (issues 1 to 7). Plans 11, 12, 08 and 10 may be merged or not; the chapter gets their sections when they are.
+**Branch:** `feature/card-example-readme`, cut from the milestone branch `feature/card-maker`. **Needs:** plans 01 to 07 merged (issues 1 to 7). Plans 11, 12, 08 and 10 may be merged or not; the chapter gets their sections when they are.
 
 ## Global Constraints
 
@@ -201,5 +201,5 @@ A second test ComfyUI base folder with nothing in `user/` and `input/`, the pack
 ```bash
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-example-readme
-gh pr create --base main --title "Card Maker: example workflow and README chapter" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Maker: example workflow and README chapter" --body-file <a file with the report>
 ```

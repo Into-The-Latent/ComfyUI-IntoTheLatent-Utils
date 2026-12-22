@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-frame-from-layout`, cut from `main`. **Needs:** plan 02 merged.
+**Branch:** `feature/card-frame-from-layout`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 02 merged.
 
 ## Global Constraints
 
@@ -289,5 +289,5 @@ git add README.md assets/CardMaker-frame.jpg
 git commit -m "docs(cards): a frame that fits, in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-frame-from-layout
-gh pr create --base main --title "Card Layout: a frame from the layout" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Layout: a frame from the layout" --body-file <a file with the report>
 ```

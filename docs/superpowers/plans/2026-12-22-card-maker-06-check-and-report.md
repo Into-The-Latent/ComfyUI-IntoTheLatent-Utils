@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-check-report`, cut from `main`. **Needs:** plan 05 merged. Plans 11 and 12 may be merged or not.
+**Branch:** `feature/card-check-report`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 05 merged. Plans 11 and 12 may be merged or not.
 
 ## Global Constraints
 
@@ -310,5 +310,5 @@ git add README.md
 git commit -m "docs(cards): the deck check and saving cards in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-check-report
-gh pr create --base main --title "Card Maker: deck check, report, and cards saved under their names" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Maker: deck check, report, and cards saved under their names" --body-file <a file with the report>
 ```

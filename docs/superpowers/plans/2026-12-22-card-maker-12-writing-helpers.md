@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-writing-helpers`, cut from `main`. **Needs:** plan 05 merged (the icons folder). Does not need plan 11.
+**Branch:** `feature/card-writing-helpers`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 05 merged (the icons folder). Does not need plan 11.
 
 ## Global Constraints
 
@@ -212,5 +212,5 @@ git add README.md assets/CardMaker-writing.jpg
 git commit -m "docs(cards): writing helpers in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-writing-helpers
-gh pr create --base main --title "Card Deckbuilder: buttons for bold, italic and icons, and help with costs" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Deckbuilder: buttons for bold, italic and icons, and help with costs" --body-file <a file with the report>
 ```

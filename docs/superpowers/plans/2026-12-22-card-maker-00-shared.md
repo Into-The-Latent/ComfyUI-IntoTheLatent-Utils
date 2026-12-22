@@ -24,23 +24,31 @@ approved it on 2026-12-22 ("design approved, write the plan for everything").
 | 11 | `2026-12-22-card-maker-09-example-and-readme.md` | 9 | `feature/card-example-readme` |
 | 12 | `2026-12-22-card-maker-10-own-fonts.md` | 10 | `feature/card-own-fonts` |
 
-A plan is one issue and ends in one pull request. A plan may only start when the pull requests of the plans it names
-under "Needs" are merged into `main`; its branch is cut from that `main`. Plans written before their forerunners were
-built name the interfaces they expect (the section "Shared interfaces" below). If the code on `main` differs from what
-a plan expects, **stop and report** (see the working rules).
+A plan is one issue and ends in one pull request.
+
+**The milestone branch is `feature/card-maker`.** The owner said on 2026-12-22: "make it a milestone branch dont merge
+to main yet". Every plan's branch is cut from `feature/card-maker`, and every pull request has it as its base. Nothing
+of this milestone goes to `main` before the owner says so. (The name starts with `feature/` because the owner allows
+only the prefixes `feature/`, `bugfix/` and `hotfix/`.)
+
+A plan may only start when the pull requests of the plans it names under "Needs" are merged into `feature/card-maker`;
+its branch is cut from that state. Plans written before their forerunners were built name the interfaces they expect
+(the section "Shared interfaces" below). If the code on `feature/card-maker` differs from what a plan expects, **stop
+and report** (see the working rules).
 
 ## Working rules
 
 These come from the owner's standing instructions. They hold for every task.
 
-1. **Branch.** One branch per plan, named as in the table, cut from `main`. Never develop on `main`. Never delete a
-   branch on GitHub, and never merge a pull request yourself: the owner merges.
+1. **Branch.** One branch per plan, named as in the table, cut from the milestone branch `feature/card-maker`. Never
+   commit to `main`, and never commit a plan's work straight to `feature/card-maker`. Never delete a branch, on GitHub
+   or here. Never merge a pull request yourself, into any branch: the builder of a plan opens it and reports.
 2. **GitHub account.** This repo belongs to `Into-The-Latent`. Run `gh auth switch --user Into-The-Latent` before every
    push and every `gh` call. A 403 on push means the other account is active: switch, do not work around it. The git
    identity is the repo-local one (`Into The Latent`); never pass `--global`.
 3. **Commit and push after every task.** End each commit message with the `Co-Authored-By:` line your session gives.
-4. **Pull request.** At the end of the plan: `gh pr create --base main` with a body that says what was built, what was
-   checked and how, and what is open. No `--delete-branch` anywhere.
+4. **Pull request.** At the end of the plan: `gh pr create --base feature/card-maker` with a body that says what was
+   built, what was checked and how, and what is open. Never `--base main`. No `--delete-branch` anywhere.
 5. **No version bump.** `pyproject.toml` is not touched. A merged version change publishes the pack; that is the
    owner's decision.
 6. **Green before done.** After every task: `python -m pytest -q` and every `node tests/js/*.check.mjs` pass. Never

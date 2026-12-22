@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-own-fonts`, cut from `main`. **Needs:** plan 02 merged.
+**Branch:** `feature/card-own-fonts`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 02 merged.
 
 ## Global Constraints
 
@@ -271,5 +271,5 @@ git add README.md
 git commit -m "docs(cards): own fonts in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-own-fonts
-gh pr create --base main --title "Card Layout: your own fonts" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Layout: your own fonts" --body-file <a file with the report>
 ```

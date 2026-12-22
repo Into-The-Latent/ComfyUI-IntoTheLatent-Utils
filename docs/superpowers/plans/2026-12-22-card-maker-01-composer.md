@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md` (working rules, reference material, shared interfaces, how to test).
 
-**Branch:** `feature/card-composer` (exists; it holds the docs). **Needs:** nothing.
+**Branch:** `feature/card-composer` (exists; it stands on the milestone branch `feature/card-maker`, which holds the docs). The pull request's base is `feature/card-maker`. **Needs:** nothing.
 
 ## Global Constraints
 
@@ -794,7 +794,7 @@ git add web/js/card_support.js web/js/card_composer.js tests/js/card_support.che
 git commit -m "feat(cards): support bar on the Composer, README chapter"
 gh auth switch --user Into-The-Latent
 git push
-gh pr create --base main --title "ITL Card Composer: a finished card from a layout file" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "ITL Card Composer: a finished card from a layout file" --body-file <a file with the report>
 ```
 
 The body names issue 1, the checks done on screen, the size of `web/cards/` in MB, and what is open.

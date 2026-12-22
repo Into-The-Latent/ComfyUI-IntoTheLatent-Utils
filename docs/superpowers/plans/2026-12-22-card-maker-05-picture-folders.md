@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-picture-folders`, cut from `main`. **Needs:** plan 04 merged.
+**Branch:** `feature/card-picture-folders`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 04 merged.
 
 ## Global Constraints
 
@@ -316,5 +316,5 @@ git add README.md
 git commit -m "docs(cards): picture folders in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-picture-folders
-gh pr create --base main --title "Card Deckbuilder: pictures from folders" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Deckbuilder: pictures from folders" --body-file <a file with the report>
 ```

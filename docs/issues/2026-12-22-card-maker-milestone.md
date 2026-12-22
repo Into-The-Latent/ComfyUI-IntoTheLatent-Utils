@@ -71,7 +71,8 @@ ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► I
 - **The Composer and the Print Sheet save their files themselves** and need no save node after them.
 
 ## The issues, in build order
-One issue is one pull request. After each one there is something to use and to judge on screen. The rows are in the
+One issue is one pull request, and each pull request goes into the milestone branch `feature/card-maker`, not into
+`main`. After each one there is something to use and to judge on screen. The rows are in the
 order to build them. Issues 11 and 12 were asked for after the first ten were written, so their numbers are out of line.
 
 | Step | Issue | Needs | What you can do afterwards |
@@ -139,6 +140,9 @@ are the owner's wishes in their order; steps 9 to 12 round it off.
   dragged, and it would need a server route or a queued run per mouse move.
 - **In the Utils pack, not in a pack of its own.** The card nodes are pure Pillow, with no model and no download, so
   they carry none of the registry risk that moved the speech nodes out.
+- **A milestone branch, `feature/card-maker`.** The owner on 2026-12-22: "make it a milestone branch dont merge to main
+  yet". The pull requests of all twelve issues go into it. Nothing of the milestone goes to `main` before the owner
+  says so. The name starts with `feature/` because only `feature/`, `bugfix/` and `hotfix/` are allowed.
 - **One layout per deck.** Cards that differ (a creature with stats, a spell without) are covered by "show only if" and
   by the frame picture of each card. Two layouts in one deck is left out.
 
@@ -153,8 +157,9 @@ link to a folder. Reading a Google Sheet. A designer for the card back (a back i
 - The starter fonts are variable fonts. Pillow needs a FreeType build with variation support to set their weight. The
   prototype of 2026-12-17 did this inside ComfyUI 0.48.2 without trouble; issue 1 has a test for it.
 - The registry scanner has flagged harmless JavaScript before (1.17.0). The guard test runs over `.js` files too.
-- A release made before the milestone is complete ships the card nodes that are on `main` by then. Each issue leaves
-  them usable, so that is acceptable.
+- The card nodes stay on `feature/card-maker` until the owner lets them into `main`, so a release made in between
+  ships none of them. The longer the branch lives, the further `main` moves away from it (`__init__.py` and the README
+  are touched by both); taking `main` into `feature/card-maker` now and then keeps the last merge small.
 
 ## Where the design work is
 Outside this repo, with the idea's work files: mock-up 3 of 2026-12-22 (a clickable page, with "{ } JSON" and Export

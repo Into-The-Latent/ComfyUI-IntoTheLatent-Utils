@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-print-sheet`, cut from `main`. **Needs:** plans 03, 04 and 06 merged (bleed; the deck; `card_file_names` and `folder_name`).
+**Branch:** `feature/card-print-sheet`, cut from the milestone branch `feature/card-maker`. **Needs:** plans 03, 04 and 06 merged (bleed; the deck; `card_file_names` and `folder_name`).
 
 ## Global Constraints
 
@@ -421,5 +421,5 @@ git add README.md
 git commit -m "docs(cards): ITL Card Print Sheet in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-print-sheet
-gh pr create --base main --title "ITL Card Print Sheet: pages for the printer, as a PDF or as pictures" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "ITL Card Print Sheet: pages for the printer, as a PDF or as pictures" --body-file <a file with the report>
 ```

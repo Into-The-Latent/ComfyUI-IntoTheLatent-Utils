@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-deckbuilder`, cut from `main`. **Needs:** plan 02 merged. Does not need plan 03.
+**Branch:** `feature/card-deckbuilder`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 02 merged. Does not need plan 03.
 
 ## Global Constraints
 
@@ -350,5 +350,5 @@ git add README.md
 git commit -m "docs(cards): ITL Card Deckbuilder in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-deckbuilder
-gh pr create --base main --title "ITL Card Deckbuilder: the cards as a table, saved as a JSON file" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "ITL Card Deckbuilder: the cards as a table, saved as a JSON file" --body-file <a file with the report>
 ```

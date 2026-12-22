@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-place-picture`, cut from `main`. **Needs:** plan 05 merged.
+**Branch:** `feature/card-place-picture`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 05 merged.
 
 ## Global Constraints
 
@@ -252,5 +252,5 @@ git add README.md assets/CardMaker-place.jpg
 git commit -m "docs(cards): placing a picture in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-place-picture
-gh pr create --base main --title "Card Deckbuilder: place a picture in its box" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "Card Deckbuilder: place a picture in its box" --body-file <a file with the report>
 ```

@@ -12,7 +12,7 @@
 
 **Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
 
-**Branch:** `feature/card-layout-editor`, cut from `main`. **Needs:** plan 01 merged.
+**Branch:** `feature/card-layout-editor`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 01 merged.
 
 **Decided here (the issue left it to the plan): an editor of its own, not a fourth spec of the shared box editor.** The shared editor (`registerLayoutSpec` in `web/js/ideogram4_prompt_builder.js`) is built around regions that carry a label, a description and colours and end in a caption: its forty hooks are `build`, `importLayout`, `sceneFields`, `labels`, `paletteLabel` and the like, and it draws boxes on a canvas over a background picture. A card field has seven kinds with their own settings and sits on a live card. Fitting that in would mean special cases in a 3,600-line file that three shipped nodes depend on. The card editor reuses the pack's small pieces instead: `chainCallback` and `hideWidgetForGood` from `web/js/utility.js`, the userdata calls the Prompt Builder uses for its templates, and the look of mock-up 3.
 
@@ -536,5 +536,5 @@ git add README.md assets/CardMaker-layout.jpg
 git commit -m "docs(cards): ITL Card Layout in the README"
 gh auth switch --user Into-The-Latent
 git push -u origin feature/card-layout-editor
-gh pr create --base main --title "ITL Card Layout: draw the layout, keep it as a JSON file" --body-file <a file with the report>
+gh pr create --base feature/card-maker --title "ITL Card Layout: draw the layout, keep it as a JSON file" --body-file <a file with the report>
 ```
