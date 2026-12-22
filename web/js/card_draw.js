@@ -26,6 +26,7 @@ const MOST_TRIES = C.MOST_TEXT_PX / BLOCK_STEP + 2;                   // every s
 const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
 
 const NARROWER = 0.01;                  // of the box width, on each side of a text: the draft's reserve
+const SMALL_PX = 120;                   // a card that is narrower is a picture in a list: no size is searched for its texts
 
 injectStyle("itl-card-draw-style", `
   .itl-card-draft{position:relative;overflow:hidden;font-optical-sizing:none;font-synthesis:none;font-kerning:auto;
@@ -112,6 +113,7 @@ class Draft {
     Object.assign(this, { layout, card, pictures });
     this.size = C.cardPx(layout, 300);
     this.scale = width / this.size[0];
+    this.isSmall = width < SMALL_PX;
     this.warnings = [];
   }
 
@@ -130,6 +132,7 @@ class Draft {
   }
 
   warnText(words) {
+    if (this.isSmall) return;           // nothing is measured there
     const f = this.field;
     this.warn("text", `"${f.name || f.label || f.takes || "None"}" ${words}`);
   }
@@ -236,8 +239,8 @@ class Draft {
     if (!words) return;
     if (w <= 0) { this.warnText("is too long for its box"); return; }
     const room = w * (1 - 2 * NARROWER), measure = this.measure(role, weight);
-    const [px, shrunk] = C.fitLine(words, room, start, (_, t, p) => measure(kind, t, p));
-    if (measure(kind, words, px) > room) this.warnText("is too long for its box");
+    const [px, shrunk] = this.isSmall ? [start] : C.fitLine(words, room, start, (_, t, p) => measure(kind, t, p));
+    if (!this.isSmall && measure(kind, words, px) > room) this.warnText("is too long for its box");
     else if (shrunk) this.warnText("had to shrink a lot");
     const line = this.place(this.setFace(el("div", "itl-card-line", words), role, kind, weight), x + w * NARROWER, top, room, h);
     Object.assign(line.style, { fontSize: this.px(px), lineHeight: this.px(h), textAlign: align, color: css(colour) });
@@ -287,6 +290,10 @@ class Draft {
       });
     });
     root.append(block);
+    if (this.isSmall) {                 // at the smallest size, from the top; the box hides what is too much
+      block.style.fontSize = this.px(f.min ?? Math.min(14, f.max ?? 30));
+      return;
+    }
     const known = JSON.stringify([text, block.style.fontFamily, block.style.fontWeight, room, high, this.scale, f.max, f.min]);
     if (sizes.has(known)) block.style.fontSize = this.px(sizes.get(known));
     const px = sizes.get(known) ?? this.fitBlock(block, groups, room, high);
@@ -412,8 +419,8 @@ class Draft {
       const top = i * rowH, cells = row.split("|").map(C.strip);
       if (cells.slice(3).some(Boolean)) this.warnText("has a row with more than three cells");
       const units = C.wordGroups(C.parseRuns(cells[0])).flat(), room = cols[0] * w * (1 - 2 * NARROWER);
-      const [size, shrunk] = C.fitLine(cells[0], room, px, (_, t, p) => C.lineWidth(units, p, measure));
-      if (C.lineWidth(units, size, measure) > room) this.warnText("is too long for its box");
+      const [size, shrunk] = this.isSmall ? [px] : C.fitLine(cells[0], room, px, (_, t, p) => C.lineWidth(units, p, measure));
+      if (!this.isSmall && C.lineWidth(units, size, measure) > room) this.warnText("is too long for its box");
       else if (shrunk) this.warnText("had to shrink a lot");
       const line = this.place(this.setFace(el("div", "itl-card-line"), role, "text", f.weight), 0, top, w, rowH);
       Object.assign(line.style, { fontSize: this.px(size), lineHeight: this.px(rowH), color: css(colour) });
@@ -471,7 +478,8 @@ class Draft {
 
 /**
  * Draw the draft of a card into `root`, `width` pixels wide, and give what is wrong with it: [{ field, kind, message }]
- * as render_card of nodes/card_draw.py. `layout` comes from readLayout. `pictures` is { url(column, name), iconUrl(name) }.
+ * as render_card of nodes/card_draw.py. Below 120 px of width no text size is searched for and no text is checked: a text
+ * block is set at its smallest size, a line at its first one, and what does not fit is hidden. `layout` comes from readLayout. `pictures` is { url(column, name), iconUrl(name) }.
  * The fonts should be loaded before (loadFonts), or the letters are those of the browser until the next drawing.
  */
 export function drawCard(root, layout, card, width, pictures) {

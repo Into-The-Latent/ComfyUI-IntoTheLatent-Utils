@@ -1,8 +1,8 @@
 /*
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
- * What the card nodes share on the page: elements and styles, pop-overs and small questions, the status line, the
- * files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
+ * What the card nodes share on the page: elements and styles, pop-overs and small questions, the status line, inputs for
+ * typed numbers, the files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
  * layout, and the file bar (New, Open, Save, Save as, Import, Export, JSON), used for layouts and for decks.
  */
 import { isListedName, isSafeName, safeName, sameJson } from "./card_core.js";
@@ -35,6 +35,7 @@ injectStyle("itl-card-ui-style", `
     font:11.5px/1.4 ${FONT};white-space:nowrap}
   .itl-card-btn:hover{background:#2c2c2c;border-color:#777}
   .itl-card-btn:disabled{opacity:.4;cursor:default}
+  input.itl-card-number.bad{border-color:#ff6060!important;background:#3a2020!important}
   .itl-card-hint{color:#999;font-size:11.5px;line-height:1.4}
   .itl-card-hint code{background:#333;padding:1px 4px;border-radius:3px;font:11px Consolas,monospace}
   .itl-card-status{min-height:18px;font:12px/1.5 ${FONT};color:#8a8a8a;overflow-wrap:anywhere}
@@ -238,6 +239,45 @@ export function statusLine(parent) {
   const line = el("div", "itl-card-status");
   parent.append(line);
   return { say(text, kind = "") { line.textContent = text; line.dataset.kind = kind; } };
+}
+
+// ---------- typed numbers ----------
+/**
+ * An input for a number that takes effect while it is typed. A text that is no number, or none that is allowed, turns it
+ * red and puts back what was there when it got the focus: "500" goes through "50", which is allowed. When it is left, a
+ * refused text gives way to the number that counts.
+ *
+ *   read()          the number that counts now
+ *   take(number)    uses one that is allowed
+ *   parse(text)     -> the number, or null
+ *   allowed(number) -> whether it can be taken
+ *   format(number)  -> its text
+ *   held()          what `take` changes: a value, or an object that `take` replaces (it is compared, not looked into)
+ *   putBack(held)   sets that again
+ *   done()          the input was left: one edit is over, and an editor keeps its step of undo
+ *
+ * Gives { el, show() }; show() writes the number that counts into it.
+ */
+export function numberField({ read, take, parse, allowed, format, held, putBack, done }) {
+  const input = el("input", "itl-card-number");
+  let before, last;                     // what is put back, and what this input left behind last
+  input.inputMode = "decimal";
+  const show = () => { input.value = format(read()); input.classList.remove("bad"); };
+  input.addEventListener("focus", () => { before = last = held(); });
+  input.addEventListener("input", () => {
+    const value = parse(input.value), isGood = value !== null && allowed(value);
+    input.classList.toggle("bad", !isGood);
+    const now = held();
+    if (now !== last) before = now;                         // something else has changed it meanwhile
+    if (isGood) take(value);
+    else if (now !== before) putBack(before);
+    last = held();
+  });
+  input.addEventListener("blur", () => {
+    if (input.classList.contains("bad")) show();
+    done();
+  });
+  return { el: input, show };
 }
 
 // ---------- keys ----------
