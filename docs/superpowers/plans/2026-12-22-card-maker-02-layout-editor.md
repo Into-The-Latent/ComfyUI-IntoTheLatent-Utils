@@ -696,3 +696,100 @@ t("moving a box keeps its size", () => {
 - [ ] **E2: Add a comment to pull request 33** (`gh pr comment 33 --body-file <file>`) that lists what this task changed, with the test output. No new pull request, no merge.
 
 **Not in this task:** fields that reach into the bleed (plan 03 decides how far a box may leave the card); the mark "not saved" when another node changed the file (it compares with what this node last read or wrote; the question before Save covers the loss); numbers beyond 2^53 or below 1e-5 as card values.
+
+---
+
+### Task 10: After the second review
+
+Added on 2026-12-22. Task 9 was built and reviewed again. The file names hold: the reviewer tried about 65 kinds of names through the real file bar against the real server, and nothing was written, read or removed outside `itl/cards/layouts/`. What follows is what it found besides. Same branch, same pull request. Every point is decided.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `nodes/card_draw.py`, `web/js/card_core.js`, `web/js/card_draw.js`, `web/js/card_ui.js`, `web/js/card_layout.js`
+- Modify: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/js/card_core.check.mjs`
+
+Work part by part: tests and checks first, see them fail, change the code, see everything pass, commit, push.
+
+#### Part A: the line fitting gives what the plain loop gave
+
+Reason: the `fit_line` of Task 9 assumed that a text gets wider in proportion to its size. With Pillow it grows in steps (whole pixels per letter at small sizes), so the jump could land below a size that fits: `"i" * 53` in EB Garamond, width 55.678, start 9.0 came out at 4.0 where the plain loop gives 7.0. It showed on small text only, in 36 of 2,470 cards made of narrow letters.
+
+- [ ] **A1: Cases and tests**
+
+A new list `fit_line_stepped` in `tests/card_cases.json`, read by both languages with the measure "every letter is `half_up(px * 0.25)` pixels wide" (`len(text) * C.half_up(px * 0.25)`, in JavaScript `text.length * C.halfUp(px * 0.25)`):
+```json
+{"text": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "width": 100, "start_px": 10, "px": 9.5, "shrunk": false},
+{"text": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "width": 100, "start_px": 100000, "px": 9.5, "shrunk": true}
+```
+(The text is fifty times `i`. At `e2bbf38` the first case gives 8.5.)
+
+In `tests/test_card_core.py`, a test that keeps the plain loop as a helper of its own and compares: for 5,000 random cases with a fixed seed (texts of 0 to 60 equal letters, widths of 0, -3 or between 0.1 and 900, starts between 1 and 400), `C.fit_line` gives exactly what the plain loop gives, with the half-em measure and with the stepped one. In `tests/test_card_draw.py`: `C.fit_line("i" * 53, 55.678, 9.0, measure)` with the measure of the role `body` of `creature-duel` equals the plain loop's result for the same call.
+
+- [ ] **A2: Change `fit_line` in both languages:** the jump never goes below 64 px.
+```python
+                skip = min(math.floor((px - px * width / first * 1.25) / 0.5), math.floor((px - 64) / 0.5))
+```
+The rest stays. Below 64 px the loop walks as before (at most 120 steps); above it a text does grow in proportion. Run by the planning session: the same result as the plain loop in 30,000 random cases with each of the two measures; the test "fewer than 100 calls" still holds (90).
+- [ ] **A3: Run everything, commit, push.** `fix(cards): fitting a line never jumps below 64 px, so small text is as before`
+
+#### Part B: no file stalls the page or ends in a raw error
+
+Reason: values the limits of Task 9 still allow took seconds to minutes (a largest size of 4000 px with 300 words: 5 s in the browser, 7 s in Python; 10,000 fields: over 45 s; a `takes` of 100,000 letters: 15 s), and the Open list draws a preview of every file. Three inputs ended in a raw Python error instead of a sentence.
+
+- [ ] **B1: Cases and tests**
+
+To `layout_errors` (field 2): `{"max": 501}`, `{"min": 501}`, `{"lineW": 201}`, `{"borderW": 201}`, `{"radius": 101}`, `{"box": [0, 0, 4.5, 1]}`, `{"box": [-4.5, 0, 1, 1]}` (words: `field 2` and the key), `{"weight": N}` where N is a whole number of 400 digits written out in the file (words `field 2`, `"weight"`), and `{"fill": "linear-gradient(Ddeg, #000, #fff)"}` where D is 400 digits (words `field 2`, `"fill"`).
+
+In code, in both languages:
+  - a layout with 200 fields is read, one with 201 is refused with a sentence that holds `200`;
+  - a `takes` of 2,000 characters is read, one of 2,001 is refused, naming the field and `"takes"`; the same for `showIf`, `label` and a field's `name`;
+  - `max` of exactly 500, `lineW` of exactly 200, `radius` of exactly 100 and a box of `[-4, -4, 4, 4]` are read (the test that read a `max` of 4000 now reads 500, and 4000 is refused);
+  - a text that is no JSON because a number in it has 5,000 digits, and one of 100,000 nested lists, give the sentence for text that is no JSON: Python must not let a `ValueError` or `RecursionError` of its own through, and the twin's readers give `{ ok: false, error }` for a `RangeError`.
+  
+In `tests/test_card_draw.py`: a text block whose card value has 4,001 characters is drawn from its first 4,000 and gives one warning that ends with `is longer than 4000 characters - the rest is left out`; with 4,000 there is no such warning.
+
+- [ ] **B2: Change the code, the same rule and sentence in both languages**
+  - `_is_number` / its twin: a whole number too large to be a float is no number (catch the `OverflowError`).
+  - `_load_json`: any `ValueError` or `RecursionError` from reading becomes the sentence for text that is no JSON. The twin's guard (`guarded`) turns a `RangeError` into `{ ok: false, error }` too, for every reader.
+  - Limits, each with a sentence in the style of the others: `max` and `min` at most 500 (the constant both files have for it, and the editor's inputs, follow); `lineW` and `borderW` at most 200; `radius` at most 100; every number of `box` between -4 and 4; at most 200 fields; `takes`, `showIf`, `label` and a field's `name` at most 2,000 characters; the angle of a gradient must be a number a float can hold (a fill whose angle is not is refused like any wrong fill).
+  - Drawing, `nodes/card_draw.py` and `web/js/card_draw.js`: what a field shows for a card is cut to 4,000 characters, with the warning above (kind `text`). `draw_list` in `card_draw.py` and its like in the draft find the size of the first cell with `fit_line`'s way of going down (never a walk from a size of thousands).
+  - The five starters still read and draw without a warning.
+- [ ] **B3: Run everything, commit, push.** `fix(cards): tighter limits in a layout, long texts are cut with a warning, no raw errors`
+
+#### Part C: the file bar
+
+- [ ] **C1: Checks in `tests/js/card_core.check.mjs`**
+
+```js
+t("a safe name stays safe when it is made safe again", () => {
+  for (const name of ["x.json.json", "x.json.json.json", "a.JSON. .json", "x".repeat(78) + ".json.json", " lead", "50% off", "../x", "con", "con.txt"]) {
+    const once = C.safeName(name);
+    assert.equal(C.isSafeName(once), true, `${name} -> ${once}`);
+    assert.equal(C.safeName(once), once, name);
+  }
+  assert.equal(C.safeName("x.json.json"), "x");
+});
+
+t("a file that is there may be opened and removed unless its name could leave the folder", () => {
+  for (const name of ["x.json", " lead", "x".repeat(90), "my-duel", "con"]) assert.equal(C.isListedName(name), true, name);
+  for (const name of ["50% off", "a/b", "a\\b", "a:b", "..", ".", "", "a\u0000b", "a\nb", 5, null]) assert.equal(C.isListedName(name), false, JSON.stringify(name));
+});
+```
+
+- [ ] **C2: Change the code**
+  - `safeName` strips the ending `.json` (with dots and spaces behind it) as often as it is there, and once more after the cut to 80 characters.
+  - New `isListedName(name)` in `web/js/card_core.js`: a text that is not empty, is not `.` or `..`, and holds none of `/ \ % :` and no control character. The bar reads and removes a file of the folder when its name passes `isListedName`; it writes only under a name that passes `isSafeName`, as now. A listed file whose name does not pass `isListedName` says `rename this file to open it` in the list. Reason: `x.json.json`, a name with a leading space and one of 90 letters could be neither opened nor removed since Task 9, without need.
+  - Opening a file from the list: the read and what follows are inside the `try`, so a file that cannot be read says so in the status line.
+  - The question before a Save: not asked when the file already holds exactly the text that is being saved. When this node has not read or written the file since the workflow loaded, the question is `<name>.json holds another layout than this workflow. Overwrite it?`; else it stays `<name>.json was changed since you opened it. Overwrite it?`.
+- [ ] **C3: Run everything, commit, push.** `fix(cards): odd file names can be opened and removed again, the question before a save says what is the case`
+
+#### Part D: close the task
+
+- [ ] **D1: Check on screen (BenQ)** with the test ComfyUI of the shared file, a screenshot per point:
+  1. The five starters: the draft and the card the Composer makes from the wired layout have the same line breaks (as step 5 of the issue).
+  2. Files in `itl\cards\layouts\` named `x.json.json`, ` lead.json` and one of 90 letters open and can be removed from the list; `50% off.json` says `rename this file to open it`.
+  3. A layout file with `"max": 4000` and one with 201 fields are listed as files that cannot be read; the list opens at once.
+  4. A workflow saved with unsaved layout changes, loaded again: Save asks with the sentence about "another layout than this workflow"; a second Save right after does not ask.
+  5. Points 1 and 2 of Task 9, step E1 (the tampered workflow name and the name with `%`) still hold; name the files on disk before and after.
+- [ ] **D2: Add a comment to pull request 33** that lists what this task changed, with the test output. No new pull request, no merge.
+
+**Left as it is, on purpose:** a card of 2000 x 2000 mm at 2400 dpi is refused by the Composer's own memory check, not by the reader; 5,000 gradient stops and 10,000 characters in a column that is not drawn do no harm; a whole number of 5,000 digits under a key the layout does not know is refused by Python and read as `null` by the browser (no file a person writes has one).
