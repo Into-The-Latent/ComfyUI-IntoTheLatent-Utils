@@ -3,7 +3,8 @@
  *
  * The editor of the ITL Card Layout node: the card size and the list of fields on the left, the card with a box over
  * every field on the right, and the settings of the chosen field under it. The card under the boxes is a draft drawn
- * by the browser (web/js/card_draw.js); the finished card is made by the ITL Card Composer.
+ * by the browser (web/js/card_draw.js); the finished card is made by the ITL Card Composer. The bar on top keeps layouts
+ * as files (fileBar in web/js/card_ui.js), in itl/cards/layouts/ of ComfyUI's user folder.
  *
  * The layout lives as JSON text in the hidden widget `layout_json`, which is what Python reads and what a workflow
  * saves. On the page, for the other card nodes:
@@ -17,11 +18,12 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { assetUrl, claimKey, el, injectStyle, loadFonts, statusLine } from "./card_ui.js";
+import { assetUrl, claimKey, el, fileBar, injectStyle, loadFonts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardLayout";
+const LAYOUTS_DIR = "itl/cards/layouts";
 const DEFAULT_WIDTH = 700, MIN_WIDTH = 620;
 const CARD_ROOM = [364, 430];           // the largest card, in a node of the default width; it grows with the node
 const SNAP_MM = 0.5;
@@ -120,6 +122,23 @@ const isTextField = (e) => e instanceof HTMLElement
   && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
 const number = (text) => (/^\s*-?(\d+([.,]\d*)?|[.,]\d+)\s*$/.test(text) ? Number(text.replace(",", ".")) : null);
 
+// ---------- a layout file in the lists of the file bar ----------
+function describeLayout(text) {
+  const read = C.readLayout(text);
+  if (!read.ok) return read.error;
+  const count = read.layout.fields.length;
+  return `${C.sizeLabel(read.layout)} \u00b7 ${count} field${count === 1 ? "" : "s"}`;
+}
+
+async function previewLayout(text, element) {
+  const { ok, layout } = C.readLayout(text);
+  if (!ok) return;
+  const [cards] = await Promise.all([sampleCards(layout), loadFonts(layout)]);
+  const card = el("div"), { width_mm, height_mm } = layout.size;
+  element.append(card);
+  drawCard(card, layout, filledCard(layout, cards[0]), Math.min(40, 52 * width_mm / height_mm), samplePictures);
+}
+
 // ---------- the editor of one node ----------
 class LayoutEditor {
   constructor(node, widget) {
@@ -134,6 +153,20 @@ class LayoutEditor {
     this.bar = supportBar(node);
     this.inner.append(this.bar.el);
     this.status = statusLine(this.inner);
+    this.files = fileBar({
+      label: "layout", dir: LAYOUTS_DIR, starters,
+      current: () => widget.value,
+      open: (text) => { widget.value = text; this.rebuild(); },
+      blank: () => C.writeLayout(emptyLayout()),
+      describe: describeLayout, preview: previewLayout,
+      importers: [{ label: "A layout file (.json)", hint: "", accept: ".json",
+        read: (text) => { const read = C.readLayout(text); return read.ok ? { ok: true, text } : read; } }],
+      exporters: [{ label: "Layout as JSON", hint: "", fileName: () => `${this.files.name()}.json`, text: () => widget.value }],
+      remember: (state) => { node.properties.cardFile = state; },
+      recall: () => node.properties.cardFile,
+      say: this.status.say,
+    });
+    this.bar.left.append(this.files.el);
     this.build();
     const onKey = (e) => this.key(e);
     window.addEventListener("keydown", onKey, true);
@@ -317,6 +350,7 @@ class LayoutEditor {
 
   write(text) {
     this.widget.value = text;
+    this.files.refresh();
     this.node.setDirtyCanvas?.(true, true);
   }
 
@@ -667,7 +701,9 @@ app.registerExtension({
       watch.observe(editor.inner);
       chainCallback(node, "onRemoved", () => watch.disconnect());
 
+      node.properties.cardFile ??= { name: C.STARTERS[0], origin: "starter" };      // what layout_json starts with
       editor.rebuild();
+      editor.files.reload();
       // Only a new node: a loaded or pasted one keeps its saved size.
       requestAnimationFrame(() => {
         if (!node._cardConfigured && node.size[0] < DEFAULT_WIDTH) node.setSize([DEFAULT_WIDTH, node.size[1]]);
@@ -677,7 +713,10 @@ app.registerExtension({
 
     chainCallback(nodeType.prototype, "onConfigure", function () {
       this._cardConfigured = true;
-      requestAnimationFrame(() => this._cardLayoutEditor?.rebuild());
+      requestAnimationFrame(() => {
+        this._cardLayoutEditor?.rebuild();
+        this._cardLayoutEditor?.files.reload();
+      });
     });
   },
 });
