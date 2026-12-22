@@ -382,3 +382,111 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-picture-folders
 gh pr create --base feature/card-maker --title "Card Deckbuilder: pictures from folders" --body-file <a file with the report>
 ```
+
+---
+
+### Task 6: Fixes from the review
+
+Added on 2026-12-23, after Tasks 1 to 5 were built and reviewed (pull request 36, head `46aeddc`). The review could not make the page or Python read or write outside `itl_cards/<a>/<b>`: 18 hostile subfolders and 10 hostile file names were refused with their sentence and no request was sent; the twins agreed on about 90,000 random cases; undo, keys and the wheel behave. It found two defects that put wrong pictures on cards and four that a user will meet. Three of them are rules of this plan that were wrong, not mistakes of the build. Same branch, same pull request. Every point is decided.
+
+The reviewer's scripts and screenshots are in `...\scratchpad\review09\` (`r1.py` to `r6.py`, `match.mjs`, `fuzz*.py|mjs`, `mut.py`, `shots\`). Copy what helps to reproduce a case into your own folder; do not run them from there.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`, `nodes/card_draw.py`, `web/js/card_deckbuilder.js`, `web/js/card_pictures.js`, `README.md`
+- Modify: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/js/card_core.check.mjs`
+
+#### Part A: match by name takes the picture that is meant (must be fixed before the merge)
+
+Reason: the first file in order that holds a key anywhere won. Cards "Goblin" and "Goblin King" with `goblin.png` and `goblin-king.png` both got `goblin-king`; "Elf" got `self-portrait.png`, "Orc" got `sorcerer.png`, an id `12` got `2012-sun.png`. And the name was read from the layout's first text field, which for the starter `oracle-deck` is `number`, so its cards matched nothing by title. The rule of Task 1 was wrong; this replaces it.
+
+- [ ] **A1: Cases first,** in a shared list `match` of `tests/card_cases.json`, read by both languages. Among them, each as cards, files and the expected cells:
+  - "Goblin" and "Goblin King" with `goblin.png`, `goblin-king.png`: `goblin` and `goblin-king`.
+  - "Drake" with `cinderwing-drake.png`, `drake.png`: `drake`. "Drake" with only `cinderwing-drake.png`: `cinderwing-drake`.
+  - No match: "Elf" with `self-portrait.png`; "Orc" with `sorcerer.png`; "Ice" with `dice.png`; "Ember" with `september.png`; id `12` with `2012-sun.png`.
+  - id `12`, name "Moon" with `2012-sun.png`, `moon.png`: `moon`. id `12` with `12-moon.png`: `12-moon`.
+  - "Cinderwing Drake, the Red" with `cinderwing-drake.png`: `cinderwing-drake` (the key holds the file's name).
+  - A card with `title` and no `name` (the oracle deck): matched by its title.
+  - A card with neither, and the name column `question`: matched by that column.
+  - A key of one letter that is two UTF-16 units long is not used; a key and a file name of four such letters count as four (the two mutations that survived the tests).
+  - The case of Task 1's test stays and passes.
+- [ ] **A2: The rule,** in both languages. Signature unchanged: `match_by_name(cards, column, files, name_column)`.
+  - **The keys of a card** are the `slug` of its `id`, of its `name` and of its `title`, each when it has 2 or more characters. A card with neither a name nor a title also gets the `slug` of its `name_column` value (the layout's first text field, as now; it may be `None`). Characters are counted by code point.
+  - **A key is in a name as whole parts** when the name equals it, starts with it and a `-`, ends with a `-` and it, or holds it between two `-`. (`slug` has turned every other separator into `-`.)
+  - **Three passes over the files, in order.** The first pass that finds a file ends the search for that card; inside a pass the first file in order wins.
+    1. A file whose `slug` equals a key.
+    2. A file whose `slug` holds a key as whole parts.
+    3. A key that holds a file's `slug` as whole parts, when both have 4 or more characters.
+  - Only cards whose cell is empty, the report and its text: as they are.
+- [ ] **A3:** `tests/test_card_core.py` and `tests/js/card_core.check.mjs` read the list. Run both and see them pass.
+
+#### Part B: every column has its own place (must be fixed before the merge)
+
+Reason: the place of the copies was made from the deck's name and the folder's name only. Art from one folder `pics` and frames from another folder `pics` got the same place; the frame `a.png` overwrote the art `a.png`, and ⟳ on Art then read the frames folder.
+
+- [ ] **B1:** `pictureSubfolder(deckName, part, folderName)`: `<b>` is made from the text `<part>-<folder name>` (the part is the column's name, or `icons`) by the cleaning that is there: runs of other characters become `-`, outer `-` go, cut to 60, and the hash of the full text is added when that changed or cut anything. So Art from `pics` goes to `itl_cards/<deck>/art-pics`.
+- [ ] **B2: A cleaned name that Windows keeps for a device** (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, any case) counts as changed, so it gets the hash. Reason: with a deck called `nul` every upload failed with error 500. For `<a>` and `<b>`.
+- [ ] **B3: Checks** in `tests/js/card_core.check.mjs` (the function is in `card_core.js`): two parts with one folder name give two places; a device name gets the hash; every result passes `isPictureSubfolder`.
+
+#### Part C: choosing a folder, and what the list becomes
+
+Reasons: (1) a copy that is missing in `input` counted as "unchanged" and was never made again, neither by ⟳ nor by "Choose folder…": that meets everyone who opens a deck on another PC or gets a workflow from someone. (2) "Add single pictures…" sorted the whole list, so a file that is gone from the folder moved in front of the one that replaced it, and a card fell back to the old picture. (3) Another folder chosen for the same column was merged with the old list without a word. (4) A picture added while a folder was being read again was lost from the list.
+
+- [ ] **C1: The list logic becomes functions without a DOM in `web/js/card_core.js`,** with checks in `tests/js/card_core.check.mjs`. `card_pictures.js` and `bringIn` had no automated test, and four findings live there. At least:
+  - `addSingles(files, entries)`: an entry whose name is in the list takes that entry's place; a new name goes to the end. Nothing else moves.
+  - what a read of the folder gives: `reread(known, found)` as it is, plus the names whose copy is missing, which count as changed (C2);
+  - what a failed upload leaves: the entry the list had before, in its place; a new file whose upload failed is not listed.
+- [ ] **C2: Missing copies are made again.** After `reread`, and before the uploads, ask ComfyUI for every file that counts as unchanged: `HEAD` on its `/view` address, at most 8 at a time. An answer 404 makes the file "changed"; any other answer leaves it. (Only 404: a name ComfyUI refuses answers 400.) The status line adds `3 copies were missing and were made again.` The reviewer measured 300 such questions in 0.41 s.
+- [ ] **C3: "Choose folder…" with another folder starts the list anew.** The same folder is one that the remembered handle calls the same (`isSameEntry`), or, where there is no handle, one with the same name. For the same folder nothing changes: it is a read like ⟳. For another folder the part becomes that folder's files, in a place made by B1; the copies of the folder before stay on disk and are no longer listed. The status line adds `The 2 pictures of the folder chosen before are no longer listed.` when there were any. A card whose picture is no longer listed keeps its value and is marked, as the plan has it.
+- [ ] **C4: One read at a time, and nothing is lost.** The mark that a part is being read is set before the first `await`. After the uploads the part is taken from the deck again and the result is merged into what is there then, so a picture added meanwhile stays.
+- [ ] **C5: A refusal becomes a sentence.** A `subfolder` that fails the check at upload time (it can only come from code that changed `node._cardDeck`) is said in the status line; today it is an error in the console only.
+
+#### Part D: an import that brings only cards keeps the folders
+
+Reason: importing a CSV sheet or a plain list, and "Read from JSON", gave the deck an empty `pictures`. The cells then said "not in the art folder", and choosing the folder again copied every picture a second time into a new place. The sheet through Excel and cards from a language model are the two main ways cards come in.
+
+- [ ] **D1:** when the text that is imported has no `pictures` of its own (a sheet, a plain list, a deck file without that part), the `pictures` of the open deck stay. A deck file with `pictures` brings its own. For Import and for "Read from JSON".
+- [ ] **D2:** the status line after such an import adds `The folders for the pictures were kept.` when the deck had any.
+
+#### Part E: names and order
+
+- [ ] **E1: The order of names is the one a file manager shows.** Reason: by decision 3 as I wrote it, `a1.png` and `a2.png` came before `a.png`. Corrected rule, twins: the name in lower case is cut into runs of the digits `0-9` and **single** other characters. Two names are compared piece by piece: two digit runs by their value (leading zeros off, the shorter is smaller, then as text); otherwise by code point, where a digit run counts as the code point of `0`. The shorter name is first when one is the start of the other; a tie is settled by the two names themselves, by code point. In Python the key of a digit run is `(0x30, the length without leading zeros, the digits)` and of another character `(its code point, 0, "")`. Shared cases in `natural`: `a.png`, `a1.png`, `a2.png`, `a10.png` in that order; `a-1.png` before `a1.png`; the cases that are there keep their results, or you report which changed.
+- [ ] **E2: A name with `..` in it is no picture file name** (`is_picture_name`, twins, a shared case). Reason: ComfyUI's `/view` refuses such a name, so its thumbnail can never be shown. Such a file is not copied; the status line counts and names it with the others of decision 8.
+- [ ] **E3: Enter in the picker's search box** chooses the first picture that is shown; "(no picture)" only when it is the only entry.
+
+#### Part F: a picture of the deck's folder that cannot be used does not stop the run
+
+Reason: a file that is listed but is no picture (`text.png`, a file of 0 bytes) ended the whole run with `The picture "text.png" cannot be read`, while a missing one only left its card without art, and said nothing.
+
+- [ ] **F1: Tests first,** in `tests/test_card_draw.py`: a listed file that cannot be read as a picture, and a listed file that is not on disk. In both the card is made, and the report has the sentence.
+- [ ] **F2:** in `nodes/card_draw.py`, for a picture or icon that comes from the deck's folder:
+  - it cannot be read: the card is made without it, and the warning is `"<name>" in the art folder cannot be read as a picture` (`frames folder`, `icons folder`);
+  - it is listed but not on disk: `the copy of "<name>" is missing in ComfyUI's input folder`.
+  - A sample picture of the pack that cannot be read keeps raising, as plan 01 settled: that is a broken pack, not a user's file.
+- [ ] **F3: The page says it too.** A thumbnail or a picture of the draft that fails to load, for a file the part lists, puts a line under that folder's line: `Some copies are missing in ComfyUI's input folder. ⟳ brings them back.` It goes after a read that made them again.
+
+#### Part G: README
+
+- [ ] **G1:** in "Pictures from folders":
+  - a deck opened on another PC: ⟳ or "Choose folder…" makes the missing copies again;
+  - `<deck>` and `<folder>` in the path are cleaned forms of the names, and the folder's part starts with the column (`art-pics`);
+  - an import of a sheet, a list or "Read from JSON" keeps the folders;
+  - stay on the workflow until an upload is done: after a change of the workflow tab or an undo during it, the copies are there but the deck does not list them, and ⟳ lists them;
+  - how matching by name decides (the three passes, in two sentences).
+
+#### Part H: close the task
+
+- [ ] **H1: Run everything** (`python -m pytest -q`, all `node tests/js/*.check.mjs`, the tests inside ComfyUI), and commit and push per part, with messages that say what changed for the user.
+- [ ] **H2: Check in the browser,** without a window (shared file, "How to check on screen", point 7), the folder dialog replaced as in Task 5, one screenshot per point:
+  1. Cards "Goblin" and "Goblin King", files `goblin.png` and `goblin-king.png`: each gets its own. The starter `oracle-deck` with files named after its titles: all three matched.
+  2. Art from a folder `pics` and frames from another folder `pics`: two places on disk, each card shows its own art and frame, ⟳ on Art reads the art folder.
+  3. Delete the copies in the test `input` folder; ⟳: they are made again and the status line says so. The same with "Choose folder…". Before that, with the copies gone and the page loaded anew: the line of F3 shows.
+  4. A folder with `drake.jpg`; replace it by `drake.png`; ⟳; "Add single pictures…" with `zzz.png`: the card still shows `drake.png`.
+  5. Choose another folder for Art: the list is the new folder's, the sentence of C3 shows, a card with a picture of the old folder is marked.
+  6. Export as CSV, import the file: the folders are there, the cells are not marked, nothing is copied again. "Read from JSON" with a plain list: the same.
+  7. A folder with `a.png`, `a1.png`, `a2.png`, `a10.png`: the picker shows them in that order. A file `wait..what.png`: not copied, named in the status line.
+  8. A listed `text.png` that is no picture, and a listed file whose copy is deleted: Run makes all cards, and the Composer's report has both sentences.
+  9. Enter in the picker's search chooses the first picture.
+  10. The seven steps of the issue's "Check in the browser" still pass. Undo: one step each for a picked folder, a match by name, a chosen picture.
+- [ ] **H3: A comment on pull request 36** with what this task changed, the test output, and what was left. No new pull request, no merge.
+
+**Known and left:** two decks of the same name in two nodes share one place of copies. `x.png` and `X.png` from a file system that keeps both become one file on Windows. A file called like a Windows device (`nul.png`) is not caught. The fingerprint of a deck with 20 folders of 2,000 files takes about 4 s on every run; one folder of 2,000 takes 0.3 s. The system's real folder dialog, a real Firefox and the ComfyUI desktop app were not driven.
