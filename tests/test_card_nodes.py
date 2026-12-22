@@ -223,6 +223,17 @@ def test_the_chosen_card_keeps_its_number_and_its_picture():
     assert run(deck=many, dpi="600", make="only the chosen card", card_number=400)[0].shape[0] == 1
 
 
+def test_the_chosen_card_gets_the_frame_of_its_place():
+    three = torch.zeros((3, 8, 8, 3))
+    for i in range(3):
+        three[i, ..., i] = 1.0
+    lay = json.dumps({"format": "itl-card-layout", "version": 1, "size": {"width_mm": 63.5, "height_mm": 88.9}, "background": "#ffffff",
+                      "fields": [{"kind": "picture", "takes": "frame", "fit": "fill", "box": [0, 0, 1, 1]}]})
+    for number in (1, 2, 3):
+        cards, _, _ = run(layout=lay, deck=json.dumps([{}] * 3), frame=three, make="only the chosen card", card_number=number)
+        assert cards.shape[0] == 1 and [round(float(v)) for v in cards[0, 500, 300]] == [int(i == number - 1) for i in range(3)]
+
+
 def test_make_and_the_card_number_count_for_the_fingerprint():
     from nodes.card_nodes import ITLCardComposer as N
     one = dict(make="only the chosen card", card_number=1)
