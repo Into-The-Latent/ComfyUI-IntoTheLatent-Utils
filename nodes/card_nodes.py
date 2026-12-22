@@ -11,6 +11,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+import comfy.model_management
+import comfy.utils
 import folder_paths
 from comfy_api.latest import io, ui
 
@@ -69,7 +71,12 @@ def _wired_pictures(name, images, count):
     if len(images) not in (1, count):
         raise ValueError(f"{len(images)} pictures are wired into {name}, but the deck has {count} "
                          f"card{'' if count == 1 else 's'} - wire one picture for all cards, or one per card.")
-    pictures = [Image.fromarray(np.clip(np.rint(i.cpu().numpy() * 255.0), 0, 255).astype(np.uint8)) for i in images]
+    pictures = []
+    for image in images:
+        pixels = image.float().cpu().numpy()            # float: NumPy has no bfloat16
+        if pixels.shape[-1] == 1:                       # greyscale
+            pixels = np.repeat(pixels, 3, axis=-1)
+        pictures.append(Image.fromarray(np.clip(np.rint(pixels * 255.0), 0, 255).astype(np.uint8)))
     return pictures * count if len(pictures) == 1 else pictures
 
 
@@ -156,13 +163,16 @@ Cards are made by a run and by nothing else.""",
         batch = torch.empty((len(cards), height, width, 3), dtype=torch.float32)
         mask = torch.empty((len(cards), height, width), dtype=torch.float32)
         made, warnings = [], []
+        progress = comfy.utils.ProgressBar(len(cards))
         for i, card in enumerate(cards):
+            comfy.model_management.throw_exception_if_processing_interrupted()
             pictures.wired = {"art": arts[i], "frame": frames[i]}
             picture, found = render_card(lay, card, pictures, dpi=dpi, corners="round" if corners == ROUND else "square")
             pixels = torch.from_numpy(np.array(picture, dtype=np.float32) / 255.0)
             batch[i], mask[i] = pixels[..., :3], pixels[..., 3]
             made.append(picture)
             warnings.append(found)
+            progress.update(1)
         report = "\n".join(report_lines(cards, warnings))
         return io.NodeOutput(batch, mask, report, ui={"images": _save_previews(made)})
 

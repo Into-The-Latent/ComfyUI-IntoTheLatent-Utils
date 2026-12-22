@@ -269,3 +269,17 @@ def test_bold_words_are_never_lighter_than_their_field():
         return fonts.run_font("title", kind, 40, weight).getlength("Cinderwing")
 
     assert width("bold", 800) == width("text", 800) > width("bold", 500) == width("bold", None)
+
+
+def test_font_files_are_looked_up_per_card_not_per_measurement(monkeypatch):
+    lay = layout("party-quiz")
+    seen = []
+    real = os.path.isfile
+    monkeypatch.setattr(os.path, "isfile", lambda p: (seen.append(str(p)), real(p))[1])
+
+    def lookups(words):
+        seen.clear()
+        draw(lay, {"category": "NATURE", "id": "014", "question": "word " * words, "answer": "x"})
+        return len([p for p in seen if p.lower().endswith((".ttf", ".otf"))])
+
+    assert lookups(60) == lookups(5) > 0      # as built, 60 words asked the disk thousands of times more often

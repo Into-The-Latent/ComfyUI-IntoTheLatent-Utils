@@ -89,3 +89,43 @@ def test_the_node_is_registered_under_its_schema_id():
     assert schema.node_id == "ITLCardComposer" and schema.is_output_node
     assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners"]
     assert [o.display_name for o in schema.outputs] == ["cards", "mask", "report"]
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_a_one_channel_picture_can_be_wired(dtype):
+    cards, _, report = run(art=torch.rand(1, 32, 32, 1).to(dtype))
+    assert cards.shape == (3, 1050, 750, 3)
+    assert all(line.startswith("\u2713") for line in report.splitlines())
+
+
+def test_a_run_can_be_stopped(monkeypatch):
+    import comfy.model_management
+    from nodes import card_nodes
+    checks, drawn, real = [], [], card_nodes.render_card
+
+    class Stopped(BaseException):
+        pass
+
+    def check():
+        checks.append(1)
+        if len(checks) == 2:
+            raise Stopped()
+
+    def render(*args, **kw):
+        drawn.append(1)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(comfy.model_management, "throw_exception_if_processing_interrupted", check)
+    monkeypatch.setattr(card_nodes, "render_card", render)
+    with pytest.raises(Stopped):
+        run(deck=json.dumps([{"name": "a"}, {"name": "b"}, {"name": "c"}]))
+    assert len(drawn) == 1
+
+
+def test_the_progress_bar_goes_one_step_per_card(monkeypatch):
+    import comfy.utils
+    steps = []
+    monkeypatch.setattr(comfy.utils, "PROGRESS_BAR_HOOK", lambda value, total, preview, node_id=None: steps.append((value, total)))
+    monkeypatch.setattr(comfy.utils, "PROGRESS_THROTTLE_MIN_INTERVAL", 0)
+    run()
+    assert steps == [(1, 3), (2, 3), (3, 3)]

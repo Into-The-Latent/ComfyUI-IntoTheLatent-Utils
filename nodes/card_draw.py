@@ -52,9 +52,15 @@ class Fonts:
     def __init__(self, layout, font_dirs):
         self.roles = layout["fonts"]
         self.font_dirs = list(font_dirs)
-        self._cache = {}
+        self._paths = {}            # (role, style) -> the file, so the disk is asked once
+        self._cache = {}            # (role, style, px, weight) -> the Pillow font
 
     def _path(self, role, style):
+        if (role, style) not in self._paths:
+            self._paths[role, style] = self._find(role, style)
+        return self._paths[role, style]
+
+    def _find(self, role, style):
         files = self.roles.get(role)
         if files is None:
             raise ValueError(f'The font role "{role}" is not among the "fonts" of the card layout.')
@@ -72,11 +78,12 @@ class Fonts:
     def get(self, role, px, weight=None, italic=False):
         """The Pillow font of a role at a size. Without an italic or bold file the regular one is used."""
         style = "italic" if italic else "bold" if weight and weight >= 600 else "regular"
-        path = self._path(role, style)
-        key = (path, max(1, round(px)), weight)
+        size = max(1, round(px))
+        key = (role, style, size, weight)
         if key not in self._cache:
+            path = self._path(role, style)
             try:
-                font = ImageFont.truetype(path, key[1])
+                font = ImageFont.truetype(path, size)
             except OSError as e:
                 raise ValueError(f'The font file "{os.path.basename(path)}" of the role "{role}" '
                                  "cannot be read.") from e
@@ -95,8 +102,13 @@ class Fonts:
 
     def measure(self, role, weight=None):
         """A measuring function ``(kind, text, px) -> width`` for ``fit_line`` and ``fit_block``."""
+        widths = {}                 # breaking a line asks for the same word several times
+
         def width(kind, text, px):
-            return self.run_font(role, kind, px, weight).getlength(text)
+            key = (kind, text, px)
+            if key not in widths:
+                widths[key] = self.run_font(role, kind, px, weight).getlength(text)
+            return widths[key]
         return width
 
 
