@@ -1,0 +1,41 @@
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "beast-battle",
+  "layout": "stat-battle",
+  "cards": [
+    {
+      "id": "12",
+      "team": "Forest",
+      "name": "Mossback Behemoth",
+      "art": "mossback-behemoth",
+      "power": "88",
+      "speed": "12",
+      "magic": "40",
+      "defence": "95",
+      "wits": "30"
+    },
+    {
+      "id": "03",
+      "team": "Fire",
+      "name": "Cinderwing Drake",
+      "art": "cinderwing-drake",
+      "power": "92",
+      "speed": "75",
+      "magic": "60",
+      "defence": "55",
+      "wits": "48"
+    },
+    {
+      "id": "21",
+      "team": "Sea",
+      "name": "Tidecaller Adept",
+      "art": "tidecaller-adept",
+      "power": "35",
+      "speed": "50",
+      "magic": "94",
+      "defence": "40",
+      "wits": "90"
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "Monster battle",
+  "size": {
+    "name": "Poker",
+    "width_mm": 63.5,
+    "height_mm": 88.9,
+    "dpi": 300,
+    "corner_mm": 3,
+    "bleed_mm": 3,
+    "safe_mm": 3
+  },
+  "background": "#333",
+  "fonts": {
+    "sans": {
+      "regular": "Inter[opsz,wght].ttf"
+    },
+    "body": {
+      "regular": "EBGaramond[wght].ttf",
+      "italic": "EBGaramond-Italic[wght].ttf"
+    }
+  },
+  "fields": [
+    {
+      "kind": "shape",
+      "box": [0, 0, 1, 1],
+      "fillBy": {
+        "col": "element",
+        "map": {
+          "ember": "linear-gradient(160deg,#f3b26a,#a8341c)",
+          "grove": "linear-gradient(160deg,#c9e58a,#3e7a2f)",
+          "tide": "linear-gradient(160deg,#9cc4f5,#244f93)"
+        }
+      }
+    },
+    {
+      "kind": "shape",
+      "box": [0.035, 0.025, 0.93, 0.95],
+      "border": "#2b2b2b",
+      "borderW": 3,
+      "radius": 3
+    },
+    {
+      "kind": "text",
+      "takes": "name",
+      "box": [0.07, 0.04, 0.6, 0.065],
+      "font": "sans",
+      "weight": 800,
+      "color": "#1d1d1d"
+    },
+    {
+      "kind": "text",
+      "takes": "[hp] HP",
+      "box": [0.6, 0.04, 0.33, 0.065],
+      "font": "sans",
+      "weight": 800,
+      "align": "right",
+      "color": "#7a0f0f"
+    },
+    {
+      "kind": "picture",
+      "takes": "art",
+      "box": [0.08, 0.115, 0.84, 0.39],
+      "line": "#2b2b2b",
+      "lineW": 4
+    },
+    {
+      "kind": "text",
+      "takes": "kind",
+      "box": [0.08, 0.51, 0.84, 0.042],
+      "font": "body",
+      "italic": true,
+      "align": "center",
+      "color": "#222",
+      "scale": 0.75
+    },
+    {
+      "kind": "list",
+      "takes": "attacks",
+      "box": [0.08, 0.56, 0.84, 0.29],
+      "font": "sans",
+      "color": "#1d1d1d",
+      "cols": [0.27, 0.53, 0.2]
+    },
+    {
+      "kind": "textblock",
+      "takes": "Weak to [weak]",
+      "box": [0.08, 0.865, 0.5, 0.05],
+      "font": "sans",
+      "align": "left",
+      "color": "#222",
+      "max": 22,
+      "min": 12
+    },
+    {
+      "kind": "text",
+      "takes": "[id] · Latent Realms",
+      "box": [0.55, 0.875, 0.37, 0.04],
+      "font": "sans",
+      "align": "right",
+      "color": "#333",
+      "scale": 0.6
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "latent-realms",
+  "layout": "creature-duel",
+  "cards": [
+    {
+      "id": "001",
+      "frame": "frame-ember",
+      "art": "cinderwing-drake",
+      "name": "Cinderwing Drake",
+      "cost": "{3}{ember}{ember}",
+      "type": "Creature - Drake",
+      "rules": "**Swift.** When Cinderwing Drake enters, it deals 2 damage to each enemy creature with guard 2 or less.\n*The sky over Ashmere has not been blue for a hundred years.*",
+      "power": "5",
+      "guard": "4"
+    },
+    {
+      "id": "004",
+      "frame": "frame-dusk-nostats",
+      "art": "lantern-of-the-hollow",
+      "name": "Lantern of the Hollow",
+      "cost": "{2}{dusk}",
+      "type": "Relic",
+      "rules": "At the start of your turn, each player loses 1 life and you draw a card.\n*Its light shows only what is already gone.*",
+      "power": "",
+      "guard": ""
+    },
+    {
+      "id": "006",
+      "frame": "frame-dawn",
+      "art": "dawnblade-paladin",
+      "name": "Dawnblade Paladin",
+      "cost": "{3}{dawn}{dawn}",
+      "type": "Creature - Human Knight",
+      "rules": "**Vigil.** Dawnblade Paladin does not rest after it attacks.\n*She has never seen the night win.*",
+      "power": "4",
+      "guard": "5"
+    }
+  ]
+}
