@@ -12,7 +12,8 @@
  *   node._cardDeck                 the deck as an object, or null while the text in the widget cannot be read
  *   node._cardChosen               the place of the chosen card, from 0
  *   node._cardDeckChanged(reason)  call it after a change of that object: writes the widget and draws. With the reason
- *                                  "typing" the list is left alone, and what depends on all cards follows after a rest
+ *                                  "typing" the list is left alone, and what depends on all cards follows after a rest.
+ *                                  With any other, or none, every card that is shown shows what the object holds now
  *   node._cardRedraw()             the wired layout has changed
  *   node._cardLayoutSaved(name, before)   its file has been saved as `name`; until then it was `before`
  *
@@ -194,6 +195,14 @@ function makeCard(composers, cardNumber) {
   };
   making = making.then(run, run);
   return making;
+}
+
+/** Tell ComfyUI that one change is complete: it keeps a step of undo now. One that cannot be told does so when it likes. */
+function keepStep() {
+  const { canvas } = app;
+  if (typeof canvas?.emitBeforeChange !== "function" || typeof canvas.emitAfterChange !== "function") return;
+  canvas.emitBeforeChange();
+  canvas.emitAfterChange();
 }
 
 const shortened = (text) => { const [start, isCut] = C.cutText(text, MOST_NAMED); return isCut ? `${start}...` : start; };
@@ -475,7 +484,11 @@ class DeckEditor {
     if (reason === "typing") {
       clearTimeout(this.rest);
       this.rest = setTimeout(() => this.settle(), REST);
-    } else { this.settle(); this.redraw(); }
+    } else {
+      this.settle();
+      this.showCells();
+      this.redraw();
+    }
     this.node.setDirtyCanvas?.(true, true);
   }
 
@@ -496,6 +509,7 @@ class DeckEditor {
     }
     change(this.cards);
     this.changed(reason);
+    if (reason !== "typing") keepStep();                    // ComfyUI looks at the graph before a click does its work, not after it
   }
 
   choose(index) {
@@ -784,6 +798,26 @@ class DeckEditor {
     return needsLines ? { ...column, kind: "long" } : column;
   }
 
+  /** Every card that has been built shows what the deck holds. One that needs another kind of input for it is built anew. */
+  showCells() {
+    const grown = [];
+    const shownText = (card, { column, kind }) => {
+      const text = C.cellText(card, column.name);
+      return kind === "choice" ? text : text.replace(/\r\n?/g, "\n");         // as a text box gives it
+    };
+    for (const [card, block] of this.blocks) {
+      const old = block.itlCells.filter((cell) => cell.input.value !== shownText(card, cell));
+      const isFit = (cell) => (cell.kind === "choice" ? [...cell.input.options].some((o) => o.value === shownText(card, cell))
+        : cell.kind === "long" || this.cellColumn(card, cell.column).kind === cell.kind);
+      if (old.length && (!block.isConnected || !old.every(isFit))) { this.blocks.delete(card); continue; }          // out of sight no text box can grow
+      for (const cell of old) {
+        cell.input.value = shownText(card, cell);
+        if (cell.kind === "long") grown.push(cell.input);
+      }
+    }
+    if (grown.length) this.grow(grown);
+  }
+
   /** The input of a cell. Typing in it changes this card and the draft, and nothing else of the list. */
   cellInput(card, { name, kind, choices }) {
     const value = C.cellText(card, name), input = el({ long: "textarea", choice: "select" }[kind] ?? "input");
@@ -806,6 +840,8 @@ class DeckEditor {
       this.node._cardChosen = this.cards.indexOf(card);
       this.edit(() => C.setCell(card, name, input.value), "typing");
     });
+    // The cell is left after a change: a step of undo of its own, or ComfyUI puts it into one with what is clicked next.
+    input.addEventListener("change", keepStep);
     return input;
   }
 
@@ -825,12 +861,15 @@ class DeckEditor {
 
   tableRow(card) {
     const row = el("tr"), first = el("td"), last = el("td");
+    row.itlCells = [];
     first.append(el("div", "itl-card-deck-no"));
     last.append(this.acts(card));
     row.append(first, ...this.columns.map((c) => {
       const cell = el("td"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
-      cell.append(this.cellInput(card, column));
+      const input = this.cellInput(card, column);
+      cell.append(input);
+      row.itlCells.push({ column: c, kind: column.kind, input });
       return cell;
     }), last);
     this.makeChoosable(row, card);
@@ -841,10 +880,13 @@ class DeckEditor {
     const block = el("div", "itl-card-deck-card"), left = el("div", "itl-card-deck-left"), cells = el("div", "itl-card-deck-cells");
     const grip = el("div", "itl-card-deck-grip", "\u283f", "Drag this card to another place");
     left.append(el("div", "itl-card-deck-no"), grip);
+    block.itlCells = [];
     cells.append(...this.columns.map((c) => {
       const cell = el("div", "itl-card-deck-cell"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
-      cell.append(el("div", "itl-card-deck-name", column.name, column.name), this.cellInput(card, column));
+      const input = this.cellInput(card, column);
+      cell.append(el("div", "itl-card-deck-name", column.name, column.name), input);
+      block.itlCells.push({ column: c, kind: column.kind, input });
       return cell;
     }));
     block.append(left, cells, this.acts(card));
