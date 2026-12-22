@@ -32,7 +32,8 @@ Asked on mock-up 3, the same day:
 | "where do the card backs come from?" | Issue 7, "Backs": a picture wired into `back` |
 | "why cant the user choos his own cut marks" | Issue 7: four kinds of marks, with length, width and colour, and a free gap |
 | "what is letter?" | Issue 7: the paper names say their size, and there is a custom paper |
-| "Why cant we save as Images?" | Issue 7: `save_as` with PDF, PNG pages, or both |
+| "Why cant we save as Images?" | Issue 7: three switches, a PDF, a picture per page, a picture per card |
+| "One Image = one card. In that case save only one back" | Issue 7: "a picture per card" writes each card as its own file and `back.png` once |
 | "Why does the print sheet has output nodes" | Issue 7: the path output is dropped; `pages` stays and is explained |
 | "how are the Nodes connected?" | "How the nodes are wired" below, and the picture in mock-up 3 |
 | "the card deck misses a move Image around thing" for a 16:9 picture in a 4:3 box | Issue 11 |

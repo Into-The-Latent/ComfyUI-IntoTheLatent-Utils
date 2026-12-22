@@ -20,7 +20,7 @@ letter?", "Why cant we save as Images?", "Why does the print sheet has output no
 |---|---|---|
 | `cards` | IMAGE | The Composer's batch. |
 | `layout` | STRING, socket | From ITL Card Layout: the card's size in millimetres, its DPI and its bleed. A picture alone has only pixels. |
-| `deck` | STRING, optional, socket | When wired: a card is put on the sheet as often as its `copies` column says (empty or missing: once). |
+| `deck` | STRING, optional, socket | When wired: a card is put on the sheet as often as its `copies` column says (empty or missing: once), and single cards are saved under their names. |
 | `back` | IMAGE, optional | The picture for the back of the cards. See "Backs". |
 | `paper` | combo | `A4, 210 x 297 mm`, `US Letter, 8.5 x 11 in`, `A3, 297 x 420 mm`, `Custom`. |
 | `paper_width_mm`, `paper_height_mm` | FLOAT | Used with `Custom`. |
@@ -31,8 +31,11 @@ letter?", "Why cant we save as Images?", "Why does the print sheet has output no
 | `mark_width_mm` | FLOAT | Default 0.25. |
 | `mark_colour` | colour | Default black. |
 | `backs` | combo | `no back pages`, `a back page after each page`. |
-| `save_as` | combo | `one PDF`, `pictures, one PNG a page`, `a PDF and pictures`. |
+| `save_pdf` | BOOLEAN | "one PDF". Default on. |
+| `save_pages` | BOOLEAN | "a picture per page". Default off. |
+| `save_cards` | BOOLEAN | "a picture per card, and the back only once". Default off. |
 | `file_name` | STRING | Default `cards/[deck]/print`, under ComfyUI's `output`. |
+| `card_file_name` | STRING | The name of a single card, a pattern of columns. Default `[id]_[name]`. Used with `save_cards`. |
 
 | Output | Type | Notes |
 |---|---|---|
@@ -97,13 +100,30 @@ The owner: "where do the card backs come from?"
 - The node shows the wired back small beside the pages.
 
 ### Saving
-The owner: "Why cant we save as Images?" It can, with `save_as`:
-- **One PDF:** `<file_name>.pdf`, every page in its true size in millimetres, written with Pillow alone (`save` with
-  `save_all`, `append_images` and `resolution`). RGB.
-- **Pictures, one PNG a page:** `<file_name>-01.png`, `-02.png`, ... at the layout's DPI, with the DPI written into
-  the file so a print program shows the right size.
-- **A PDF and pictures:** both.
-- Files of the same name are overwritten. The path is checked to stay inside `output`.
+The owner: "Why cant we save as Images?", and then: "for pictures I want also the option to save out One Image = one
+card. In that case save only one back". Three switches, in any mix:
+
+- **One PDF** (`save_pdf`): `<file_name>.pdf`, every page in its true size in millimetres, written with Pillow alone
+  (`save` with `save_all`, `append_images` and `resolution`). RGB.
+- **A picture per page** (`save_pages`): `<file_name>-01.png`, `-02.png`, ... at the layout's DPI, with the DPI
+  written into the file so a print program shows the right size. Back pages are pages like the others.
+- **A picture per card, and the back only once** (`save_cards`): a folder `<file_name>-cards/` with
+  - every card as its own PNG, exactly as it came from the Composer: no page, no gap, no cut marks, at cut size or
+    with bleed, whichever the Composer made;
+  - **one** `back.png`, when a picture is wired into `back`: fitted to the same size as the cards (with their bleed,
+    if they have one). One file, however many cards there are, because all cards share the back. The `backs` setting
+    is about pages and plays no part here.
+  - **Names:** with `deck` wired, each card is named by `card_file_name` from its own columns, by the rule of the
+    Composer (issue 6): `001_cinderwing-drake.png`. Without `deck`: `card-001.png`, `card-002.png`, ...
+  - **Each card once.** The `copies` column multiplies cards on pages, not files.
+  - This is the set a print shop or a game simulator asks for: one file per card and one back. For a print shop, make
+    the cards `with bleed` in the Composer.
+- With all three off, nothing is saved, the node says so, and the pages still leave through `pages`.
+- Files of the same name are overwritten. Other files in the folders are left alone. Every path is checked to stay
+  inside `output`.
+
+The Composer saves single cards too (issue 6), into its own folder, as part of making them. The switch here is for a
+complete set in one place, with the back, at the moment of printing.
 
 ### When the files are written
 The owner's earlier question: "a press on the run button would save the PDF? or where is that executed from?"
@@ -135,8 +155,11 @@ of every card and every mark out):
 - `copies`: 1, 3, 0 and a word in the column.
 - Back pages: the places are the fronts' places mirrored, also on a last page that is not full.
 
-`tests/test_card_nodes.py`: the PDF has the right number of pages and the paper's size in points; the PNGs have the
-right pixel size and DPI; `a PDF and pictures` writes both; back pages without a wired `back` stop with the sentence.
+`tests/test_card_nodes.py`: the PDF has the right number of pages and the paper's size in points; the page PNGs have
+the right pixel size and DPI; each mix of the three switches writes exactly its files; back pages without a wired
+`back` stop with the sentence. A picture per card: as many card files as cards, each with the pixel size of the batch,
+named from the deck and by number without it; exactly one `back.png` of that same size for 1, 3 and 60 cards, and none
+when no back is wired; a card with `copies` 3 is one file.
 
 ## Check in the browser (BenQ)
 1. Nine sample cards on A4: 3 x 3 with short marks. Print the page at 100 %: a card measures 63.5 x 88.9 mm.
@@ -144,7 +167,9 @@ right pixel size and DPI; `a PDF and pictures` writes both; back pages without a
 3. Gap 0: the cards touch. Bleed cards with gap 1: the gap is raised, and the line says so.
 4. A Load Image into `back`, back pages on: hold the printed sheet against the light, the backs lie behind the fronts.
 5. A second Card Composer with a back layout into `back`: the same.
-6. `pictures, one PNG a page`: the files are there and open at the right size in a print program.
+6. "A picture per page": the files are there and open at the right size in a print program.
+   "A picture per card": the folder holds one file per card under its name and one `back.png`; with the Composer set
+   to `with bleed`, cards and back are both the bigger size.
 7. A deck with `copies` 3 on one card: that card is there three times.
 8. US Letter, A3 and a custom paper; Tarot and a custom square card.
 9. ComfyUI's Run with nothing wired to `pages`: the files are written, and the link in the node opens the PDF.
@@ -155,5 +180,5 @@ A section "ITL Card Print Sheet": how it is wired, paper, gap and the four kinds
 turn, PDF or pictures, the `copies` column, printing at 100 %.
 
 ## Out of scope
-CMYK and colour profiles. A different back per card. Upload formats of single print shops. A sheet for Tabletop
+CMYK and colour profiles. A different back per card. A list that says how many copies of each card to order. Upload formats of single print shops. A sheet for Tabletop
 Simulator. Marks that are drawn on the cards.
