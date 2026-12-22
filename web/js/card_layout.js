@@ -145,7 +145,7 @@ async function previewLayout(text, element) {
   const [cards] = await Promise.all([sampleCards(layout), loadFonts(layout)]);
   const card = el("div"), { width_mm, height_mm } = layout.size;
   element.append(card);
-  drawCard(card, layout, filledCard(layout, cards[0]), Math.min(40, 52 * width_mm / height_mm), samplePictures);
+  drawCard(card, layout, filledCard(layout, cards[0]), Math.min(40, 52 * width_mm / height_mm), samplePictures, { quick: true });
 }
 
 // ---------- the editor of one node ----------
