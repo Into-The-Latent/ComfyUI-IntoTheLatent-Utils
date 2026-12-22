@@ -24,6 +24,20 @@ All of "Global constraints" in the shared file. For this plan in particular:
 - **Pixels with bleed:** the cut size in pixels plus `round(bleed_mm / 25.4 * dpi)` on each side, so the cut-size card lies unchanged in the middle. Poker at 300 dpi with 3 mm is 820 x 1120. (The issue's example says 821 x 1121; that was the mock-up rounding the whole size. The line under the size fields shows the build's numbers.)
 - Texts exactly as in the issue: `Custom…`, `Save as my size…`, `Remove from my sizes`, the legend of the guides.
 
+## Brought in line with plans 01 and 02 as built (2026-12-22)
+
+This plan was written before the code existed. Plans 01 and 02 are merged; where this plan and the code disagree about what they built, the code is right. Read "What the build and the review of plan 01 settled" and "What the build and the two reviews of plan 02 settled" in the shared file. For this plan in particular:
+
+- **Rounding:** every whole pixel in `card_core.py` comes from `half_up`, in the twin from `halfUp` (`Math.round`). That holds for `from_mm` to pixels and for the pixels of the bleed.
+- **The reader's limits stay.** `read_layout` takes a side up to 2000 mm and up to 2400 dpi. The limits of this plan, 20 to 300 mm, are what the editor lets a person type and what `sizes.json` may hold. A layout file that already holds another size is shown as it is, as a custom size; it is not refused.
+- **A box does not leave the card for the bleed.** A field that reaches an edge is stretched into the bleed by `edge_sides`. `moveBox` and `holdBox` of plan 02 stay as they are.
+- **Where the size part lives:** `drawSize()` in `web/js/card_layout.js`, with `standardSize()` and `sizeLabel()` of `web/js/card_core.js`. The "Guides" switch is there, switched off (`guides` in `build()`); this plan switches it on.
+- **Nothing from a file or a workflow is trusted.** `node.properties.cardUnit` comes with a workflow: only `mm`, `in` and `px` are taken, anything else is `mm`. A size's name from `sizes.json` is text on the page: it goes through `el` (never HTML). `read_sizes` leaves out a size whose name is no text, is longer than 60 characters, or whose sides are no numbers inside the limits, and reads at most 100 sizes. The path `itl/cards/sizes.json` is a fixed text in the code; no part of it comes from a file.
+- **The same in both languages:** `parse_number`, `to_mm`, `from_mm`, `size_ok`, `read_sizes`, `write_sizes`, `edge_sides`, `crosses_safe_edge` and `card_px` with bleed give the same results and the same sentences. Put the cases both must agree on into `tests/card_cases.json` (a list `sizes`, a list `edges`), read by both test files, as plan 02 did with `layout_errors`. Patterns name their characters (no `\s`, no `.`).
+- **A change that is "the same, only faster or stricter"** is compared with the old behaviour before it is committed, with real fonts and with odd values, not only with ordinary ones.
+- **The new input `edge` of the Composer goes last,** after `corners`, so workflows saved before keep their values.
+- The numbers of this plan's tests were run against the code: Poker at 300 dpi with 3 mm of bleed is 820 x 1120 px, at 600 dpi 1642 x 2242.
+
 ## Review Focus
 
 1. A size typed as no number, as zero, negative, with a comma, or with its unit (`63,5`, `2.5 in`, `-4`, `abc`): a comma works; the rest turns the field red and the last good size stays. Task 1 and Task 4.
