@@ -165,7 +165,7 @@ Function by function the twin of `nodes/card_core.py`, same rules, same sentence
 
 One difference from Python must be handled: the starter files hold the filled defaults already, so "written and read again is the same" holds for them. Do not add keys the file did not have.
 
-Read "What the build of plan 01 settled" in the shared file before you write the twin. Two points bite here: `halfUp` is `Math.round` (Python's `half_up` exists so both give the same pixel count, e.g. 2.75 in at 150 dpi is 413 in both), and a line breaks only at a space (`_break_paragraph` and `_word_starts` in `nodes/card_core.py`). Add to `tests/card_cases.json` whatever case you need to pin a rule in both languages; a case added there must pass in `tests/test_card_core.py` too.
+Read "What the build of plan 01 settled" in the shared file before you write the twin. Two points bite here: `halfUp` is `Math.round` (Python's `half_up` exists so both give the same pixel count, e.g. 2.75 in at 150 dpi is 413 in both), and a line breaks only at a space (`_break_paragraph` and `_word_starts` in `nodes/card_core.py`). Add to `tests/card_cases.json` whatever case you need to pin a rule in both languages; a case added there must pass in `tests/test_card_core.py` too. That file has a third list since the review of plan 01, `parse_runs` (`{ text, runs, flavour }`): the check of Step 1 reads it as well and asserts `parseRuns(text)` against `runs` and the flavour of `splitParagraphs(text)[0]` against `flavour`. Take the mark patterns (`_EDGE`, `_BOLD3_SRC`, `_BOLD_SRC`, `_ITALIC_SRC`, `_ICON_SRC`) from `nodes/card_core.py` character for character; they were run in Node against all cases of that list.
 
 - [ ] **Step 4: Run the checks**
 

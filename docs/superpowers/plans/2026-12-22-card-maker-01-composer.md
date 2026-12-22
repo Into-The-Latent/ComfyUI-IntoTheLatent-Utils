@@ -1020,3 +1020,15 @@ Reason: the support button is the owner's most important point, and its behaviou
 - [ ] **G3: Add a comment to pull request 32** (`gh pr comment 32 --body-file <file>`) that lists what this task changed, with the test output. Do not open a new pull request and do not merge.
 
 **Not in this task:** the wording of the sample decks (a question for the owner); the memory estimate; anything in `web/cards/`; the JavaScript twin (plan 02).
+
+---
+
+### Task 9: After the second review (done)
+
+A record, not work to do: Task 8 was built and reviewed again on 2026-12-22, and the planning session made these changes itself, each with its test first. Where this differs from Task 8, this is what the code does.
+
+- **The pattern of A3.1 was wrong.** It took the longest match when a mark held a single character, so `Deal **2** damage to **each** enemy` became one bold run with visible stars. A mark now ends at the first place it can. A mark inside the other kind is dropped and the outer one wins (`*Deals **2** damage.*` is italic as a whole). The patterns name their characters, with no `\s` and no `.`, and were run in Node against the cases. They are `_EDGE`, `_BOLD3_SRC`, `_BOLD_SRC`, `_ITALIC_SRC`, `_ICON_SRC` in `nodes/card_core.py`; the cases are the list `parse_runs` in `tests/card_cases.json`.
+- **A3.3 and A3.4 left a gap.** A bold word wider than the box was broken from the full stop after it, each part fitted, and the size counted as fitting. `fit_block` now takes the largest size at which no group had to be broken, and only when no size down to `min` allows that, the largest size that fits with a broken group. `_break_paragraph` gives `(lines, torn)`.
+- **The owner's decision on the samples** ("reword them"): see the milestone file, "Sample wording of our own". The monster deck is `wild-drakes`.
+- **Smaller ones:** a cost written without braces is reported (`3 ember`), empty braces are not (`{[cost]}` with an empty column); a text block holding only a non-breaking space is empty; a fourth cell in a list row and words in a box wholly outside the card are reported; opening a support panel closes the one that is open, also without a mouse.
+- **Tests added for what had none:** a tab as a place to break, stripping only space and tab from a paragraph, widths added one by one, a size just below the first one tried (`aa` in a box 36 high gives 30.0), no space beside a centred line, an empty `cols` list, more than three numbers in `cols`, a click without `pointerdown`.
