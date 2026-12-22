@@ -531,6 +531,118 @@ pack, [ComfyUI-IntoTheLatent-Speech](https://github.com/Into-The-Latent/ComfyUI-
 They keep their names, so your workflows and your downloaded models work as before once that pack is
 installed. When you open a workflow that uses them without it, this pack shows a short note with the link.
 
+## Card Maker
+
+Nodes that make the cards of a game: the pictures come from your own image workflows, and every word is
+set in a font, so it stays sharp and can be changed at any time. There is no AI inside the card nodes.
+They are in the category `Into The Latent/cards`.
+
+### ITL Card Composer
+
+It makes finished cards from two things: a **layout** (where everything sits on the card) and a **deck**
+(what each card says). Pick a starter layout and press Run, and you see its sample cards; type your own
+card into `deck`, run again, and only that has changed. Cards are made by a run and by nothing else; the
+node shows them when they are done.
+
+![The five starter layouts](assets/CardMaker-starters.jpg)
+
+| Starter | Size | For |
+|---|---|---|
+| `creature-duel` | Poker, 63.5 x 88.9 mm | a duel with creatures, costs and rules |
+| `oracle-deck` | Tarot, 70 x 120 mm | one picture from edge to edge with a title and its meaning |
+| `stat-battle` | Poker, 63.5 x 88.9 mm | comparing stats, drawn as bars |
+| `party-quiz` | Poker turned, 88.9 x 63.5 mm | a question, and the answer upside down |
+| `monster-battle` | Poker, 63.5 x 88.9 mm | monsters with a life total and a list of attacks |
+
+#### Inputs and outputs
+
+| Input | What it does |
+|---|---|
+| `starter` | One of the five starter layouts. Used while nothing is wired into `layout`. |
+| `layout` (optional) | A layout as JSON text. Wins over `starter`. |
+| `deck` | One card, a list of cards, or a deck file, as JSON. Empty: the sample deck of the starter. |
+| `art` (optional) | A picture for the column `art`. One picture goes to every card, a batch of as many pictures as cards goes card by card. |
+| `frame` (optional) | The same for the column `frame`. |
+| `dpi` | `as in the layout`, `150`, `300` or `600`. |
+| `corners` | `square`, or `round, see-through` with the corner radius of the layout. |
+
+| Output | What it is |
+|---|---|
+| `cards` | All cards as one image batch. |
+| `mask` | The card shape: white is card, black is a cut corner. All white for `square`. |
+| `report` | One line per card: a tick and its name, or what is wrong with it (a missing picture or icon, a text that is too long). The card is made anyway. |
+
+A card is a list of columns and texts. Which columns there are is up to the layout; this one fits
+`creature-duel`:
+
+```json
+{"id": "101", "frame": "frame-ember", "art": "cinderwing-drake", "name": "Ash Hatchling",
+ "cost": "{1}{ember}", "type": "Beast · Drake", "power": "2", "guard": "1",
+ "rules": "**Swift.** When it lands, pay {ember} to draw a card.\n*Small teeth, large plans.*"}
+```
+
+`art` and `frame` name a picture that comes with the pack (in `web/cards/samples/`, without its ending),
+unless a picture is wired in.
+
+#### How text is written
+
+| You type | You get |
+|---|---|
+| `**Swift.**` | bold |
+| `*Its light shows only what is gone.*` | italic; a paragraph that is italic as a whole is flavour text and gets a short line above it |
+| `{ember}` | the icon of that name (`dawn`, `dusk`, `ember`, `grove`, `tide`) |
+| `{3}`, `{X}` | a number on a disc, for costs |
+| `\n` in JSON | a new paragraph |
+
+A star only marks words when it stands right next to them: `2 * 3` stays as you typed it, `2*3*4` would set
+the 3 in italics. Bold words inside italic ones (or the other way round) take the outer style.
+
+A text that is too long gets smaller until it fits its box. When it does not fit at the smallest size the
+layout allows, it is cut there and the report says so. A line breaks only at a space, so `**Swift**.` and
+`{ember}{ember}:` stay together.
+
+#### The layout file
+
+A layout is one JSON file; the starters are in `web/cards/layouts/` and are good examples to copy.
+
+```json
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "My layout",
+  "size": {"width_mm": 63.5, "height_mm": 88.9, "dpi": 300, "corner_mm": 3},
+  "background": "#3a3a3a",
+  "fonts": {"title": {"regular": "Cinzel[wght].ttf"},
+            "body": {"regular": "EBGaramond[wght].ttf", "italic": "EBGaramond-Italic[wght].ttf"}},
+  "fields": [
+    {"kind": "picture", "takes": "art", "box": [0.085, 0.125, 0.83, 0.43], "line": "#1a120a"},
+    {"kind": "text", "takes": "name", "box": [0.085, 0.05, 0.56, 0.06], "font": "title", "weight": 700, "color": "#f6efe0"},
+    {"kind": "textblock", "takes": "rules", "box": [0.085, 0.633, 0.83, 0.235], "font": "body", "color": "#f6efe0"},
+    {"kind": "text", "takes": "[power] · [guard]", "box": [0.7, 0.88, 0.215, 0.068], "font": "title", "color": "#f6efe0", "showIf": "power"}
+  ]
+}
+```
+
+- `box` is x, y, width and height as parts of the card, 0 to 1. The first field is at the back.
+- `takes` is a column of the deck (`name`), or a pattern with columns in brackets (`[power] · [guard]`).
+- Every field may have `name`, `rotate` (degrees), `showIf` (drawn only when that column has a value) and `hide`.
+- `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.
+- `fonts` names the files of the roles the fields use. These come with the pack: `Cinzel[wght].ttf`,
+  `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`.
+
+| Kind | Shows | Its own keys |
+|---|---|---|
+| `text` | one line | `font`, `weight`, `italic`, `align`, `color` or `colorBy`, `scale` (first size as a part of the box height, 0.62) |
+| `textblock` | many lines, with bold, italic and icons | `font`, `weight`, `align`, `color`, `max` (30), `min` (14) |
+| `picture` | a picture | `fit`: `cover` (cut to fill the box) or `fill` (stretched, for a frame); `line`, `lineW` |
+| `icons` | a row of `{name}` and `{3}` | `align` |
+| `statbar` | a number from 0 to 100 as a bar | `label`, `color` or `colorBy` |
+| `list` | lines of `cell \| cell \| cell` | `cols` (three widths as parts), `font`, `color` |
+| `shape` | a plain or rounded area | `fill` or `fillBy`, `border`, `borderW`, `radius` (percent of the card width) |
+
+`colorBy` and `fillBy` pick a colour by a column: `{"col": "team", "map": {"Fire": "#9b2c1f", "Sea": "#1c3f6e"}}`.
+A fill is a colour or `linear-gradient(160deg, #f3b26a, #a8341c 80%)`.
+
 ## Credits & License
 
 Licensed under **GPL-3.0** — see [LICENSE](LICENSE).
@@ -540,7 +652,11 @@ that same editor are derived from [**ComfyUI-KJNodes**](https://github.com/kijai
 **Kijai** (GPL-3.0). Huge thanks to Kijai for that original work — the derived files retain their attribution.
 
 Everything else in this pack — the **Ideogram 4** and **MOSS-Image Style Wizards**, the **Resolution Selector**, the
-**Prompt Batch** node, the **Save Metadata (Civitai)** nodes and the **Multi Loaders** — is original development by
+**Prompt Batch** node, the **Save Metadata (Civitai)** nodes, the **Multi Loaders** and the
+**Card Maker** — is original development by
 **Into The Latent**.
+
+The **Card Maker** ships the fonts **Cinzel**, **EB Garamond**, **Bebas Neue** and **Inter**, each under the SIL Open
+Font License; the licence texts are beside them in [web/cards/fonts/](web/cards/fonts/).
 
 Because the pack includes Kijai's GPL-3.0 code, the whole pack is released under **GPL-3.0** as well.

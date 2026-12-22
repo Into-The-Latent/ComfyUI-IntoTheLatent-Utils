@@ -143,6 +143,10 @@ are the owner's wishes in their order; steps 9 to 12 round it off.
 - **A milestone branch, `feature/card-maker`.** The owner on 2026-12-22: "make it a milestone branch dont merge to main
   yet". The pull requests of all twelve issues go into it. Nothing of the milestone goes to `main` before the owner
   says so. The name starts with `feature/` because only `feature/`, `bugfix/` and `hotfix/` are allowed.
+- **Sample wording of our own.** A reviewer found the first sample decks close to the two best-known card games in
+  their wording; the owner on 2026-12-22: "reword them". So the samples say `Beast · Drake` for a type line, `5 · 4`
+  for the two numbers of a creature, `120 Life`, `Weak against`, and "Steadfast" with a sentence of its own; the
+  monster deck is `wild-drakes`. Mock-up 3 still shows the older wording; the files in `web/cards/` are the truth.
 - **One layout per deck.** Cards that differ (a creature with stats, a spell without) are covered by "show only if" and
   by the frame picture of each card. Two layouts in one deck is left out.
 

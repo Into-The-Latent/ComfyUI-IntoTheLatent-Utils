@@ -1,0 +1,301 @@
+# tests/test_card_core.py
+import json
+from pathlib import Path
+
+import pytest
+
+CARDS = Path(__file__).resolve().parent.parent / "web" / "cards"
+STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]
+SAMPLE_DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
+                "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
+
+
+def test_the_shipped_files_are_there():
+    for layout, deck in SAMPLE_DECKS.items():
+        lay = json.loads((CARDS / "layouts" / f"{layout}.json").read_text(encoding="utf-8"))
+        dk = json.loads((CARDS / "decks" / f"{deck}.json").read_text(encoding="utf-8"))
+        assert lay["format"] == "itl-card-layout" and dk["format"] == "itl-card-deck" and dk["layout"] == layout
+        assert "pictures" not in dk and len(dk["cards"]) >= 2
+        for role, files in lay["fonts"].items():
+            for file in files.values():
+                assert (CARDS / "fonts" / file).is_file(), (layout, role, file)
+    fonts = {p.name for p in (CARDS / "fonts").iterdir()}
+    assert {"OFL-Cinzel.txt", "OFL-EBGaramond.txt", "OFL-BebasNeue.txt", "OFL-Inter.txt"} <= fonts
+    samples = CARDS / "samples"
+    assert sorted(p.stem for p in (samples / "icons").iterdir()) == ["dawn", "dusk", "ember", "grove", "tide"]
+    assert sorted(p.stem for p in (samples / "frames").iterdir()) == ["frame-dawn", "frame-dusk-nostats", "frame-ember"]
+    assert sorted(p.stem for p in (samples / "art").iterdir()) == [
+        "cinderwing-drake", "dawnblade-paladin", "lantern-of-the-hollow", "mossback-behemoth", "tidecaller-adept"]
+    assert sum(p.stat().st_size for p in samples.rglob("*") if p.is_file()) < 900_000
+
+
+def test_every_sample_card_finds_its_pictures():
+    for deck in SAMPLE_DECKS.values():
+        for card in json.loads((CARDS / "decks" / f"{deck}.json").read_text(encoding="utf-8"))["cards"]:
+            if card.get("art"):
+                assert list((CARDS / "samples" / "art").glob(card["art"] + ".*")), card["art"]
+            if card.get("frame"):
+                assert list((CARDS / "samples" / "frames").glob(card["frame"] + ".*")), card["frame"]
+
+
+from nodes import card_core as C
+
+
+def _layout(name):
+    return C.read_layout((CARDS / "layouts" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def test_starter_layouts_are_read():
+    for name in STARTERS:
+        lay = _layout(name)
+        assert all(f["kind"] in C.KINDS and len(f["box"]) == 4 for f in lay["fields"])
+    assert C.card_px(_layout("creature-duel")) == (750, 1050)
+    assert C.card_px(_layout("creature-duel"), 600) == (1500, 2100)
+    assert C.card_px(_layout("party-quiz")) == (1050, 750)
+    assert C.card_px(_layout("oracle-deck")) == (827, 1417)
+
+
+def test_columns_come_in_order_of_first_use():
+    assert C.layout_columns(_layout("creature-duel")) == ["frame", "art", "name", "cost", "type", "rules", "power", "guard", "id"]
+    assert C.layout_columns(_layout("stat-battle")) == ["team", "name", "art", "power", "speed", "magic", "defence", "wits", "id"]
+    assert C.layout_columns(_layout("party-quiz")) == ["category", "id", "question", "answer"]
+
+
+def test_field_text_and_shown():
+    f = {"kind": "text", "takes": "[power] / [guard]", "showIf": "power", "box": [0, 0, 1, 1]}
+    assert C.field_text(f, {"power": "5", "guard": "4"}) == "5 / 4"
+    assert C.field_text({"takes": "name"}, {"name": "Drake"}) == "Drake"
+    assert C.field_text({"takes": "[id] · x"}, {}) == " · x"
+    assert C.field_text({}, {"a": "b"}) == ""
+    assert C.field_shown(f, {"power": "5"}) and not C.field_shown(f, {"power": " "}) and not C.field_shown(f, {})
+    assert not C.field_shown({"hide": True}, {})
+
+
+def test_pick_and_colours():
+    by = {"col": "team", "map": {"Fire": "#9b2c1f"}}
+    assert C.pick(by, {"team": "Fire"}, "#555") == "#9b2c1f"
+    assert C.pick(by, {"team": "Ice"}, "#555") == "#555" and C.pick(None, {}, "#555") == "#555"
+    assert C.parse_colour("#fff") == (255, 255, 255, 255)
+    assert C.parse_colour("#0000") == (0, 0, 0, 0)
+    assert C.parse_colour("#2a1d10") == (42, 29, 16, 255)
+    assert C.parse_colour("#e2c17866") == (226, 193, 120, 102)
+    with pytest.raises(ValueError, match="colour"):
+        C.parse_colour("red")
+
+
+def test_parse_fill():
+    assert C.parse_fill("#f4efe4") == {"kind": "solid", "colour": (244, 239, 228, 255)}
+    g = C.parse_fill("linear-gradient(160deg,#f3b26a,#a8341c)")
+    assert (g["kind"], g["angle"]) == ("gradient", 160.0)
+    assert g["stops"] == [((243, 178, 106, 255), 0.0), ((168, 52, 28, 255), 1.0)]
+    g = C.parse_fill("linear-gradient(#0000, #000000e0 55%)")
+    assert g["angle"] == 180.0 and g["stops"] == [((0, 0, 0, 0), 0.0), ((0, 0, 0, 224), 0.55)]
+    with pytest.raises(ValueError, match="gradient"):
+        C.parse_fill("linear-gradient(#fff")
+
+
+def test_a_broken_layout_gives_a_sentence():
+    ok = {"format": "itl-card-layout", "version": 1, "name": "x", "size": {"width_mm": 63.5, "height_mm": 88.9}, "fields": []}
+    lay = C.read_layout(ok)
+    assert (lay["size"]["dpi"], lay["size"]["corner_mm"], lay["size"]["bleed_mm"], lay["size"]["safe_mm"]) == (300, 3, 3, 3)
+    assert lay["background"] == "#ffffff" and lay["fonts"] == {}
+    assert C.read_layout({**ok, "extra": 7})["extra"] == 7
+    assert C.read_layout(json.dumps(ok))["name"] == "x"
+    for change, words in [({"format": "something"}, "not a card layout"), ({"version": 2}, "newer"),
+                          ({"fields": [{"kind": "hologram", "box": [0, 0, 1, 1]}]}, "field 1.*hologram"),
+                          ({"fields": [{"kind": "text"}]}, "field 1.*box"),
+                          ({"fields": [{"kind": "text", "box": [0, 0, "a", 1]}]}, "field 1.*box"),
+                          ({"size": {}}, "size")]:
+        with pytest.raises(ValueError, match=words):
+            C.read_layout({**ok, **change})
+    with pytest.raises(ValueError, match="not valid JSON"):
+        C.read_layout("{nope")
+
+
+def test_a_deck_is_read_in_four_forms():
+    card = {"id": 1, "name": "Drake", "power": None}
+    deck = {"format": "itl-card-deck", "version": 1, "name": "d", "layout": "creature-duel", "cards": [card]}
+    for raw in [card, [card], {"cards": [card]}, deck]:
+        assert C.read_deck(json.dumps(raw))["cards"] == [{"id": "1", "name": "Drake", "power": ""}]
+    assert C.read_deck(deck)["layout"] == "creature-duel" and C.read_deck([card])["name"] == ""
+    assert C.read_deck("")["cards"] == [] and C.read_deck("  ")["pictures"] == {}
+    assert C.read_deck({**deck, "x": 1})["x"] == 1
+    for raw, words in [("{nope", "not valid JSON"), ("7", "deck"), (json.dumps([3]), "card 1"),
+                       (json.dumps({**deck, "version": 9}), "newer")]:
+        with pytest.raises(ValueError, match=words):
+            C.read_deck(raw)
+
+
+def test_card_label():
+    assert C.card_label({"id": "001", "name": "Drake"}, 0) == "Drake"
+    assert C.card_label({"title": "The Tide"}, 0) == "The Tide"
+    assert C.card_label({"id": "014", "question": "How many legs?"}, 0) == "014"
+    assert C.card_label({}, 4) == "card 5"
+
+
+CASES = json.loads((Path(__file__).parent / "card_cases.json").read_text(encoding="utf-8"))
+
+
+def half_em(kind, text, px):
+    return len(text) * px * 0.5
+
+
+def test_parse_runs():
+    assert C.parse_runs("Deal **2** damage {ember} to *all*") == [
+        ("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember"), ("text", " to "), ("italic", "all")]
+    assert C.parse_runs("{ 3 }{X}") == [("icon", "3"), ("icon", "X")]
+    assert C.parse_runs("2 * 3 = 6") == [("text", "2 * 3 = 6")]
+    assert C.parse_runs("a { b {} c { } d") == [("text", "a { b {} c { } d")]      # braces that are no icon stay text
+    assert C.parse_runs("") == []
+
+
+def test_split_paragraphs_marks_flavour_text():
+    p = C.split_paragraphs("**Swift.** Deals 2.\n\n*The sky is not blue.*\n")
+    assert [x["flavour"] for x in p] == [False, True]
+    assert p[1]["runs"] == [("italic", "The sky is not blue.")]
+    assert C.split_paragraphs("") == []
+
+
+@pytest.mark.parametrize("case", CASES["fit_line"])
+def test_fit_line(case):
+    assert C.fit_line(case["text"], case["width"], case["start_px"], half_em) == (case["px"], case["shrunk"])
+
+
+@pytest.mark.parametrize("case", CASES["fit_block"])
+def test_fit_block(case):
+    r = C.fit_block(C.split_paragraphs(case["text"]), case["width"], case["height"], case["max_px"], case["min_px"],
+                    case["step"], half_em)
+    assert (r["px"], r["fits"]) == (case["px"], case["fits"])
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == case["lines"]
+
+
+def test_block_height():
+    paragraphs = C.split_paragraphs("aaaa bbbb cccc\n*dddd*")
+    lines = C.fit_block(paragraphs, 100, 100, 20, 10, 0.25, half_em)["lines"]
+    assert C.block_height(lines, paragraphs, 20) == pytest.approx(97.0)
+
+
+def test_an_icon_inside_bold_or_italic_words_is_an_icon():
+    assert C.parse_runs("**Pay {3}:** draw") == [("bold", "Pay "), ("icon", "3"), ("bold", ":"), ("text", " draw")]
+    p = C.split_paragraphs("*The {ember} never sleeps.*\n{ember} *burns*")
+    assert [x["flavour"] for x in p] == [True, False]
+
+
+def test_the_last_line_rule_moves_a_whole_word():
+    # "bb" and "." are two runs but one word; the line before must keep a word
+    r = C.fit_block(C.split_paragraphs("aaaa **bb**. cccc"), 90, 100, 20, 20, 0.25, half_em)
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["aaaa "], ["bb", ". ", "cccc"]]
+    r = C.fit_block(C.split_paragraphs("aaaa cccc"), 60, 100, 20, 20, 0.25, half_em)
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["aaaa "], ["cccc"]]
+
+
+def test_marks_need_a_letter_right_inside_them():
+    assert C.parse_runs("2 * 3 * 4") == [("text", "2 * 3 * 4")]
+    assert C.parse_runs("** not bold **") == [("text", "** not bold **")]
+    assert C.parse_runs("***Swift***") == [("bold", "Swift")]
+    assert C.parse_runs("**Swift.** Deals *2*.") == [("bold", "Swift."), ("text", " Deals "), ("italic", "2"), ("text", ".")]
+
+
+@pytest.mark.parametrize("case", CASES["parse_runs"], ids=lambda case: case["text"])
+def test_marks_in_a_paragraph(case):
+    # several marks in one paragraph, and a mark inside another: the outer one wins, the inner marks are dropped
+    assert C.parse_runs(case["text"]) == [tuple(run) for run in case["runs"]]
+    assert [p["flavour"] for p in C.split_paragraphs(case["text"])] == [case["flavour"]]
+
+
+def test_a_torn_group_is_only_the_second_choice():
+    def fit(text, width, min_px):
+        r = C.fit_block(C.split_paragraphs(text), width, 100, 20, min_px, 0.25, half_em)
+        return r["px"], r["fits"], [[u[1] for u in line["units"]] for line in r["lines"]]
+
+    # the bold word and its full stop stay together, and the block shrinks for that, as it does without the marks
+    assert fit("**aaaaaaaaa**. bb", 90, 10) == (18.0, True, [["aaaaaaaaa", ". "], ["bb"]])
+    assert fit("aaaaaaaaa. bb", 90, 10) == (18.0, True, [["aaaaaaaaa. "], ["bb"]])
+    # no size down to min keeps them together: the largest size at which the parts fit one by one
+    assert fit("**aaaaaaaaaaaa**. bb", 70, 11) == (11.5, True, [["aaaaaaaaaaaa"], [". ", "bb"]])
+
+
+def test_only_a_space_or_a_tab_is_stripped_from_a_paragraph():
+    assert C.split_paragraphs(" \t\u00a0x \t") == [{"runs": [("text", "\u00a0x")], "flavour": False}]
+
+
+def test_widths_are_added_one_by_one():
+    # a plain loop, as JavaScript adds: ten times 0.1 is not 1.0 (sum() of Python 3.12 would correct that)
+    assert C.line_width([("text", "a")] * 10, 1, lambda kind, text, px: 0.1) == 0.9999999999999999
+
+
+def test_fitting_a_block_skips_sizes_that_cannot_fit_and_finds_the_same():
+    paragraphs = C.split_paragraphs("aaaa bbbb cccc\n*dddd*")
+    calls = []
+
+    def counting(kind, text, px):
+        calls.append(px)
+        return half_em(kind, text, px)
+
+    r = C.fit_block(paragraphs, 100, 90, 2000, 10, 0.25, counting)
+    assert (r["px"], r["fits"]) == (18.5, True)
+    assert len(set(calls)) < 400            # not the 7,926 sizes from 2000 down
+    assert C.fit_block([], 100, 90, 20, 10, 0.25, half_em) == {"px": 20.0, "fits": True, "lines": []}
+
+
+def test_a_group_wider_than_the_box_is_broken_between_its_parts():
+    # 4 + 4 + 2 letters without a space, in a box of 6: the parts are placed one by one
+    r = C.fit_block(C.split_paragraphs("a **bbbb***cccc*dd"), 60, 200, 20, 20, 0.25, half_em)
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["a ", "bbbb"], ["cccc", "dd"]]
+
+
+def test_whole_pixels_round_halves_up():
+    assert [C.half_up(v) for v in (0.5, 1.5, 2.5, 412.5, 2.4999, -0.5)] == [1, 2, 3, 413, 2, 0]
+    layout = C.read_layout({"format": "itl-card-layout", "size": {"width_mm": 69.85, "height_mm": 95.25}, "fields": []})
+    assert C.card_px(layout, 150)[0] == 413          # 69.85 / 25.4 * 150 is exactly 412.5; round() gave 412
+
+
+def test_a_card_label_is_one_line():
+    assert C.card_label({"name": "Two\nLines  here"}, 0) == "Two Lines here"
+
+
+def test_stat_part():
+    assert [C.stat_part(v) for v in ("88", " 12 ", "7,5", "7.5", "0", "150", "-3")] == [0.88, 0.12, 0.075, 0.075, 0.0, 1.0, 0.0]
+    assert [C.stat_part(v) for v in ("", "strong", "88%", "88/100", "1e3", "nan", "1.2.3")] == [None] * 7
+
+
+def _layout_with(**field):
+    return {"format": "itl-card-layout", "size": {"width_mm": 63.5, "height_mm": 88.9},
+            "fields": [{"kind": "shape", "box": [0, 0, 1, 1]}, {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.1], **field}]}
+
+
+@pytest.mark.parametrize("field, words", [
+    ({"color": "red"}, ['field 2', '"color"', 'red']),
+    ({"line": "#12"}, ['field 2', '"line"']),
+    ({"border": "black"}, ['field 2', '"border"', 'black']),
+    ({"fill": "linear-gradient(90deg, red, #fff)"}, ['field 2', '"fill"']),
+    ({"colorBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"colorBy"', 'orange']),
+    ({"fillBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"fillBy"', 'orange']),
+    ({"scale": 62}, ['field 2', '"scale"']),
+    ({"scale": 0}, ['field 2', '"scale"']),
+    ({"weight": 0}, ['field 2', '"weight"']),
+    ({"weight": 1001}, ['field 2', '"weight"']),
+    ({"max": -4}, ['field 2', '"max"']),
+    ({"min": 0}, ['field 2', '"min"']),
+    ({"lineW": -1}, ['field 2', '"lineW"']),
+    ({"borderW": -1}, ['field 2', '"borderW"']),
+    ({"radius": -1}, ['field 2', '"radius"']),
+    ({"cols": [0.5, -0.1]}, ['field 2', '"cols"']),
+])
+def test_a_wrong_value_in_a_field_names_the_field_and_the_key(field, words):
+    with pytest.raises(ValueError) as e:
+        C.read_layout(_layout_with(**field))
+    assert all(w in str(e.value) for w in words), str(e.value)
+
+
+def test_a_wrong_background_is_a_sentence():
+    with pytest.raises(ValueError, match="background"):
+        C.read_layout({**_layout_with(), "background": "white"})
+
+
+def test_the_limits_of_a_field_themselves_are_fine():
+    # a gradient is a fill, a background and a value of fillBy; an empty colour is one that is not set
+    C.read_layout({**_layout_with(scale=2, weight=1000, max=0.5, min=0.5, lineW=0, borderW=0, radius=0, cols=[0, 1],
+                                  fill="linear-gradient(#fff, #000)", color="", line=None, border="",
+                                  fillBy={"col": "a", "map": {"x": "linear-gradient(#fff, #000)", "y": ""}}),
+                   "background": "linear-gradient(#fff, #000)"})

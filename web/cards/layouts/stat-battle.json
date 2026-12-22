@@ -1,0 +1,136 @@
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "Stat battle",
+  "size": {
+    "name": "Poker",
+    "width_mm": 63.5,
+    "height_mm": 88.9,
+    "dpi": 300,
+    "corner_mm": 3,
+    "bleed_mm": 3,
+    "safe_mm": 3
+  },
+  "background": "#333",
+  "fonts": {
+    "display": {
+      "regular": "BebasNeue-Regular.ttf"
+    },
+    "sans": {
+      "regular": "Inter[opsz,wght].ttf"
+    }
+  },
+  "fields": [
+    {
+      "kind": "shape",
+      "box": [0, 0, 1, 1],
+      "fillBy": {
+        "col": "team",
+        "map": {
+          "Fire": "#9b2c1f",
+          "Forest": "#2c5a1e",
+          "Sea": "#1c3f6e"
+        }
+      }
+    },
+    {
+      "kind": "shape",
+      "box": [0.05, 0.035, 0.9, 0.93],
+      "fill": "#f4efe4",
+      "radius": 5
+    },
+    {
+      "kind": "text",
+      "takes": "name",
+      "box": [0.08, 0.05, 0.84, 0.075],
+      "font": "display",
+      "align": "center",
+      "color": "#222"
+    },
+    {
+      "kind": "picture",
+      "takes": "art",
+      "box": [0.08, 0.135, 0.84, 0.4],
+      "line": "#222"
+    },
+    {
+      "kind": "statbar",
+      "takes": "power",
+      "box": [0.08, 0.565, 0.84, 0.06],
+      "label": "Power",
+      "colorBy": {
+        "col": "team",
+        "map": {
+          "Fire": "#c0392b",
+          "Forest": "#3f8f2f",
+          "Sea": "#2a6fb5"
+        }
+      }
+    },
+    {
+      "kind": "statbar",
+      "takes": "speed",
+      "box": [0.08, 0.635, 0.84, 0.06],
+      "label": "Speed",
+      "colorBy": {
+        "col": "team",
+        "map": {
+          "Fire": "#c0392b",
+          "Forest": "#3f8f2f",
+          "Sea": "#2a6fb5"
+        }
+      }
+    },
+    {
+      "kind": "statbar",
+      "takes": "magic",
+      "box": [0.08, 0.705, 0.84, 0.06],
+      "label": "Magic",
+      "colorBy": {
+        "col": "team",
+        "map": {
+          "Fire": "#c0392b",
+          "Forest": "#3f8f2f",
+          "Sea": "#2a6fb5"
+        }
+      }
+    },
+    {
+      "kind": "statbar",
+      "takes": "defence",
+      "box": [0.08, 0.775, 0.84, 0.06],
+      "label": "Defence",
+      "colorBy": {
+        "col": "team",
+        "map": {
+          "Fire": "#c0392b",
+          "Forest": "#3f8f2f",
+          "Sea": "#2a6fb5"
+        }
+      }
+    },
+    {
+      "kind": "statbar",
+      "takes": "wits",
+      "box": [0.08, 0.845, 0.84, 0.06],
+      "label": "Wits",
+      "colorBy": {
+        "col": "team",
+        "map": {
+          "Fire": "#c0392b",
+          "Forest": "#3f8f2f",
+          "Sea": "#2a6fb5"
+        }
+      }
+    },
+    {
+      "kind": "text",
+      "takes": "[team] · card [id] of 30",
+      "box": [0.08, 0.915, 0.84, 0.035],
+      "font": "sans",
+      "align": "center",
+      "color": "#777",
+      "scale": 0.6
+    }
+  ]
+}

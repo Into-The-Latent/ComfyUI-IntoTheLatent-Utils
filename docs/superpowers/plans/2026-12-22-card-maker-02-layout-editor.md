@@ -56,7 +56,7 @@ All of "Global constraints" in the shared file. For this plan in particular:
 
 **Interfaces:**
 - Consumes: `tests/card_cases.json` and the behaviour of `nodes/card_core.py` (plan 01).
-- Produces: `KINDS`, `ICON_ADVANCE`, `readLayout`, `layoutColumns`, `fieldText`, `fieldShown`, `pick`, `parseColour`, `parseFill`, `readDeck`, `parseRuns`, `splitParagraphs`, `fitLine`, `fitBlock`, `blockHeight`, `cardPx`, `cardLabel`, `writeLayout`. Readers return `{ ok: true, layout }`, `{ ok: true, deck }` or `{ ok: false, error }`. Tuples become arrays, dicts objects.
+- Produces: `KINDS`, `ICON_ADVANCE`, `readLayout`, `layoutColumns`, `fieldText`, `fieldShown`, `pick`, `parseColour`, `parseFill`, `readDeck`, `parseRuns`, `splitParagraphs`, `fitLine`, `fitBlock`, `blockHeight`, `cardPx`, `cardLabel`, `halfUp`, `unitWidth`, `lineWidth`, `paragraphGap`, `LINE_HEIGHT`, `PARAGRAPH_GAP`, `FLAVOUR_GAP`, `SMALLEST_LINE_PX`, `writeLayout`. Readers return `{ ok: true, layout }`, `{ ok: true, deck }` or `{ ok: false, error }`. Tuples become arrays, dicts objects.
 
 - [ ] **Step 1: Write the failing check**
 
@@ -164,6 +164,8 @@ Expected: FAIL, the module does not exist.
 Function by function the twin of `nodes/card_core.py`, same rules, same sentences in the errors. The header says so and names the check, as `web/js/image_batch_core.js` does. `readLayout` keeps the keys of the file in their order and fills defaults only where a key is missing, so writing gives the file back. `writeLayout` is `JSON.stringify(layout, null, 2)` with every list of plain numbers put on one line (take `pretty` from mock-up 3), and a line break at the end.
 
 One difference from Python must be handled: the starter files hold the filled defaults already, so "written and read again is the same" holds for them. Do not add keys the file did not have.
+
+Read "What the build of plan 01 settled" in the shared file before you write the twin. Two points bite here: `halfUp` is `Math.round` (Python's `half_up` exists so both give the same pixel count, e.g. 2.75 in at 150 dpi is 413 in both), and a line breaks only at a space (`_break_paragraph` and `_word_starts` in `nodes/card_core.py`). Add to `tests/card_cases.json` whatever case you need to pin a rule in both languages; a case added there must pass in `tests/test_card_core.py` too. That file has a third list since the review of plan 01, `parse_runs` (`{ text, runs, flavour }`): the check of Step 1 reads it as well and asserts `parseRuns(text)` against `runs` and the flavour of `splitParagraphs(text)[0]` against `flavour`. Take the mark patterns (`_EDGE`, `_BOLD3_SRC`, `_BOLD_SRC`, `_ITALIC_SRC`, `_ICON_SRC`) from `nodes/card_core.py` character for character; they were run in Node against all cases of that list.
 
 - [ ] **Step 4: Run the checks**
 
@@ -375,7 +377,8 @@ This file has no check of its own in Node: everything in it needs a browser. It 
 Port `renderCard` of mock-up 3 to the real layout format: kinds `textblock`, `picture`, `statbar` (the mock-up calls them `block`, `image`, `bar`), `takes` in place of `col` and `pattern`. Use the core for everything that has a rule: `fieldShown`, `fieldText`, `pick`, `parseRuns`, `splitParagraphs`. Text is fitted by letting the browser lay it out and shrinking, as the mock-up does, with these differences:
 - the box counts as 2 % narrower than it is (padding of 1 % of the box width on each side, on top of the field's own);
 - the font of a role is `fontFamily(layout, role, italic)`;
-- sizes from `max` and `min` are multiplied by `width / cardPx(layout, 300)[0]`.
+- sizes from `max` and `min` are multiplied by `width / cardPx(layout, 300)[0]`;
+- the card element has `font-optical-sizing: none`, so Inter is set at its default optical size as Python sets it (shared file, "What the build of plan 01 settled").
 Warnings carry the same `kind` and the same sentences as `render_card` in `nodes/card_draw.py`. The card element gets the class `itl-card-draft`.
 
 - [ ] **Step 2: Commit**

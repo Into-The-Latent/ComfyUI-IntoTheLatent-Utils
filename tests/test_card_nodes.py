@@ -1,0 +1,131 @@
+# tests/test_card_nodes.py
+import json
+
+import pytest
+
+pytest.importorskip("comfy_api")  # only runs inside a ComfyUI environment
+import torch  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def temp_dir(tmp_path, monkeypatch):
+    # the node saves its previews there: never into the ComfyUI these tests run in
+    import folder_paths
+    monkeypatch.setattr(folder_paths, "get_temp_directory", lambda: str(tmp_path))
+    return tmp_path
+
+
+def run(**kw):
+    from nodes.card_nodes import ITLCardComposer
+    kw = {"starter": "creature-duel", "deck": "", "dpi": "as in the layout", "corners": "square", **kw}
+    return ITLCardComposer.execute(**kw).result
+
+
+def test_a_starter_gives_its_sample_cards():
+    cards, mask, report = run()
+    assert cards.shape == (3, 1050, 750, 3) and cards.dtype == torch.float32
+    assert mask.shape == (3, 1050, 750) and float(mask.min()) == 1.0
+    assert len(report.splitlines()) == 3 and all(line.startswith("\u2713") for line in report.splitlines())
+
+
+def test_one_card_a_wired_picture_and_the_dpi():
+    red = torch.zeros((1, 64, 64, 3))
+    red[..., 0] = 1.0
+    card = {"art": "x", "title": "T", "number": "I", "meaning": "m"}
+    cards, _, _ = run(starter="oracle-deck", deck=json.dumps(card), art=red, dpi="150")
+    assert cards.shape == (1, 709, 413, 3)
+    assert cards[0, 5, 5, 0] > 0.9 and cards[0, 5, 5, 2] < 0.1          # the oracle card is art from edge to edge
+
+
+def test_a_wired_layout_wins_and_round_corners_show_in_the_mask():
+    lay = {"format": "itl-card-layout", "version": 1, "name": "t", "size": {"width_mm": 25.4, "height_mm": 25.4, "dpi": 100},
+           "fields": [{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#00ff00"}]}
+    cards, mask, _ = run(layout=json.dumps(lay), deck=json.dumps({"id": "1"}), corners="round, see-through")
+    assert cards.shape == (1, 100, 100, 3) and cards[0, 50, 50, 1] > 0.9
+    assert float(mask[0, 0, 0]) == 0.0 and float(mask[0, 50, 50]) == 1.0
+
+
+def test_broken_input_and_too_many_cards_stop_with_a_sentence():
+    with pytest.raises(ValueError, match="not valid JSON"):
+        run(deck="{nope")
+    with pytest.raises(ValueError, match="not a card layout"):
+        run(layout=json.dumps({"format": "x"}))
+    with pytest.raises(ValueError, match="GB"):
+        run(deck=json.dumps([{"id": str(i)} for i in range(400)]), dpi="600")
+
+
+def test_the_fingerprint_follows_the_text():
+    from nodes.card_nodes import ITLCardComposer as N
+    base = dict(starter="creature-duel", deck="", dpi="300", corners="square")
+    assert N.fingerprint_inputs(**base) == N.fingerprint_inputs(**base)
+    assert N.fingerprint_inputs(**base) != N.fingerprint_inputs(**{**base, "deck": '{"name": "x"}'})
+
+
+def test_art_goes_card_by_card_or_stops_with_both_numbers():
+    two = torch.zeros((2, 8, 8, 3))
+    two[0, ..., 0], two[1, ..., 2] = 1.0, 1.0
+    deck = json.dumps([{"title": "a"}, {"title": "b"}])
+    cards, _, _ = run(starter="oracle-deck", deck=deck, art=two)
+    assert cards[0, 5, 5, 0] > 0.9 and cards[1, 5, 5, 2] > 0.9
+    with pytest.raises(ValueError, match="2 pictures.*art.*3 cards"):
+        run(art=two)
+    with pytest.raises(ValueError, match="no cards"):
+        run(deck="[]")
+
+
+def test_the_previews_keep_the_see_through_corners(temp_dir):
+    from PIL import Image
+    from nodes.card_nodes import ITLCardComposer
+    out = ITLCardComposer.execute(corners="round, see-through")
+    assert len(out.ui["images"]) == 3
+    for item in out.ui["images"]:
+        with Image.open(temp_dir / item["subfolder"] / item["filename"]) as im:
+            assert item["type"] == "temp" and im.mode == "RGBA" and im.getpixel((0, 0))[3] == 0
+
+
+def test_the_node_is_registered_under_its_schema_id():
+    from nodes.card_nodes import ITLCardComposer
+    schema = ITLCardComposer.define_schema()
+    assert schema.node_id == "ITLCardComposer" and schema.is_output_node
+    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners"]
+    assert [o.display_name for o in schema.outputs] == ["cards", "mask", "report"]
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_a_one_channel_picture_can_be_wired(dtype):
+    cards, _, report = run(art=torch.rand(1, 32, 32, 1).to(dtype))
+    assert cards.shape == (3, 1050, 750, 3)
+    assert all(line.startswith("\u2713") for line in report.splitlines())
+
+
+def test_a_run_can_be_stopped(monkeypatch):
+    import comfy.model_management
+    from nodes import card_nodes
+    checks, drawn, real = [], [], card_nodes.render_card
+
+    class Stopped(BaseException):
+        pass
+
+    def check():
+        checks.append(1)
+        if len(checks) == 2:
+            raise Stopped()
+
+    def render(*args, **kw):
+        drawn.append(1)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(comfy.model_management, "throw_exception_if_processing_interrupted", check)
+    monkeypatch.setattr(card_nodes, "render_card", render)
+    with pytest.raises(Stopped):
+        run(deck=json.dumps([{"name": "a"}, {"name": "b"}, {"name": "c"}]))
+    assert len(drawn) == 1
+
+
+def test_the_progress_bar_goes_one_step_per_card(monkeypatch):
+    import comfy.utils
+    steps = []
+    monkeypatch.setattr(comfy.utils, "PROGRESS_BAR_HOOK", lambda value, total, preview, node_id=None: steps.append((value, total)))
+    monkeypatch.setattr(comfy.utils, "PROGRESS_THROTTLE_MIN_INTERVAL", 0)
+    run()
+    assert steps == [(1, 3), (2, 3), (3, 3)]

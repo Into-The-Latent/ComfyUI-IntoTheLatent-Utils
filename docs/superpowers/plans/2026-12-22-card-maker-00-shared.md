@@ -167,6 +167,14 @@ def block_height(lines: list[dict], paragraphs: list[dict], px: float) -> float
 def card_px(layout: dict, dpi: int | None = None) -> tuple[int, int]
 def card_label(card: dict, index: int) -> str               # the name shown in reports
 # measure(kind: str, text: str, px: float) -> float         # width in px; kinds "text", "bold", "italic"
+def half_up(x: float) -> int                                # floor(x + 0.5); JS: Math.round. Every rounding in card_core uses it
+def stat_part(text: str) -> float | None                    # a stat as a part of its bar, 0..1; None when it is no number
+def field_filled(field: dict, card: dict) -> bool           # a column the field takes holds more than spaces
+LINE_HEIGHT = 1.2; PARAGRAPH_GAP = 0.45; FLAVOUR_GAP = 0.8  # of a text block, in em
+SMALLEST_LINE_PX = 4                                        # a single line is never set smaller
+def unit_width(unit: tuple[str, str], px: float, measure, ink: bool = False) -> float   # ink: without the trailing space
+def line_width(units: list[tuple[str, str]], px: float, measure) -> float                # without the space at its end
+def paragraph_gap(paragraph: dict, px: float) -> float      # the space above a paragraph that is not the first
 
 # nodes/card_draw.py
 CARDS_DIR: str                                              # <pack>/web/cards
@@ -174,6 +182,8 @@ class Fonts:
     def __init__(self, layout: dict, font_dirs: list[str]): ...
     def get(self, role: str, px: float, weight: int | None = None, italic: bool = False): ...   # PIL font
     def measure(self, role: str, weight: int | None = None): ...                                 # a measure function
+    def has_italic(self, role: str) -> bool: ...
+    def run_font(self, role: str, kind: str, px: float, weight: int | None = None): ...          # the font of a text run
 class Pictures:                                             # where a card's pictures come from
     def __init__(self, wired: dict | None = None, folders: dict | None = None, samples_dir: str | None = None): ...
     def get(self, column: str, name: str): ...              # PIL image or None
@@ -188,6 +198,57 @@ def report_lines(cards: list[dict], warnings: list[list[dict]]) -> list[str]
 export function supportBar(node)   // -> { el, left }   el: the bar; left: the empty left part for file controls
 export const SUPPORT_LINKS         // [{ label, hint, href }], Patreon first
 ```
+
+**What the build and the review of plan 01 settled** (2026-12-22), for every later plan. Task 8 of plan 01 (the
+fixes from the review) brings the code for the points that Tasks 1 to 7 did not build:
+
+- **Where a line may break.** Only at a space or a tab. What stands together without one stays together: `**Swift**.`,
+  `{3}:`, `{ember}{ember}`, and two words joined by a non-breaking space. Only a group that is wider than the box by
+  itself is broken between its parts. A text block takes the largest size at which no group had to be broken; only
+  when no size down to `min` allows that, the largest size that fits with a broken group (`fit_block`).
+- **A text block shrinks for its width too.** A size fits when the height fits and no line is wider than the box, so
+  one long word makes the text smaller before it is cut.
+- **Text marks.** `**bold**` and `*italic*` count only when a character that is neither a space nor a star stands
+  right inside them: `2 * 3 * 4` stays as written. `***x***` is bold. Bold words have the larger of 700 and the
+  field's weight. A mark ends at the first place it can, so `**2** damage to **each**` is two bold words. A mark
+  inside the other kind is dropped and the outer one wins: `*Deals **2** damage.*` is italic as a whole, and flavour
+  text; the inner mark may touch the outer one's edge (`*She said **no***`). Bold words do not run over another
+  pair of stars. The patterns in `card_core.py` name their characters (no `\s`, no `.`) and work unchanged in JavaScript;
+  the list `parse_runs` in `tests/card_cases.json` pins them, and the JavaScript check reads that list too.
+- **A wrong value in a layout stops when the layout is read,** with a sentence that names the field and the key:
+  colours and fills, `scale` (above 0, at most 2), `weight` (1 to 1000), `max` and `min` (above 0), `lineW`,
+  `borderW`, `radius` and `cols` (0 or more). A default is used only for a missing key, never for a 0.
+- **List columns.** Missing numbers in `cols` share what is left of 1; a sum above 1 is brought down to 1.
+- **Nothing vanishes without a word.** A text or cell that is not empty and has no room, a stat that is no number
+  (`stat_part`), what stands outside braces in an `icons` field (`3 ember` for `{3}{ember}`), a fourth cell in a
+  list row, and words in a box that lies wholly outside the card each give a warning. Empty braces are no mistake:
+  a layout may write `{[cost]}` and the column may be empty.
+- **Differences between Python and JavaScript the twin must respect.** Add floats with a plain loop (Python's `sum()`
+  corrects rounding errors, a JavaScript loop does not). Look up a map with an own-key test (`constructor` and
+  `__proto__` are found in a plain JavaScript object). Never take the order of columns from the keys of a card:
+  JavaScript puts names that are whole numbers first. A number as a card value gives the same text in both only for
+  ordinary numbers (not below 0.0001, not above 1e15); card values are texts in every file the nodes write.
+  The breaker adds widths unit by unit onto the running width of the line, in the order `line_width` uses; the twin
+  adds in the same order, or the two differ where a line fits exactly. `\s`, `.` and a bare `strip()` do not mean
+  quite the same in both languages (`\ufeff`, `\x1c` to `\x1f`, `\x85`, `\u2028`): where `card_core.py` still uses
+  them (the marks pattern, icon names, `field_shown`, colours), the twin names the same characters explicitly.
+  `stat_part` reads the digits 0 to 9 only. When a map of `colorBy` holds two wrong colours, Python names the first
+  in the order of the file; a test of the twin must not pin which of two it names.
+- **What the browser draft must copy from `card_draw.py`,** because it is not in `card_core.py`: the widths of list
+  columns (`_list_cols`: no `cols` gives 0.3, 0.5, 0.2; an empty list three equal columns; missing numbers share
+  the rest of 1; a sum above 1 is brought down to 1) and the space beside a single line (22 % of the box height, at
+  most 12 % of its width, none when centred). An empty colour text counts as not set, also in the maps of `colorBy`
+  and `fillBy`.
+- **Rounding.** `card_core.py` rounds with `half_up` (exact halves go up), because Python's `round` takes them to the
+  even number and JavaScript's `Math.round` does not. The twin uses `Math.round`. `card_draw.py` has no twin and may
+  round as it likes.
+- **Inter has an optical-size axis.** Python leaves it at the font's default. A browser sets it from the text size
+  unless told otherwise, and the widths then differ. Every card drawn in the browser gets `font-optical-sizing: none`.
+- **Font weight is set by the axis name** `wght`, not by the position of the axis.
+- **A text block shrinks in steps of** `0.25 * dpi / 300` px, so line breaks stay about the same at every DPI.
+- **An icon inside bold or italic words is an icon.** A paragraph is flavour text when it is italic as a whole.
+- **`mask` is white where the card is.** ComfyUI's Load Image gives the opposite.
+- **`Pictures.folders` is kept but not read** until plan 05.
 
 ### Plan 02
 ```js

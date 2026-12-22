@@ -55,7 +55,7 @@ Inputs the issue does not spell out and that must not break the node. Each has i
 
 **Files:**
 - Create: `web/cards/layouts/{creature-duel,oracle-deck,stat-battle,party-quiz,monster-battle}.json`
-- Create: `web/cards/decks/{latent-realms,oracle-of-dawn,beast-battle,pub-quiz,pocket-drakes}.json`
+- Create: `web/cards/decks/{latent-realms,oracle-of-dawn,beast-battle,pub-quiz,wild-drakes}.json`
 - Create: `web/cards/fonts/` with `Cinzel[wght].ttf`, `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`, `OFL-Cinzel.txt`, `OFL-EBGaramond.txt`, `OFL-BebasNeue.txt`, `OFL-Inter.txt`
 - Create: `web/cards/samples/art/*.jpg` (5), `web/cards/samples/frames/*.jpg` (3), `web/cards/samples/icons/*.png` (5)
 - Test: `tests/test_card_core.py`
@@ -75,7 +75,7 @@ import pytest
 CARDS = Path(__file__).resolve().parent.parent / "web" / "cards"
 STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]
 SAMPLE_DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-                "party-quiz": "pub-quiz", "monster-battle": "pocket-drakes"}
+                "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
 
 
 def test_the_shipped_files_are_there():
@@ -487,7 +487,7 @@ import json
 
 SAMPLES = os.path.join(D.CARDS_DIR, "samples")
 DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-         "party-quiz": "pub-quiz", "monster-battle": "pocket-drakes"}
+         "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
 
 
 def tiny(fields, **size):
@@ -798,3 +798,238 @@ gh pr create --base feature/card-maker --title "ITL Card Composer: a finished ca
 ```
 
 The body names issue 1, the checks done on screen, the size of `web/cards/` in MB, and what is open.
+
+---
+
+### Task 8: Fixes from the review
+
+Added on 2026-12-22, after Tasks 1 to 7 were built (pull request 32) and reviewed. Same branch, same pull request; no new one. Every point is decided; the reason is given in a sentence. The sample decks and layouts under `web/cards/` are **not** changed in this task.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `nodes/card_draw.py`, `nodes/card_nodes.py`, `web/js/card_support.js`
+- Modify: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/test_card_nodes.py`, `tests/js/card_support.check.mjs`
+- Modify, only if a card of it changes: `assets/CardMaker-starters.jpg`
+
+**Interfaces:**
+- Produces, new in `nodes/card_core.py`: `half_up(x: float) -> int`, `stat_part(text: str) -> float | None`.
+- Changes behaviour, same signature: `parse_runs`, `split_paragraphs`, `fit_block`, `card_px`, `card_label`, `read_layout`.
+- `tests/test_card_core.py` uses the measure `half_em(kind, text, px) = len(text) * px * 0.5`; every value below is worked out with it. An icon is `ICON_ADVANCE * px` = 21.4 px wide at 20 px.
+
+Work part by part: write the tests of a part, see them fail, change the code, see everything pass, commit, push.
+
+#### Part A: where a line breaks, and a long word
+
+Reason: as built, a line can start with the full stop after a bold word or split two icons, and a word wider than its box is drawn at full size and cut.
+
+- [ ] **A1: Add the cases to `tests/card_cases.json`, list `fit_block`** (they are read by the existing `test_fit_block`)
+
+```json
+{"text": "aaaa **bbbb**. cccc dddd eeee", "width": 90, "height": 100, "max_px": 20, "min_px": 20, "step": 0.25,
+ "px": 20.0, "fits": true, "lines": [["aaaa "], ["bbbb", ". "], ["cccc "], ["dddd ", "eeee"]]},
+{"text": "aa {ember}{ember}: bb", "width": 60, "height": 100, "max_px": 20, "min_px": 20, "step": 0.25,
+ "px": 20.0, "fits": true, "lines": [["aa "], ["ember", "ember", ": "], ["bb"]]},
+{"text": "aaaaaaaaaa bb", "width": 80, "height": 100, "max_px": 20, "min_px": 10, "step": 0.25,
+ "px": 16.0, "fits": true, "lines": [["aaaaaaaaaa "], ["bb"]]},
+{"text": "aaaaaaaaaaaaaaaaaaaa", "width": 80, "height": 100, "max_px": 20, "min_px": 10, "step": 0.25,
+ "px": 10.0, "fits": false, "lines": [["aaaaaaaaaaaaaaaaaaaa"]]},
+{"text": "aaaa\u00a0bbbb cc", "width": 50, "height": 100, "max_px": 10, "min_px": 10, "step": 0.25,
+ "px": 10.0, "fits": true, "lines": [["aaaa\u00a0bbbb "], ["cc"]]}
+```
+
+And in `tests/test_card_core.py`:
+
+```python
+def test_marks_need_a_letter_right_inside_them():
+    assert C.parse_runs("2 * 3 * 4") == [("text", "2 * 3 * 4")]
+    assert C.parse_runs("** not bold **") == [("text", "** not bold **")]
+    assert C.parse_runs("***Swift***") == [("bold", "Swift")]
+    assert C.parse_runs("**Swift.** Deals *2*.") == [("bold", "Swift."), ("text", " Deals "), ("italic", "2"), ("text", ".")]
+
+
+def test_fitting_a_block_skips_sizes_that_cannot_fit_and_finds_the_same():
+    paragraphs = C.split_paragraphs("aaaa bbbb cccc\n*dddd*")
+    calls = []
+    def counting(kind, text, px):
+        calls.append(px)
+        return half_em(kind, text, px)
+    r = C.fit_block(paragraphs, 100, 90, 2000, 10, 0.25, counting)
+    assert (r["px"], r["fits"]) == (18.5, True)
+    assert len(set(calls)) < 400            # not the 7,926 sizes from 2000 down
+    assert C.fit_block([], 100, 90, 20, 10, 0.25, half_em) == {"px": 20.0, "fits": True, "lines": []}
+```
+
+- [ ] **A2: Run them to see them fail.** `python -m pytest tests/test_card_core.py -q`
+
+- [ ] **A3: Change `nodes/card_core.py`**
+
+1. **The marks.** A mark counts only when a character that is neither a space nor a star stands right inside it, on both sides. Three stars are bold (there is no bold italic font). Use this pattern, and number the groups in `_marked_parts` to match:
+   ```python
+   _INNER = r"([^\s*](?:.*?[^\s*])?)"
+   _MARK = re.compile(rf"\*\*\*{_INNER}\*\*\*|\*\*{_INNER}\*\*|\*{_INNER}\*|" r"\{([^{}]*[^{}\s][^{}]*)\}")
+   ```
+2. **Only a space or a tab ends a word.** `_WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")`; `_is_space`, `_word_starts` and `unit_width(ink=True)` test and strip `" \t"` only (no `str.isspace`, no bare `strip()`), and `split_paragraphs` strips `" \t"` from a line. So a non-breaking space keeps two words together, and Python and JavaScript agree on what a space is.
+3. **Break between groups.** A group is the units up to and including the first one that ends with a space or tab; `**bbbb**.` and `{ember}{ember}:` are one group each. `_break_paragraph` walks the groups: a group that does not fit the rest of the line starts a new line; a group of spaces only is dropped at the start of a line. Only a group that is wider than the box by itself is placed unit by unit, as the old code placed every unit. The last-line rule stays as it is.
+4. **A block also shrinks for its width.** In `fit_block`, a size fits when the height fits **and** no line is wider than `width` (`line_width`).
+5. **Skip sizes that cannot fit.** At a size above `height / LINE_HEIGHT` one line is already too tall. With at least one paragraph, start at `tries = max(0, math.floor((top - height / LINE_HEIGHT) / step) - 1)` in place of 0; the sizes tried stay `top - tries * step`. Without paragraphs return `{"px": top, "fits": True, "lines": []}` at once.
+6. **Add widths with a plain loop,** not with `sum()`: from Python 3.12 on `sum()` corrects rounding errors of floats, a JavaScript loop does not, and a `<= width` test could then choose another line break.
+
+- [ ] **A4: Run everything.** `python -m pytest -q`. `test_a_word_wider_than_its_box_is_reported` in `tests/test_card_draw.py` may now find that its word fits after shrinking; give it a word that is wider than the box at `min` too, and keep its assertion.
+- [ ] **A5: Commit and push.** `fix(cards): lines break only at a space, a long word makes the block shrink`
+
+#### Part B: one way to round, a card's name, a stat
+
+Reason: the browser twin of plan 02 must get the same numbers.
+
+- [ ] **B1: Tests in `tests/test_card_core.py`**
+
+```python
+def test_whole_pixels_round_halves_up():
+    assert [C.half_up(v) for v in (0.5, 1.5, 2.5, 412.5, 2.4999, -0.5)] == [1, 2, 3, 413, 2, 0]
+    layout = C.read_layout({"format": "itl-card-layout", "size": {"width_mm": 69.85, "height_mm": 95.25}, "fields": []})
+    assert C.card_px(layout, 150)[0] == 413          # 69.85 / 25.4 * 150 is exactly 412.5; round() gave 412
+
+
+def test_a_card_label_is_one_line():
+    assert C.card_label({"name": "Two\nLines  here"}, 0) == "Two Lines here"
+
+
+def test_stat_part():
+    assert [C.stat_part(v) for v in ("88", " 12 ", "7,5", "7.5", "0", "150", "-3")] == [0.88, 0.12, 0.075, 0.075, 0.0, 1.0, 0.0]
+    assert [C.stat_part(v) for v in ("", "strong", "88%", "88/100", "1e3", "nan", "1.2.3")] == [None] * 7
+```
+
+- [ ] **B2: See them fail, then change `nodes/card_core.py`**
+  - `half_up(x)` is `math.floor(x + 0.5)`. `card_px` uses it. No `round(` is left in `card_core.py`.
+  - `card_label` turns every run of spaces, tabs and line breaks into one space and strips the ends (`re.sub(r"[ \t\r\n]+", " ", text).strip(" ")`).
+  - `stat_part(text)`: the text is a number when it matches `^[ \t]*-?\d+(?:[.,]\d+)?[ \t]*$` (a decimal comma counts); the result is the number held between 0 and 100, divided by 100. Everything else is `None`.
+- [ ] **B3: `draw_statbar` in `nodes/card_draw.py` uses `stat_part`.** A value that is not empty and gives `None` draws an empty bar and warns `self.warn_text("is not a number from 0 to 100")`. Extend `test_stat_bar_fill_is_the_value_between_0_and_100`: the value `"strong"` now gives exactly one warning of kind `"text"` whose message ends with `is not a number from 0 to 100`; `"7,5"` gives none.
+- [ ] **B4: Run everything, commit, push.** `fix(cards): one rounding rule, one-line card names, stats that are no number are reported`
+
+#### Part C: a layout that is wrong says where
+
+Reason: issue 1, section 5 wants the part of the file and the reason named; today `"fill": "red"` stops the run only while a card is drawn, and without the field.
+
+- [ ] **C1: Tests in `tests/test_card_core.py`**
+
+```python
+def _layout_with(**field):
+    return {"format": "itl-card-layout", "size": {"width_mm": 63.5, "height_mm": 88.9},
+            "fields": [{"kind": "shape", "box": [0, 0, 1, 1]}, {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.1], **field}]}
+
+
+@pytest.mark.parametrize("field, words", [
+    ({"color": "red"}, ['field 2', '"color"', 'red']),
+    ({"line": "#12"}, ['field 2', '"line"']),
+    ({"fill": "linear-gradient(90deg, red, #fff)"}, ['field 2', '"fill"']),
+    ({"colorBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"colorBy"', 'orange']),
+    ({"scale": 62}, ['field 2', '"scale"']),
+    ({"scale": 0}, ['field 2', '"scale"']),
+    ({"weight": 0}, ['field 2', '"weight"']),
+    ({"max": -4}, ['field 2', '"max"']),
+    ({"lineW": -1}, ['field 2', '"lineW"']),
+    ({"cols": [0.5, -0.1]}, ['field 2', '"cols"']),
+])
+def test_a_wrong_value_in_a_field_names_the_field_and_the_key(field, words):
+    with pytest.raises(ValueError) as e:
+        C.read_layout(_layout_with(**field))
+    assert all(w in str(e.value) for w in words), str(e.value)
+
+
+def test_a_wrong_background_is_a_sentence():
+    with pytest.raises(ValueError, match="background"):
+        C.read_layout({**_layout_with(), "background": "white"})
+```
+
+- [ ] **C2: See them fail, then change `_read_field` and `read_layout`**
+  - Every colour and fill is parsed when the layout is read, with the parser the drawing uses for that key (`parse_colour` or `parse_fill`; look in `nodes/card_draw.py` which one reads `color`, `line`, `border`, `fill`, `background`, and the values of the maps of `colorBy` and `fillBy`). The sentence is the one the parser gives, with the field and the key in front, in the style of the other sentences of `_read_field`: `The card layout has a problem in field 2 (name): "color": "red" is not a colour - ...`.
+  - Ranges, each with a sentence that names the field, the key and what is allowed: `scale` above 0 and at most 2 (it is the text size as a part of the box height; 62 was meant as 0.62 and took 13 seconds); `weight` from 1 to 1000; `max` and `min` above 0; `lineW`, `borderW` and `radius` 0 or more; every number of `cols` 0 or more.
+  - All five starter layouts still read (`test_starter_layouts_are_read`).
+- [ ] **C3: Run everything, commit, push.** `fix(cards): a wrong colour or number in a layout names its field`
+
+#### Part D: nothing vanishes without a word
+
+Reason: a card that looks complete in the report but lacks a text is the worst kind of mistake for somebody who prints sixty of them.
+
+- [ ] **D1: Tests in `tests/test_card_draw.py`** (use the helpers that file already has for a small layout and for drawing one card; `ink(picture)` below stands for "some pixel differs from the background")
+
+  1. `test_a_line_in_a_narrow_box_is_drawn`: a `text` field with box `[0.1, 0.1, 0.12, 0.2]`, value `"7"`: the card has ink inside the box and there is no warning.
+  2. `test_a_text_without_room_is_reported`: a `text` field with box `[0.1, 0.1, 0, 0.2]` (no width) and the value `"7"`: one warning of kind `"text"` ending with `is too long for its box`.
+  3. `test_list_columns`: a `list` field with `"cols": [0.5, 0.3]` and the row `A | Fire | 30`: no warning, and there is ink in the right fifth of the box (the third cell got the rest, 0.2). With `"cols": [0.3, 0, 0.7]` and the same row: one warning ending with `is too long for its box` (the middle cell has no room). With `"cols": [2, 1, 1]`: no warning, and the ink of `30` ends inside the box (the widths were brought down to a sum of 1).
+  4. `test_a_line_width_of_0_draws_no_line`: a `picture` field with `"line": "#000000", "lineW": 0` and a `shape` with `"border": "#000000", "borderW": 0`, both on a white card with a white fill: no black pixel anywhere.
+  5. `test_a_small_max_is_kept`: a `textblock` with `"max": 10` and no `min`, a short text, at 300 dpi: the size used is at most 10 px. To see the size, patch `core.fit_block` for the test and read the `max_px` and `min_px` it gets: `(10, 10)`.
+  6. `test_bold_words_are_never_lighter_than_their_field`: `Fonts.run_font(role, "bold", 40, 800)` and `Fonts.run_font(role, "text", 40, 800)` give the same width for `"Cinderwing"` with the role `title` of `creature-duel` (bold is the larger of 700 and the field's weight).
+
+- [ ] **D2: See them fail, then change `nodes/card_draw.py`**
+  - `cell`: a text that is not empty in a width of 0 or less warns `is too long for its box` before it returns.
+  - `draw_text`: the space beside the line is `min(h * LINE_PAD, w * 0.12)` (none when centred, as now).
+  - `draw_list`: with fewer than three numbers in `cols`, the missing columns share what is left of 1 in equal parts (nothing when none is left); more than three numbers: the first three; a sum above 1: all three divided by the sum. No default widths are added to given ones. Without `cols` the default stays `[0.3, 0.5, 0.2]`.
+  - A default is used only when a key is missing or `null`, never because its value is 0: replace every `field.get(key) or default` for a number by a helper such as `_number(field, key, default)`. `lineW` or `borderW` of 0 draws no line.
+  - `draw_textblock`: without `min`, the smallest size is the smaller of 14 and `max`.
+  - Bold words: weight `max(BOLD_WEIGHT, weight or REGULAR_WEIGHT)`.
+- [ ] **D3: Run everything, commit, push.** `fix(cards): no text or cell vanishes without a warning`
+
+#### Part E: speed, stopping, odd pictures
+
+- [ ] **E1: Tests**
+
+```python
+# tests/test_card_draw.py
+def test_font_files_are_looked_up_per_card_not_per_measurement(monkeypatch):
+    lay = C.read_layout((Path(D.CARDS_DIR) / "layouts" / "party-quiz.json").read_text(encoding="utf-8"))
+    seen = []
+    real = os.path.isfile
+    monkeypatch.setattr(os.path, "isfile", lambda p: (seen.append(str(p)), real(p))[1])
+
+    def lookups(words):
+        seen.clear()
+        draw(lay, {"category": "NATURE", "id": "014", "question": "word " * words, "answer": "x"})
+        return len([p for p in seen if p.lower().endswith((".ttf", ".otf"))])
+
+    assert lookups(60) == lookups(5)          # as built, 60 words asked the disk thousands of times more often
+```
+
+`draw`, `C`, `D` and `os` are what the file has; import `Path` if it is missing. In `tests/test_card_nodes.py` (ComfyUI environment):
+
+  1. `test_a_one_channel_picture_can_be_wired`: `art=torch.rand(1, 32, 32, 1)` with the starter `creature-duel` runs and gives cards.
+  2. `test_a_run_can_be_stopped`: patch the interrupt check the node calls so that it raises on its second call; `execute` with a deck of three cards raises that exception, and `render_card` (patched to count) ran exactly once.
+
+- [ ] **E2: See them fail, then change the code**
+  - `Fonts` in `nodes/card_draw.py` keeps the path of a role and style once found; `get` looks at its font cache before anything touches the disk.
+  - `_wired_pictures` in `nodes/card_nodes.py`: `i.float().cpu()` before NumPy; a picture with one channel is repeated to three.
+  - `execute` in `nodes/card_nodes.py`: before each card, ComfyUI's interrupt check; after each card, one step of a progress bar. Look the two up in `E:\AI\ComfyUI\comfy\model_management.py` (`throw_exception_if_processing_interrupted`) and `E:\AI\ComfyUI\comfy\utils.py` (`ProgressBar`) and use them as that code defines them. Only `card_nodes.py` may import ComfyUI.
+- [ ] **E3: Run everything** (system Python, then the ComfyUI environment runner of the shared file), **commit, push.** `fix(cards): fonts found once, a run can be stopped, one-channel pictures`
+
+#### Part F: the support panel
+
+Reason: the support button is the owner's most important point, and its behaviour has no test; near the lower edge of the window the panel opens out of sight.
+
+- [ ] **F1: Extend `tests/js/card_support.check.mjs`** with a small stand-in for `document` and `window` (elements with `children`, `style`, `addEventListener`, `removeEventListener`, `getBoundingClientRect`, `contains`; listeners kept in a list so they can be counted and fired). A reviewer's stub of this kind is in `C:\Users\Little God\AppData\Local\Temp\claude\s\806006330053\scratchpad\review01\`; read it and take what is useful. The check asserts, for a bar made by `supportBar(node)`:
+  1. no panel before a click; one panel after a click on the button; none after a second click;
+  2. open, then a click outside: none; open, then Escape: none;
+  3. two bars: opening the second closes the first, so there is never more than one panel;
+  4. open, then the node is removed (`node.onRemoved()`): none, and no listener of the bar is left on `document` or `window`;
+  5. with the button's lower edge at 860 in a window 900 high and a panel 200 high, the panel's top is above the button (`top + 200 <= button top`); with the button at 100 it is below it.
+  The check ends with one line, `card_support: N checks passed`, in place of the line it prints now.
+- [ ] **F2: See it fail on point 5, then change `web/js/card_support.js`:** the panel opens upwards when it has no room below the button and has room above.
+- [ ] **F3: Run all `node tests/js/*.check.mjs` and `python -m pytest -q`, commit, push.** `fix(cards): the support panel opens upwards near the lower edge, with a check of its behaviour`
+
+#### Part G: close the task
+
+- [ ] **G1: Draw the five README cards again** as Task 7 did. Replace `assets/CardMaker-starters.jpg` only if a card differs from the picture that is there; say in the report which cards changed and why.
+- [ ] **G2: Check on screen (BenQ)** with the test ComfyUI of the shared file: the five starters still give their cards in one run (step 1 of the issue's "Check in the browser"); the support panel opens, closes on a click outside and on Escape, and opens upwards when the node sits at the lower edge of the window; a deck with the rules text `When it enters it gains **Swift**, and each {ember}{ember}: deals 2.` shows no line that starts with a comma or a colon and no pair of icons split over two lines.
+- [ ] **G3: Add a comment to pull request 32** (`gh pr comment 32 --body-file <file>`) that lists what this task changed, with the test output. Do not open a new pull request and do not merge.
+
+**Not in this task:** the wording of the sample decks (a question for the owner); the memory estimate; anything in `web/cards/`; the JavaScript twin (plan 02).
+
+---
+
+### Task 9: After the second review (done)
+
+A record, not work to do: Task 8 was built and reviewed again on 2026-12-22, and the planning session made these changes itself, each with its test first. Where this differs from Task 8, this is what the code does.
+
+- **The pattern of A3.1 was wrong.** It took the longest match when a mark held a single character, so `Deal **2** damage to **each** enemy` became one bold run with visible stars. A mark now ends at the first place it can. A mark inside the other kind is dropped and the outer one wins (`*Deals **2** damage.*` is italic as a whole). The patterns name their characters, with no `\s` and no `.`, and were run in Node against the cases. They are `_EDGE`, `_BOLD3_SRC`, `_BOLD_SRC`, `_ITALIC_SRC`, `_ICON_SRC` in `nodes/card_core.py`; the cases are the list `parse_runs` in `tests/card_cases.json`.
+- **A3.3 and A3.4 left a gap.** A bold word wider than the box was broken from the full stop after it, each part fitted, and the size counted as fitting. `fit_block` now takes the largest size at which no group had to be broken, and only when no size down to `min` allows that, the largest size that fits with a broken group. `_break_paragraph` gives `(lines, torn)`.
+- **The owner's decision on the samples** ("reword them"): see the milestone file, "Sample wording of our own". The monster deck is `wild-drakes`.
+- **Smaller ones:** a cost written without braces is reported (`3 ember`), empty braces are not (`{[cost]}` with an empty column); a text block holding only a non-breaking space is empty; a fourth cell in a list row and words in a box wholly outside the card are reported; opening a support panel closes the one that is open, also without a mouse.
+- **After the third review** (it read the points above and checked the node on the BenQ): a mark inside the other kind may touch the outer mark's edge (`**Pay *one***`, `*She said **no***`), and bold words do not run over another pair of stars; the outer patterns are `_OUTER_BOLD_SRC` and `_OUTER_ITALIC_SRC`, tried in the order three stars, italic, bold, icon, and they gave the same runs in Python and in Node for 40,000 random texts. Warnings ask `field_filled(field, card)`, so a pattern whose columns are all empty says nothing; a turned field is judged by where it ends up. The three sample frames had a checkerboard painted into their corners, which showed on every card with square corners: painted over with the frame's own colours. The credit line of `creature-duel` sits in the plate that the ember and the dawn frame share and is hidden on a card without stats, whose frame has no plate.
+- **Tests added for what had none:** a tab as a place to break, stripping only space and tab from a paragraph, widths added one by one, a size just below the first one tried (`aa` in a box 36 high gives 30.0), no space beside a centred line, an empty `cols` list, more than three numbers in `cols`, a click without `pointerdown`.

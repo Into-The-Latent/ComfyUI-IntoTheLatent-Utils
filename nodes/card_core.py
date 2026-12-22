@@ -1,0 +1,571 @@
+# Card Maker core — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
+#
+# Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
+# layout uses, colours and fills, text runs, and fitting text into a box. Standard library only.
+# Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
+#
+# The file formats are specified in docs/issues/2026-12-22-card-maker-1-composer.md. A broken file raises
+# ValueError with one readable sentence that names the part and the reason.
+import copy
+import json
+import math
+import re
+
+LAYOUT_FORMAT = "itl-card-layout"
+FORMAT_VERSION = 1
+
+KINDS = ("text", "textblock", "picture", "icons", "statbar", "list", "shape")
+ICON_ADVANCE = 1.07         # an icon in a text is this many em wide, the space around it included
+
+LINE_HEIGHT = 1.2           # of a text block, in em
+PARAGRAPH_GAP = 0.45        # between two paragraphs, in em
+FLAVOUR_GAP = 0.8           # on top of that before a flavour paragraph, in em: room for the rule above it
+SMALLEST_LINE_PX = 4        # a single line is never set smaller
+
+# The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
+_NUMBER_KEYS = ("weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate")
+_TEXT_KEYS = ("takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border")
+_BY_KEYS = ("colorBy", "fillBy")
+_COLOUR_KEYS = ("color", "line", "border", "colorBy")       # read by parse_colour
+_FILL_KEYS = ("fill", "fillBy")                             # read by parse_fill
+_FROM_0 = ("0 or more", lambda v: v >= 0)
+_ABOVE_0 = ("above 0", lambda v: v > 0)
+_RANGES = {
+    "scale": ("above 0 and at most 2 - it is the text size as a part of the box height", lambda v: 0 < v <= 2),
+    "weight": ("from 1 to 1000", lambda v: 1 <= v <= 1000),
+    "max": _ABOVE_0, "min": _ABOVE_0, "lineW": _FROM_0, "borderW": _FROM_0, "radius": _FROM_0,
+}
+
+_COLUMN = re.compile(r"\[([^\[\]]+)\]")
+_HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+_GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
+_ANGLE = re.compile(r"(-?\d+(?:\.\d+)?)deg")
+# A mark counts only when a character that is neither a space nor a star stands right inside it, on both sides:
+# "2 * 3 * 4" stays as written. Three stars are bold, there is no bold italic font. A mark ends at the first
+# place it can (the "??"), so two marks in a paragraph are two marks. Italic words may hold bold ones (it ends
+# at a single star only) and bold words italic ones; the outer mark wins and the inner marks are dropped.
+# The classes are written out, with no "\s" and no ".", because those differ between Python and JavaScript.
+_EDGE = r"[^ \t\u00a0*]"
+_BOLD3_SRC = rf"\*\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*\*"
+_BOLD_SRC = rf"\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*"
+_ITALIC_SRC = rf"\*({_EDGE}(?:(?:\*\*|[^*\n])*?{_EDGE})??)\*(?!\*)"
+_ICON_SRC = r"\{([^{}]*[^{} \t\u00a0][^{}]*)\}"
+# The outer marks of a paragraph. A mark of the other kind inside may touch their edge ("**Pay *one***",
+# "*She said **no***"), and bold words do not run over another pair of stars ("**Swift. **Deals **2**" has one
+# bold word, the 2). Italic is tried before bold, so "***No**, she said.*" is italic. The three patterns above
+# take the inner marks away afterwards (_BOLD_IN, _ITALIC_IN).
+_OUTER_BOLD_SRC = (rf"\*\*((?:\*(?=[^*\n]*{_EDGE}\*(?!\*)))?{_EDGE}"
+                   rf"(?:(?:\*(?!\*)|[^*\n])*?(?:\*{_EDGE}(?:[^*\n]*?{_EDGE})??\*|{_EDGE}))??)\*\*")
+_OUTER_ITALIC_SRC = (rf"\*((?:\*\*(?=[^*\n]*{_EDGE}\*\*))?{_EDGE}"
+                     rf"(?:(?:\*\*|[^*\n])*?(?:\*\*{_EDGE}(?:[^*\n]*?{_EDGE})??\*\*|{_EDGE}))??)\*(?!\*)")
+_MARK = re.compile("|".join((_BOLD3_SRC, _OUTER_ITALIC_SRC, _OUTER_BOLD_SRC, _ICON_SRC)))
+_ICON = re.compile(_ICON_SRC)
+_BOLD_IN = re.compile(_BOLD3_SRC + "|" + _BOLD_SRC)
+_ITALIC_IN = re.compile(_ITALIC_SRC)
+_NAME_EDGE = " \t\u00a0"     # what is stripped from an icon's name
+_BLANK = " \t"               # what a line can be broken at; a non-breaking space keeps two words together
+_WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
+_STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
+_STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
+
+
+# ---------- small helpers ----------
+def half_up(x):
+    """The nearest whole number, exact halves up as ``Math.round`` in the browser. Python's own rounds them to even."""
+    return math.floor(x + 0.5)
+
+
+def _load_json(raw, what):
+    try:
+        return json.loads(raw.lstrip("\ufeff"))
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{what} is not valid JSON: {e.msg} (line {e.lineno}, column {e.colno}).") from e
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _as_text(value):
+    """A card's value as text: ``None`` is empty, 5 and 5.0 are "5" (as in the browser)."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _check_version(data, what):
+    version = data.get("version", FORMAT_VERSION)
+    if _is_number(version) and version > FORMAT_VERSION:
+        raise ValueError(f"{what} is of version {version}, newer than this pack can read "
+                         f"(version {FORMAT_VERSION}) - update ComfyUI-IntoTheLatent-Utils.")
+
+
+# ---------- layout ----------
+def _read_size(size):
+    if not isinstance(size, dict):
+        size = {}
+    out = {**size}
+    for key in ("width_mm", "height_mm"):
+        if not _is_number(size.get(key)) or size[key] <= 0:
+            raise ValueError(f'The size of the card layout needs "{key}", a number above 0.')
+    for key, default in (("dpi", 300), ("corner_mm", 3), ("bleed_mm", 3), ("safe_mm", 3)):
+        value = size.get(key)
+        if value is None:
+            value = default
+        if not _is_number(value) or value < 0 or (key == "dpi" and value == 0):
+            raise ValueError(f'The size of the card layout has a "{key}" that is not a usable number.')
+        out[key] = value
+    return out
+
+
+def _read_fonts(fonts):
+    if fonts is None:
+        return {}
+    if not isinstance(fonts, dict):
+        raise ValueError('"fonts" of the card layout must be an object of font roles.')
+    for role, files in fonts.items():
+        if not isinstance(files, dict) or not all(isinstance(f, str) for f in files.values()):
+            raise ValueError(f'The font role "{role}" of the card layout must name its files, '
+                             'e.g. {"regular": "Cinzel[wght].ttf"}.')
+    return fonts
+
+
+def _check_colours(where, key, texts):
+    """Parse colours or fills while the layout is read, so a wrong one stops with its place. An empty one is not set."""
+    parse = parse_fill if key in _FILL_KEYS or key == "background" else parse_colour
+    for text in texts:
+        try:
+            if text:
+                parse(text)
+        except ValueError as e:
+            raise ValueError(f'The card layout has a problem in {where}"{key}": {e}') from e
+
+
+def _read_field(field, index):
+    where = f"field {index + 1}"
+    if not isinstance(field, dict):
+        raise ValueError(f"The card layout has a problem in {where}: a field must be an object.")
+    kind = field.get("kind")
+    if kind not in KINDS:
+        raise ValueError(f'The card layout has a problem in {where}: the kind "{kind}" is not known '
+                         f"(known: {', '.join(KINDS)}).")
+    where = f"{where} ({field.get('name') or field.get('takes') or kind})"
+    box = field.get("box")
+    if not isinstance(box, list) or len(box) != 4 or not all(_is_number(v) for v in box):
+        raise ValueError(f'The card layout has a problem in {where}: "box" must be four numbers, '
+                         "x, y, width and height as parts of the card.")
+    for key in _NUMBER_KEYS:
+        if field.get(key) is not None and not _is_number(field[key]):
+            raise ValueError(f'The card layout has a problem in {where}: "{key}" must be a number.')
+    for key, (allowed, is_allowed) in _RANGES.items():
+        if field.get(key) is not None and not is_allowed(field[key]):
+            raise ValueError(f'The card layout has a problem in {where}: "{key}" must be {allowed}.')
+    for key in _TEXT_KEYS:
+        if field.get(key) is not None and not isinstance(field[key], str):
+            raise ValueError(f'The card layout has a problem in {where}: "{key}" must be a text.')
+    for key in _BY_KEYS:
+        by = field.get(key)
+        if by is not None and not (isinstance(by, dict) and isinstance(by.get("col"), str)
+                                   and isinstance(by.get("map"), dict)
+                                   and all(isinstance(v, str) for v in by["map"].values())):
+            raise ValueError(f'The card layout has a problem in {where}: "{key}" must be '
+                             '{"col": a column, "map": {value: colour}}.')
+    cols = field.get("cols")
+    if cols is not None and not (isinstance(cols, list) and all(_is_number(v) for v in cols)):
+        raise ValueError(f'The card layout has a problem in {where}: "cols" must be a list of numbers.')
+    if cols and min(cols) < 0:
+        raise ValueError(f'The card layout has a problem in {where}: every number of "cols" must be 0 or more.')
+    for key in _COLOUR_KEYS + _FILL_KEYS:
+        value = field.get(key)
+        _check_colours(f"{where}: ", key, value["map"].values() if isinstance(value, dict) else [value])
+    return field
+
+
+def read_layout(raw):
+    """A layout file (JSON text or its parsed object), checked and with its defaults filled in.
+
+    Unknown keys are kept. Raises ``ValueError`` with one sentence when the layout cannot be used.
+    """
+    data = _load_json(raw, "The card layout") if isinstance(raw, str) else copy.deepcopy(raw)
+    if not isinstance(data, dict) or data.get("format") != LAYOUT_FORMAT:
+        raise ValueError(f'This is not a card layout: a layout file says "format": "{LAYOUT_FORMAT}".')
+    _check_version(data, "The card layout")
+    fields = data.get("fields")
+    if not isinstance(fields, list):
+        raise ValueError('The card layout needs "fields", a list of fields.')
+    background = data.get("background")
+    if background is not None and not isinstance(background, str):
+        raise ValueError('"background" of the card layout must be a colour, e.g. "#ffffff".')
+    _check_colours("", "background", [background])
+    return {
+        **data,
+        "name": _as_text(data.get("name")),
+        "size": _read_size(data.get("size")),
+        "background": background or "#ffffff",
+        "fonts": _read_fonts(data.get("fonts")),
+        "fields": [_read_field(f, i) for i, f in enumerate(fields)],
+    }
+
+
+def _takes_columns(field):
+    takes = field.get("takes") or ""
+    if "[" in takes:
+        return _COLUMN.findall(takes)
+    return [takes] if takes else []
+
+
+def layout_columns(layout):
+    """The deck columns a layout reads, in the order of their first use."""
+    columns = {}
+    for field in layout["fields"]:
+        found = _takes_columns(field)
+        found.append(field.get("showIf"))
+        found.extend((field.get(key) or {}).get("col") for key in _BY_KEYS)
+        columns.update((c, True) for c in found if c)
+    return list(columns)
+
+
+def field_text(field, card):
+    """What a field shows for a card: the column named by ``takes``, or a pattern such as ``[power] / [guard]``."""
+    takes = field.get("takes") or ""
+    if "[" in takes:
+        return _COLUMN.sub(lambda m: _as_text(card.get(m.group(1))), takes)
+    return _as_text(card.get(takes)) if takes else ""
+
+
+def field_filled(field, card):
+    """Whether a card has something for a field: a column the field takes holds more than spaces.
+
+    The pattern's own characters do not count: ``[power] / [guard]`` of a card without both is not filled.
+    """
+    return any(_as_text(card.get(column)).strip() for column in _takes_columns(field))
+
+
+def field_shown(field, card):
+    """Whether a field is drawn for a card: not hidden, and its ``showIf`` column has a value."""
+    if field.get("hide"):
+        return False
+    column = field.get("showIf")
+    return not column or bool(_as_text(card.get(column)).strip())
+
+
+def pick(by, card, default):
+    """The colour ``by["map"]`` gives for the card's value in the column ``by["col"]``, else ``default``."""
+    if not by:
+        return default
+    return (by.get("map") or {}).get(_as_text(card.get(by.get("col")))) or default
+
+
+def stat_part(text):
+    """A stat as a part of its bar, 0 to 1 (a decimal comma counts), or ``None`` when it is not a number."""
+    m = _STAT.fullmatch(text)
+    return min(100.0, max(0.0, float(m.group(1).replace(",", ".")))) / 100 if m else None
+
+
+def card_px(layout, dpi=None):
+    """Width and height of a card in pixels, at the layout's DPI or the one given."""
+    size = layout["size"]
+    dpi = dpi or size["dpi"]
+    return max(1, half_up(size["width_mm"] / 25.4 * dpi)), max(1, half_up(size["height_mm"] / 25.4 * dpi))
+
+
+# ---------- colours ----------
+def parse_colour(text):
+    """``#rgb``, ``#rgba``, ``#rrggbb`` or ``#rrggbbaa`` as ``(r, g, b, a)``, each 0 to 255."""
+    value = (text or "").strip()
+    if not _HEX.fullmatch(value):
+        raise ValueError(f'"{text}" is not a colour - write it as "#rrggbb" or "#rrggbbaa".')
+    digits = value[1:]
+    if len(digits) < 6:
+        digits = "".join(c * 2 for c in digits)
+    if len(digits) == 6:
+        digits += "ff"
+    return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4, 6))
+
+
+def _spread_stops(stops):
+    """Fill in the missing places of gradient stops, as CSS does."""
+    places = [place for _, place in stops]
+    places[0] = 0.0 if places[0] is None else places[0]
+    places[-1] = 1.0 if places[-1] is None else places[-1]
+    known = 0
+    for i in range(1, len(places)):
+        if places[i] is None:
+            continue
+        places[i] = max(places[i], places[known])      # a stop never lies before the one in front of it
+        for k in range(known + 1, i):
+            places[k] = places[known] + (places[i] - places[known]) * (k - known) / (i - known)
+        known = i
+    return [(colour, place) for (colour, _), place in zip(stops, places)]
+
+
+def parse_fill(fill):
+    """A fill: a colour, or ``linear-gradient([<angle>deg,] <colour> [<percent>%], ...)``."""
+    text = (fill or "").strip()
+    if not text.startswith("linear-gradient"):
+        return {"kind": "solid", "colour": parse_colour(text)}
+    m = _GRADIENT.fullmatch(text)
+    parts = [p.strip() for p in m.group(1).split(",")] if m else []
+    angle = 180.0
+    if parts and _ANGLE.fullmatch(parts[0]):
+        angle = float(_ANGLE.fullmatch(parts.pop(0)).group(1))
+    found = [_STOP.fullmatch(p) for p in parts]
+    if len(found) < 2 or not all(found):
+        raise ValueError(f'"{fill}" is not a gradient this pack reads - write it as '
+                         '"linear-gradient(160deg, #f3b26a, #a8341c 80%)" with two or more colours.')
+    stops = [(parse_colour(s.group(1)), None if s.group(2) is None else float(s.group(2)) / 100) for s in found]
+    return {"kind": "gradient", "angle": angle, "stops": _spread_stops(stops)}
+
+
+# ---------- deck ----------
+def read_deck(raw):
+    """A deck: a deck file, a list of cards, or one card. Every value of a card becomes text.
+
+    Returns ``{"name", "layout", "pictures", "cards"}`` plus the unknown keys of a deck file. An empty
+    text is a deck without cards.
+    """
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        raw = []
+    data = _load_json(raw, "The deck") if isinstance(raw, str) else raw
+    if isinstance(data, list):
+        data = {"cards": data}
+    elif not isinstance(data, dict):
+        raise ValueError("This is not a deck: write one card as an object, a list of cards, or a deck file.")
+    elif isinstance(data.get("cards"), list):
+        _check_version(data, "The deck")
+    else:
+        data = {"cards": [data]}
+    cards = []
+    for i, card in enumerate(data["cards"]):
+        if not isinstance(card, dict):
+            raise ValueError(f"The deck has a problem in card {i + 1}: a card must be an object of "
+                             'columns, e.g. {"name": "Drake"}.')
+        cards.append({str(column): _as_text(value) for column, value in card.items()})
+    pictures = data.get("pictures")
+    return {**data, "name": _as_text(data.get("name")), "layout": _as_text(data.get("layout")),
+            "pictures": pictures if isinstance(pictures, dict) else {}, "cards": cards}
+
+
+def card_label(card, index):
+    """The name a report uses for a card, on one line: its name, title or id, else its number in the deck."""
+    for column in ("name", "title", "id"):
+        text = re.sub(r"[ \t\r\n]+", " ", _as_text(card.get(column))).strip(" ")
+        if text:
+            return text
+    return f"card {index + 1}"
+
+
+# ---------- text ----------
+# measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic". The
+# drawing passes one made from real fonts, the tests pass a simple rule.
+def _marked_parts(paragraph):
+    """The outer parts of a paragraph: ``[(kind, text), ...]`` with the kinds text, bold, italic, icon."""
+    parts, at = [], 0
+    for m in _MARK.finditer(paragraph):
+        if m.start() > at:
+            parts.append(("text", paragraph[at:m.start()]))
+        if m.group(1) is not None or m.group(3) is not None:        # groups: three stars, italic, bold, icon
+            parts.append(("bold", _ITALIC_IN.sub(lambda inner: inner.group(1), m.group(1) or m.group(3))))
+        elif m.group(2) is not None:
+            parts.append(("italic", _BOLD_IN.sub(lambda inner: inner.group(1) or inner.group(2), m.group(2))))
+        else:
+            parts.append(("icon", m.group(4).strip(_NAME_EDGE)))
+        at = m.end()
+    if at < len(paragraph):
+        parts.append(("text", paragraph[at:]))
+    return parts
+
+
+def parse_runs(paragraph):
+    """``Deal **2** damage {ember}`` -> ``[("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember")]``.
+
+    An icon inside bold or italic words is an icon too. Empty braces and a brace without its partner stay text.
+    """
+    runs = []
+    for kind, text in _marked_parts(paragraph):
+        if kind not in ("bold", "italic"):
+            runs.append((kind, text))
+            continue
+        at = 0
+        for m in _ICON.finditer(text):
+            if m.start() > at:
+                runs.append((kind, text[at:m.start()]))
+            runs.append(("icon", m.group(1).strip(_NAME_EDGE)))
+            at = m.end()
+        if at < len(text):
+            runs.append((kind, text[at:]))
+    return runs
+
+
+def split_paragraphs(text):
+    """``[{"runs": [...], "flavour": bool}, ...]``: one per line that is not empty.
+
+    A paragraph that is italic as a whole is flavour text.
+    """
+    paragraphs = []
+    for line in re.split(r"\r\n|\r|\n", text or ""):
+        line = line.strip(_BLANK)
+        if line:
+            flavour = all(kind == "italic" for kind, _ in _marked_parts(line))
+            paragraphs.append({"runs": parse_runs(line), "flavour": flavour})
+    return paragraphs
+
+
+def fit_line(text, width, start_px, measure):
+    """``(px, shrunk_a_lot)``: the size at which one line fits ``width``, at most ``start_px``."""
+    px = float(start_px)
+    while px > SMALLEST_LINE_PX and measure("text", text, px) > width:
+        px = max(float(SMALLEST_LINE_PX), px - 0.5)
+    return px, px < start_px * 0.5
+
+
+def _units(runs):
+    """Runs cut into what a line can be broken between: words with their trailing space, spaces, icons."""
+    units = []
+    for kind, text in runs:
+        if kind == "icon":
+            units.append((kind, text))
+        else:
+            units.extend((kind, word) for word in _WORD.findall(text))
+    return units
+
+
+def _is_space(unit):
+    return unit[0] != "icon" and not unit[1].strip(_BLANK)
+
+
+def _ends_with_space(unit):
+    return unit[0] != "icon" and unit[1].endswith(tuple(_BLANK))
+
+
+def unit_width(unit, px, measure, ink=False):
+    """The width of one unit of a line; with ``ink`` without its trailing space."""
+    kind, text = unit
+    if kind == "icon":
+        return ICON_ADVANCE * px
+    if ink:
+        text = text.rstrip(_BLANK)
+    return measure(kind, text, px) if text else 0.0
+
+
+def _add_widths(start, units, px, measure, ink=False):
+    """``start`` plus the widths of units; with ``ink`` without the space at the end of the last one.
+
+    A plain loop, not ``sum()``: that corrects the rounding errors of floats, a loop in JavaScript does not,
+    and the two could then break a line at different places.
+    """
+    width = start
+    for i, unit in enumerate(units):
+        width += unit_width(unit, px, measure, ink=ink and i == len(units) - 1)
+    return width
+
+
+def line_width(units, px, measure):
+    """The width of a line of units, without the space at its end."""
+    return _add_widths(0.0, units, px, measure, ink=True)
+
+
+def _word_starts(units):
+    """Where the words of a line start. Units without a space between them (``**Swift**.``) are one word."""
+    return [i for i, unit in enumerate(units) if not _is_space(unit)
+            and (i == 0 or _ends_with_space(units[i - 1]))]
+
+
+def _groups(units):
+    """Units cut into what stays together: up to and with the first one that ends with a space."""
+    groups, group = [], []
+    for unit in units:
+        group.append(unit)
+        if _ends_with_space(unit):
+            groups.append(group)
+            group = []
+    if group:
+        groups.append(group)
+    return groups
+
+
+def _break_paragraph(runs, width, px, measure):
+    """``(lines, torn)``: ``torn`` says that a group of several units was too wide and had to be broken."""
+    pieces, torn = [], False
+    for group in _groups(_units(runs)):
+        if line_width(group, px, measure) > width:      # only a group too wide by itself is broken between its parts
+            pieces.extend([unit] for unit in group)
+            torn = torn or len(group) > 1
+        else:
+            pieces.append(group)
+    lines, line, used = [], [], 0.0
+    for piece in pieces:
+        if line and _add_widths(used, piece, px, measure, ink=True) > width:
+            lines.append(line)
+            line, used = [], 0.0
+        if not line and all(map(_is_space, piece)):
+            continue
+        line.extend(piece)
+        used = _add_widths(used, piece, px, measure)
+    if line:
+        lines.append(line)
+    # No word alone on the last line: the last word of the line before comes down to it.
+    if len(lines) > 1 and len(_word_starts(lines[-1])) == 1:
+        starts = _word_starts(lines[-2])
+        if len(starts) > 1:
+            last = lines[-2][starts[-1]:] + lines[-1]
+            if line_width(last, px, measure) <= width:
+                lines[-2:] = [lines[-2][:starts[-1]], last]
+    return lines, torn
+
+
+def paragraph_gap(paragraph, px):
+    """The space above a paragraph that is not the first."""
+    return (PARAGRAPH_GAP + (FLAVOUR_GAP if paragraph["flavour"] else 0.0)) * px
+
+
+def block_height(lines, paragraphs, px):
+    """The height of broken lines at a size, with the gaps between their paragraphs."""
+    height = len(lines) * LINE_HEIGHT * px
+    for before, line in zip(lines, lines[1:]):
+        if line["paragraph"] != before["paragraph"]:
+            height += paragraph_gap(paragraphs[line["paragraph"]], px)
+    return height
+
+
+def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
+    """Break paragraphs into lines at the largest size, ``max_px`` down to ``min_px``, that fits the box.
+
+    A size fits when the lines are not too high together and none of them is wider than the box. The first
+    choice is the largest size at which nothing that belongs together (``**Swift**.``, ``{ember}{ember}:``) had
+    to be broken; only when no size down to ``min_px`` allows that, the largest size that fits with such a break.
+
+    Returns ``{"px", "fits", "lines": [{"paragraph": int, "units": [(kind, text)]}]}``; when nothing
+    fits, the lines at ``min_px`` with ``fits`` false.
+    """
+    low = float(min_px)
+    top = max(float(max_px), low)
+    if not paragraphs:
+        return {"px": top, "fits": True, "lines": []}
+    # Above height / LINE_HEIGHT one line alone is too high: those sizes are skipped, the others stay the same.
+    tries = max(0, math.floor((top - height / LINE_HEIGHT) / step) - 1)
+    second = None                                       # the largest size that fits only with a broken group
+    while True:
+        px = max(low, top - tries * step)
+        lines, torn = [], False
+        for i, paragraph in enumerate(paragraphs):
+            broken, was_torn = _break_paragraph(paragraph["runs"], width, px, measure)
+            lines.extend({"paragraph": i, "units": units} for units in broken)
+            torn = torn or was_torn
+        fits = (block_height(lines, paragraphs, px) <= height
+                and all(line_width(line["units"], px, measure) <= width for line in lines))
+        if fits and not torn:
+            return {"px": px, "fits": True, "lines": lines}
+        if fits and second is None:
+            second = {"px": px, "fits": True, "lines": lines}
+        if px <= low:
+            return second or {"px": px, "fits": False, "lines": lines}
+        tries += 1

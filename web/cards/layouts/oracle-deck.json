@@ -1,0 +1,70 @@
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "Oracle deck",
+  "size": {
+    "name": "Tarot",
+    "width_mm": 70,
+    "height_mm": 120,
+    "dpi": 300,
+    "corner_mm": 3,
+    "bleed_mm": 3,
+    "safe_mm": 3
+  },
+  "background": "#120d18",
+  "fonts": {
+    "title": {
+      "regular": "Cinzel[wght].ttf"
+    },
+    "body": {
+      "regular": "EBGaramond[wght].ttf",
+      "italic": "EBGaramond-Italic[wght].ttf"
+    }
+  },
+  "fields": [
+    {
+      "kind": "picture",
+      "takes": "art",
+      "box": [0, 0, 1, 1]
+    },
+    {
+      "kind": "shape",
+      "box": [0, 0.62, 1, 0.38],
+      "fill": "linear-gradient(#0000, #000000e0 55%)"
+    },
+    {
+      "kind": "shape",
+      "box": [0.035, 0.022, 0.93, 0.956],
+      "border": "#e2c178",
+      "borderW": 2,
+      "radius": 4
+    },
+    {
+      "kind": "text",
+      "takes": "number",
+      "box": [0.3, 0.045, 0.4, 0.06],
+      "font": "title",
+      "weight": 700,
+      "align": "center",
+      "color": "#f2d48a"
+    },
+    {
+      "kind": "text",
+      "takes": "title",
+      "box": [0.08, 0.8, 0.84, 0.065],
+      "font": "title",
+      "weight": 700,
+      "align": "center",
+      "color": "#f6efe0"
+    },
+    {
+      "kind": "text",
+      "takes": "meaning",
+      "box": [0.12, 0.872, 0.76, 0.045],
+      "font": "body",
+      "italic": true,
+      "align": "center",
+      "color": "#e8d9b0"
+    }
+  ]
+}

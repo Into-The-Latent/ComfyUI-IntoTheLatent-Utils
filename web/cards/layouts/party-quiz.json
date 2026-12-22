@@ -1,0 +1,92 @@
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "Party quiz",
+  "size": {
+    "name": "Poker",
+    "width_mm": 88.9,
+    "height_mm": 63.5,
+    "dpi": 300,
+    "corner_mm": 3,
+    "bleed_mm": 3,
+    "safe_mm": 3
+  },
+  "background": "#333",
+  "fonts": {
+    "display": {
+      "regular": "BebasNeue-Regular.ttf"
+    },
+    "sans": {
+      "regular": "Inter[opsz,wght].ttf"
+    },
+    "body": {
+      "regular": "EBGaramond[wght].ttf",
+      "italic": "EBGaramond-Italic[wght].ttf"
+    }
+  },
+  "fields": [
+    {
+      "kind": "shape",
+      "box": [0, 0, 1, 1],
+      "fillBy": {
+        "col": "category",
+        "map": {
+          "Science": "#2d6cdf",
+          "History": "#c0782a",
+          "Nature": "#2f8f4e",
+          "Wildcard": "#8e44ad"
+        }
+      }
+    },
+    {
+      "kind": "shape",
+      "box": [0.04, 0.06, 0.92, 0.88],
+      "fill": "#ffffff",
+      "radius": 6
+    },
+    {
+      "kind": "text",
+      "takes": "category",
+      "box": [0.08, 0.1, 0.6, 0.12],
+      "font": "display",
+      "colorBy": {
+        "col": "category",
+        "map": {
+          "Science": "#2d6cdf",
+          "History": "#c0782a",
+          "Nature": "#2f8f4e",
+          "Wildcard": "#8e44ad"
+        }
+      }
+    },
+    {
+      "kind": "text",
+      "takes": "#[id]",
+      "box": [0.7, 0.1, 0.22, 0.12],
+      "font": "display",
+      "align": "right",
+      "color": "#bbbbbb"
+    },
+    {
+      "kind": "textblock",
+      "takes": "question",
+      "box": [0.08, 0.25, 0.84, 0.47],
+      "font": "sans",
+      "weight": 600,
+      "align": "center",
+      "color": "#222",
+      "max": 66,
+      "min": 22
+    },
+    {
+      "kind": "text",
+      "takes": "Answer: [answer]",
+      "box": [0.08, 0.77, 0.84, 0.1],
+      "font": "body",
+      "italic": true,
+      "align": "center",
+      "color": "#777",
+      "rotate": 180
+    }
+  ]
+}

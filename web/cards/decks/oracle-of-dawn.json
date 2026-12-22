@@ -1,0 +1,26 @@
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "oracle-of-dawn",
+  "layout": "oracle-deck",
+  "cards": [
+    {
+      "number": "XI",
+      "art": "dawnblade-paladin",
+      "title": "The Knight of Dawn",
+      "meaning": "courage that comes back every morning"
+    },
+    {
+      "number": "VII",
+      "art": "lantern-of-the-hollow",
+      "title": "The Lantern",
+      "meaning": "what is lost still lights the way"
+    },
+    {
+      "number": "III",
+      "art": "tidecaller-adept",
+      "title": "The Tide",
+      "meaning": "let go, and it returns"
+    }
+  ]
+}

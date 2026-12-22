@@ -78,7 +78,7 @@ def layout(name):
 def test_which_fields_are_panels_by_default():
     kinds = [(p["name"], p["kind"]) for p in F.frame_panels(layout("creature-duel"))]
     assert kinds == [("art", "window"), ("name", "plate"), ("cost", "badge"), ("type", "plate"), ("rules", "plate"),
-                     ("[power] / [guard]", "plate"), ("[id] · Latent Realms · art: AI", "plate")]      # the frame picture is none
+                     ("[power] · [guard]", "plate"), ("[id] · Latent Realms · art: AI", "plate")]      # the frame picture is none
     assert F.panel_kind({"kind": "shape"}) == "none" and F.panel_kind({"kind": "picture", "fit": "fill"}) == "none"
     assert F.panel_kind({"kind": "statbar"}) == "plate" and F.panel_kind({"kind": "list"}) == "plate"
     assert F.panel_kind({"kind": "shape", "frame": "plate"}) == "plate" and F.panel_kind({"kind": "text", "frame": "none"}) == "none"

@@ -1,0 +1,28 @@
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "wild-drakes",
+  "layout": "monster-battle",
+  "cards": [
+    {
+      "id": "006",
+      "element": "ember",
+      "name": "Cinderwing Drake",
+      "hp": "120",
+      "art": "cinderwing-drake",
+      "kind": "Ash-wing drake. Nests in burnt cities.",
+      "attacks": "{ember} | Ember Breath | 30\n{ember}{ember}{2} | Firestorm | 90",
+      "weak": "{tide}"
+    },
+    {
+      "id": "011",
+      "element": "grove",
+      "name": "Mossback Behemoth",
+      "hp": "160",
+      "art": "mossback-behemoth",
+      "kind": "Walking forest. Older than the old trees.",
+      "attacks": "{grove}{1} | Root Grip | 40\n{grove}{grove}{3} | Landslide | 120",
+      "weak": "{ember}"
+    }
+  ]
+}

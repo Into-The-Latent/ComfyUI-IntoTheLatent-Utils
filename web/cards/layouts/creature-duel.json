@@ -1,0 +1,89 @@
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "Creature duel",
+  "size": {
+    "name": "Poker",
+    "width_mm": 63.5,
+    "height_mm": 88.9,
+    "dpi": 300,
+    "corner_mm": 3,
+    "bleed_mm": 3,
+    "safe_mm": 3
+  },
+  "background": "#3a3a3a",
+  "fonts": {
+    "title": {
+      "regular": "Cinzel[wght].ttf"
+    },
+    "body": {
+      "regular": "EBGaramond[wght].ttf",
+      "italic": "EBGaramond-Italic[wght].ttf"
+    }
+  },
+  "fields": [
+    {
+      "kind": "picture",
+      "takes": "frame",
+      "box": [0, 0, 1, 1],
+      "fit": "fill"
+    },
+    {
+      "kind": "picture",
+      "takes": "art",
+      "box": [0.085, 0.125, 0.83, 0.43],
+      "line": "#1a120a"
+    },
+    {
+      "kind": "text",
+      "takes": "name",
+      "box": [0.085, 0.05, 0.56, 0.06],
+      "font": "title",
+      "weight": 700,
+      "color": "#2a1d10"
+    },
+    {
+      "kind": "icons",
+      "takes": "cost",
+      "box": [0.6, 0.05, 0.315, 0.06],
+      "align": "right"
+    },
+    {
+      "kind": "text",
+      "takes": "type",
+      "box": [0.085, 0.568, 0.83, 0.052],
+      "font": "title",
+      "weight": 600,
+      "color": "#2a1d10"
+    },
+    {
+      "kind": "textblock",
+      "takes": "rules",
+      "box": [0.085, 0.633, 0.83, 0.235],
+      "font": "body",
+      "color": "#1d150c",
+      "max": 30,
+      "min": 16
+    },
+    {
+      "kind": "text",
+      "takes": "[power] · [guard]",
+      "box": [0.7, 0.88, 0.215, 0.068],
+      "font": "title",
+      "weight": 800,
+      "align": "center",
+      "color": "#f6efe0",
+      "showIf": "power"
+    },
+    {
+      "kind": "text",
+      "takes": "[id] · Latent Realms · art: AI",
+      "box": [0.32, 0.897, 0.355, 0.034],
+      "font": "body",
+      "align": "right",
+      "color": "#1d150c",
+      "scale": 0.6,
+      "showIf": "power"
+    }
+  ]
+}

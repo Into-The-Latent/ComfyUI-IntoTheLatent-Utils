@@ -63,7 +63,7 @@ numbers hold:
   "name": "latent-realms",
   "layout": "creature-duel",
   "cards": [
-    {"id": "001", "name": "Cinderwing Drake", "cost": "{3}{ember}{ember}", "type": "Creature - Drake",
+    {"id": "001", "name": "Cinderwing Drake", "cost": "{3}{ember}{ember}", "type": "Beast · Drake",
      "rules": "**Swift.** When Cinderwing Drake enters, ...", "power": "5", "guard": "4", "art": "cinderwing-drake"}
   ]
 }

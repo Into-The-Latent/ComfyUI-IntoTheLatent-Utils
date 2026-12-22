@@ -1,0 +1,26 @@
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "pub-quiz",
+  "layout": "party-quiz",
+  "cards": [
+    {
+      "id": "014",
+      "category": "Nature",
+      "question": "Which animal sleeps standing up and has a stomach with four parts?",
+      "answer": "the cow"
+    },
+    {
+      "id": "027",
+      "category": "Science",
+      "question": "How many legs does a spider have?",
+      "answer": "eight"
+    },
+    {
+      "id": "033",
+      "category": "History",
+      "question": "What did people use before paper to write on in ancient Egypt?",
+      "answer": "papyrus"
+    }
+  ]
+}

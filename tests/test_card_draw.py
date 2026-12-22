@@ -1,0 +1,369 @@
+# tests/test_card_draw.py
+import os
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from nodes import card_core as C
+from nodes import card_draw as D
+
+FONT_DIR = os.path.join(D.CARDS_DIR, "fonts")
+
+
+def layout(name):
+    return C.read_layout(Path(D.CARDS_DIR, "layouts", f"{name}.json").read_text(encoding="utf-8"))
+
+
+def test_cards_dir_is_the_packs_folder():
+    assert os.path.isfile(os.path.join(D.CARDS_DIR, "layouts", "creature-duel.json"))
+
+
+def test_the_weight_axis_works():
+    m = D.Fonts(layout("creature-duel"), [FONT_DIR]).measure("body")
+    assert m("bold", "Cinderwing", 40) > m("text", "Cinderwing", 40) > 0
+    assert m("text", "Cinderwing", 80) == pytest.approx(2 * m("text", "Cinderwing", 40), rel=0.05)
+
+
+def test_italic_takes_the_italic_file():
+    fonts = D.Fonts(layout("creature-duel"), [FONT_DIR])
+    assert "Italic" in fonts.get("body", 30, italic=True).path
+    assert "Italic" not in fonts.get("body", 30).path
+    assert fonts.get("title", 30, italic=True).path == fonts.get("title", 30).path       # Cinzel has no italic file
+
+
+def test_a_missing_font_is_a_sentence():
+    lay = layout("creature-duel")
+    lay["fonts"]["title"] = {"regular": "Nowhere.ttf"}
+    with pytest.raises(ValueError, match="title.*Nowhere.ttf"):
+        D.Fonts(lay, [FONT_DIR]).get("title", 30)
+    with pytest.raises(ValueError, match="role.*headline"):
+        D.Fonts(lay, [FONT_DIR]).get("headline", 30)
+
+
+def test_the_weight_reaches_a_font_with_two_axes():
+    # Inter has an optical size in front of its weight: one value alone would be taken for the optical size
+    m = D.Fonts(layout("party-quiz"), [FONT_DIR]).measure("sans", 800)
+    regular = D.Fonts(layout("party-quiz"), [FONT_DIR]).measure("sans")
+    assert m("text", "Cinderwing", 40) > regular("text", "Cinderwing", 40)
+
+
+import json
+
+SAMPLES = os.path.join(D.CARDS_DIR, "samples")
+DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
+         "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
+
+
+def tiny(fields, **size):
+    return C.read_layout({"format": "itl-card-layout", "version": 1, "name": "t", "background": "#000000",
+                          "size": {"width_mm": 25.4, "height_mm": 25.4, "dpi": 100, "corner_mm": 5, **size},
+                          "fonts": {"body": {"regular": "EBGaramond[wght].ttf", "italic": "EBGaramond-Italic[wght].ttf"}},
+                          "fields": fields})
+
+
+def draw(lay, card=None, **kw):
+    kw.setdefault("font_dirs", [FONT_DIR])
+    return D.render_card(lay, card or {}, kw.pop("pictures", D.Pictures(samples_dir=SAMPLES)), **kw)
+
+
+@pytest.mark.parametrize("name", list(DECKS))
+def test_every_starter_makes_its_sample_cards_without_a_report(name):
+    lay = layout(name)
+    deck = C.read_deck(Path(D.CARDS_DIR, "decks", f"{DECKS[name]}.json").read_text(encoding="utf-8"))
+    for card in deck["cards"]:
+        img, warnings = draw(lay, card)
+        assert img.size == C.card_px(lay) and img.mode == "RGBA"
+        assert warnings == [], (card, warnings)
+
+
+def test_shapes():
+    img, _ = draw(tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ff0000"},
+                        {"kind": "shape", "box": [0.5, 0, 0.5, 1], "fillBy": {"col": "team", "map": {"Sea": "#0000ff"}}}]),
+                  {"team": "Sea"})
+    assert img.size == (100, 100)
+    assert img.getpixel((25, 50)) == (255, 0, 0, 255) and img.getpixel((75, 50)) == (0, 0, 255, 255)
+    img, _ = draw(tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "linear-gradient(#ff0000, #0000ff)"}]))
+    top, bottom = img.getpixel((50, 2)), img.getpixel((50, 97))
+    assert top[0] > 200 and top[2] < 55 and bottom[2] > 200 and bottom[0] < 55
+
+
+def test_pictures_cover_and_fill():
+    pic = Image.new("RGB", (200, 100), (255, 0, 0))
+    pic.paste((0, 0, 255), (100, 0, 200, 100))                      # left half red, right half blue
+    wired = D.Pictures(wired={"art": pic})
+    cover, _ = draw(tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}]), {"art": "x"}, pictures=wired)
+    assert cover.getpixel((10, 50))[0] > 200 and cover.getpixel((90, 50))[2] > 200     # the middle square of the picture
+    fill, _ = draw(tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 0.5], "fit": "fill"}]), {"art": "x"}, pictures=wired)
+    assert fill.getpixel((10, 25))[0] > 200 and fill.getpixel((90, 25))[2] > 200 and fill.getpixel((50, 75)) == (0, 0, 0, 255)
+
+
+@pytest.mark.parametrize("mode", ["L", "P", "RGBA", "CMYK"])
+def test_a_picture_of_any_colour_mode_is_drawn(mode):
+    pic = Image.new("RGB", (40, 40), (200, 200, 200)).convert(mode)
+    img, warnings = draw(tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}]), {"art": "x"},
+                         pictures=D.Pictures(wired={"art": pic}))
+    assert warnings == [] and img.getpixel((50, 50))[0] > 150
+
+
+def test_what_is_missing_is_reported_and_the_card_is_still_made():
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 0.4]},
+                {"kind": "icons", "takes": "cost", "box": [0, 0.4, 1, 0.1]},
+                {"kind": "textblock", "takes": "rules", "box": [0, 0.5, 1, 0.1], "font": "body", "max": 30, "min": 28}])
+    img, warnings = draw(lay, {"art": "no-such-picture", "cost": "{ember}{nothing}", "rules": "word " * 60})
+    assert img.size == (100, 100)
+    assert sorted(w["kind"] for w in warnings) == ["icon", "picture", "text"]
+    assert "nothing" in next(w["message"] for w in warnings if w["kind"] == "icon")
+    assert "too long" in next(w["message"] for w in warnings if w["kind"] == "text")
+    assert draw(lay, {})[1] == [{"field": "art", "kind": "picture", "message": 'no picture for "art"'}]
+
+
+def test_show_if_turn_and_hide():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 0.5], "fill": "#ff0000", "showIf": "power"},
+                {"kind": "shape", "box": [0, 0.5, 1, 0.5], "fill": "#00ff00", "hide": True}])
+    assert draw(lay, {"power": ""})[0].getpixel((50, 25)) == (0, 0, 0, 255)
+    assert draw(lay, {"power": "5"})[0].getpixel((50, 25)) == (255, 0, 0, 255)
+    assert draw(lay, {"power": "5"})[0].getpixel((50, 75)) == (0, 0, 0, 255)
+    turned = tiny([{"kind": "shape", "box": [0, 0, 1, 0.5], "rotate": 180,
+                    "fill": "linear-gradient(#ff0000, #0000ff)"}])
+    assert draw(turned)[0].getpixel((50, 2))[2] > 200            # the bottom of the gradient is now on top
+
+
+def test_corners_and_dpi():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"}])
+    assert draw(lay)[0].getpixel((0, 0))[3] == 255
+    rounded = draw(lay, corners="round")[0]
+    assert rounded.getpixel((0, 0))[3] == 0 and rounded.getpixel((50, 50))[3] == 255
+    assert draw(lay, dpi=200)[0].size == (200, 200)
+
+
+def test_boxes_off_the_card_and_odd_text_do_not_break_it():
+    lay = tiny([{"kind": "shape", "box": [0.8, 0.8, 0.5, 0.5], "fill": "#ff0000"},
+                {"kind": "shape", "box": [2, 2, 1, 1], "fill": "#ff0000"},
+                {"kind": "text", "takes": "name", "box": [0, 0, 0, 0.2], "font": "body"},
+                {"kind": "textblock", "takes": "rules", "box": [0, 0.2, 1, 0.5], "font": "body"}])
+    img, _ = draw(lay, {"name": "No width", "rules": "An emoji \U0001F525, a brace { and {} and a star *"})
+    assert img.getpixel((90, 90)) == (255, 0, 0, 255) and img.getpixel((50, 90)) == (0, 0, 0, 255)
+
+
+def test_report_lines():
+    cards = [{"name": "Drake"}, {"title": "The Tide"}]
+    assert D.report_lines(cards, [[], [{"field": "art", "kind": "picture", "message": 'no picture for "art"'}]]) == [
+        "\u2713 Drake", '\u26A0 The Tide: no picture for "art"']
+
+
+def test_stat_bar_fill_is_the_value_between_0_and_100():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"},
+                {"kind": "statbar", "takes": "power", "label": "P", "box": [0, 0, 1, 0.4], "font": "body", "color": "#ff0000"}])
+    full, half, none = ([draw(lay, {"power": v})[0].getpixel((x, 20)) for x in (45, 75)] for v in ("250", 50, "strong"))
+    red = (255, 0, 0, 255)
+    assert full == [red, red] and half[0] == red and half[1] != red and red not in none
+    no_number = [w for w in draw(lay, {"power": "strong"})[1] if w["message"].endswith("is not a number from 0 to 100")]
+    assert [w["kind"] for w in no_number] == ["text"]
+    assert draw(lay, {"power": "7,5"})[1] == [] and draw(lay, {"power": ""})[1] == []
+
+
+def test_a_word_wider_than_its_box_is_reported():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 0.4, 1], "font": "body", "max": 60, "min": 60}])
+    assert [w["message"] for w in draw(lay, {"rules": "Unbreakable"})[1]] == ['"rules" is too long for its box']
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "font": "body"}])
+    assert draw(lay, {"name": "Two\nlines"})[1] == []                       # one line: the break becomes a space
+    lay["fields"][0]["box"] = [0, 0, 0.3, 0.2]
+    assert "shrink a lot" in draw(lay, {"name": "A long name"})[1][0]["message"]
+
+
+def test_italic_words_without_an_italic_file_are_reported_once():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body"}])
+    del lay["fonts"]["body"]["italic"]
+    assert [w["kind"] for w in draw(lay, {"rules": "*one* two *three*"})[1]] == ["font"]
+
+
+def test_a_box_far_bigger_than_the_card_is_a_sentence():
+    with pytest.raises(ValueError, match="far bigger than the card"):
+        draw(tiny([{"kind": "shape", "box": [0, 0, 750, 1050], "fill": "#ff0000"}]))
+
+
+def test_a_picture_file_that_cannot_be_read_is_a_sentence(tmp_path):
+    (tmp_path / "art").mkdir()
+    (tmp_path / "art" / "broken.png").write_bytes(b"no picture")
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
+    with pytest.raises(ValueError, match="broken.png.*cannot be read"):
+        draw(lay, {"art": "broken"}, pictures=D.Pictures(samples_dir=str(tmp_path)))
+    assert draw(lay, {"art": "../art/broken"}, pictures=D.Pictures(samples_dir=str(tmp_path)))[1][0]["kind"] == "picture"
+
+
+PLAYING_CARD = {"width_mm": 63.5, "height_mm": 88.9, "dpi": 300}        # 750 x 1050 pixels
+
+
+def ink(picture, box=(0, 0, 1, 1)):
+    """Where a part of a picture differs from the black background: (left, top, right, bottom), or None."""
+    (w, h), (x, y, bw, bh) = picture.size, box
+    return picture.convert("RGB").crop((round(x * w), round(y * h), round((x + bw) * w), round((y + bh) * h))).getbbox()
+
+
+def too_long(warnings):
+    return [w["kind"] for w in warnings if w["message"].endswith("is too long for its box")]
+
+
+def test_a_line_in_a_narrow_box_is_drawn():
+    box = [0.1, 0.1, 0.12, 0.2]
+    img, warnings = draw(tiny([{"kind": "text", "takes": "name", "box": box, "color": "#ffffff"}], **PLAYING_CARD), {"name": "7"})
+    assert ink(img, box) and warnings == []
+
+
+@pytest.mark.parametrize("kind", ["text", "textblock", "list", "icons", "statbar"])
+def test_a_text_without_room_is_reported(kind):
+    for box in ([0.1, 0.1, 0, 0.2], [0.1, 0.1, 0.2, 0], [0.1, 0.1, 0.0001, 0.2]):
+        lay = tiny([{"kind": kind, "takes": "name", "box": box}], **PLAYING_CARD)
+        warnings = draw(lay, {"name": "7"})[1]
+        assert len(warnings) == 1 and too_long(warnings) == ["text"], box
+        assert draw(lay, {"name": " "})[1] == []
+
+
+def test_list_columns():
+    box = [0.1, 0.1, 0.8, 0.4]
+
+    def row(cols):
+        lay = tiny([{"kind": "list", "takes": "moves", "box": box, "color": "#ffffff", "cols": cols}], **PLAYING_CARD)
+        return draw(lay, {"moves": "A | Fire | 30"})
+
+    img, warnings = row([0.5, 0.3])                                     # the third column gets the rest
+    assert warnings == [] and ink(img, [0.1 + 0.8 * 0.8, 0.1, 0.8 * 0.2, 0.4])
+    assert row([0.5])[0].tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()          # two columns share it
+    _, warnings = row([0.3, 0, 0.7])                                    # no room for the middle cell
+    assert len(warnings) == 1 and too_long(warnings) == ["text"]
+    img, warnings = row([2, 1, 1])                                      # brought down to a sum of 1
+    assert warnings == [] and ink(img, [0.1 + 0.8 * 0.75, 0.1, 0.8 * 0.25, 0.4])
+    assert img.tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()
+    assert row([])[0].tobytes() == row([1 / 3, 1 / 3, 1 / 3])[0].tobytes()           # an empty list: three equal columns
+    assert row([0.5, 0.25, 0.25, 1])[0].tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()    # the first three count
+
+
+def test_a_line_width_of_0_draws_no_line():
+    white = D.Pictures(wired={"art": Image.new("RGB", (40, 40), (255, 255, 255))})
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"},
+                {"kind": "picture", "takes": "art", "box": [0.1, 0.1, 0.3, 0.3], "line": "#000000", "lineW": 0},
+                {"kind": "shape", "box": [0.5, 0.5, 0.3, 0.3], "fill": "#ffffff", "border": "#000000", "borderW": 0}])
+    assert draw(lay, {"art": "x"}, pictures=white)[0].getcolors() == [(100 * 100, (255, 255, 255, 255))]
+    for field, key in ((lay["fields"][1], "lineW"), (lay["fields"][2], "borderW")):
+        field[key] = None                                               # without a width there is the default line
+        assert len(draw(lay, {"art": "x"}, pictures=white)[0].getcolors()) > 1
+        field[key] = 0
+
+
+def test_a_small_max_is_kept(monkeypatch):
+    seen, real = [], C.fit_block
+
+    def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
+        seen.append((max_px, min_px))
+        return real(paragraphs, width, height, max_px, min_px, step, measure)
+
+    monkeypatch.setattr(D.core, "fit_block", fit_block)
+    for limits in ({"max": 10}, {}, {"max": 20, "min": 18}):
+        draw(tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], **limits}], dpi=300), {"rules": "Short."})
+    assert seen == [(10, 10), (30, 14), (20, 18)]
+
+
+def test_bold_words_are_never_lighter_than_their_field():
+    fonts = D.Fonts(layout("creature-duel"), [FONT_DIR])
+
+    def width(kind, weight):
+        return fonts.run_font("title", kind, 40, weight).getlength("Cinderwing")
+
+    assert width("bold", 800) == width("text", 800) > width("bold", 500) == width("bold", None)
+
+
+def test_font_files_are_looked_up_per_card_not_per_measurement(monkeypatch):
+    lay = layout("party-quiz")
+    seen = []
+    real = os.path.isfile
+    monkeypatch.setattr(os.path, "isfile", lambda p: (seen.append(str(p)), real(p))[1])
+
+    def lookups(words):
+        seen.clear()
+        draw(lay, {"category": "NATURE", "id": "014", "question": "word " * words, "answer": "x"})
+        return len([p for p in seen if p.lower().endswith((".ttf", ".otf"))])
+
+    assert lookups(60) == lookups(5) > 0      # as built, 60 words asked the disk thousands of times more often
+
+
+def test_a_cost_written_without_braces_is_reported():
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 0.2]}])
+    for cost in ("3", "3 ember", "{3} ember"):                          # what is not in braces draws nothing
+        warnings = draw(lay, {"cost": cost})[1]
+        assert [w["kind"] for w in warnings] == ["icon"] and "braces" in warnings[0]["message"], cost
+    assert "ember" in draw(lay, {"cost": "{3} ember"})[1][0]["message"]
+    for cost in ("{3}{ember}", " {3} {ember} ", ""):
+        assert draw(lay, {"cost": cost})[1] == [], cost
+    assert '"3 4"' in draw(lay, {"cost": "3{ember}4"})[1][0]["message"]      # the loose parts, as they stand apart
+
+
+def test_empty_braces_in_a_cost_are_no_mistake():
+    # a layout may put the braces around a column: "{[cost]}{[element]}" with the plain values 3 and ember
+    lay = tiny([{"kind": "icons", "takes": "{[cost]}{[element]}", "box": [0, 0, 1, 0.2]}])
+    for card in ({"cost": "3", "element": "ember"}, {"cost": "3", "element": ""}, {"cost": "", "element": ""}):
+        assert draw(lay, card)[1] == [], card
+
+
+def test_a_text_block_that_holds_only_spaces_is_empty():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0.1, 0.1, 0.03, 0.2]}], **PLAYING_CARD)   # no room inside
+    assert draw(lay, {"rules": "\u00a0"})[1] == [] and draw(lay, {"rules": " \t\n "})[1] == []
+    assert too_long(draw(lay, {"rules": "x"})[1]) == ["text"]
+
+
+def test_a_fourth_cell_in_a_list_row_is_reported():
+    lay = tiny([{"kind": "list", "takes": "moves", "box": [0.1, 0.1, 0.8, 0.4]}], **PLAYING_CARD)
+    warnings = draw(lay, {"moves": "A | Fire | 30 | extra"})[1]
+    assert len(warnings) == 1 and warnings[0]["message"].endswith("has a row with more than three cells")
+    assert draw(lay, {"moves": "A | Fire | 30 |"})[1] == []                 # an empty fourth cell is no mistake
+
+
+def outside(warnings):
+    return [w["kind"] for w in warnings if w["message"].endswith("lies outside the card")]
+
+
+def test_words_outside_the_card_are_reported():
+    for box in ([1.2, 0.1, 0.3, 0.1], [-0.5, 0.1, 0.3, 0.1], [0.1, -0.5, 0.3, 0.1], [0.1, 1.2, 0.3, 0.1]):
+        off = tiny([{"kind": "text", "takes": "name", "box": box}], **PLAYING_CARD)
+        warnings = draw(off, {"name": "7"})[1]
+        assert len(warnings) == 1 and outside(warnings) == ["text"], box
+        assert draw(off, {"name": ""})[1] == []
+    partly = tiny([{"kind": "text", "takes": "name", "box": [0.9, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
+    assert draw(partly, {"name": "7"})[1] == []                             # the part on the card is drawn
+    turned = tiny([{"kind": "text", "takes": "name", "box": [5, 5, 0.3, 0.1], "rotate": 180}], **PLAYING_CARD)
+    assert outside(draw(turned, {"name": "7"})[1]) == ["text"]              # a turned field far away as well
+    # a narrow box beside the card that reaches onto it once it is turned: 15 x 630 pixels become 630 x 15
+    reaches = tiny([{"kind": "text", "takes": "name", "box": [1.01, 0.2, 0.02, 0.6], "rotate": 90}], **PLAYING_CARD)
+    assert outside(draw(reaches, {"name": "7"})[1]) == []
+
+
+def test_an_empty_pattern_says_nothing():
+    # the pattern's own characters are no words: "{[cost]}" and "[a] | [b]" with empty columns have nothing to lose
+    for field in ({"kind": "icons", "takes": "{[cost]}"}, {"kind": "list", "takes": "[a] | [b]"},
+                  {"kind": "text", "takes": "[a] / [b]"}):
+        for box in ([1.2, 0.1, 0.3, 0.1], [0.1, 0.1, 0, 0.2]):
+            lay = tiny([{**field, "box": box}], **PLAYING_CARD)
+            assert draw(lay, {"cost": "", "a": " ", "b": ""})[1] == [], (field, box)
+    lay = tiny([{"kind": "text", "takes": "[a] / [b]", "box": [0.1, 0.1, 0, 0.2]}], **PLAYING_CARD)
+    assert too_long(draw(lay, {"a": "1"})[1]) == ["text"]                   # one column with a value is enough
+
+
+def test_braces_around_braces_are_no_mistake():
+    lay = tiny([{"kind": "icons", "takes": "{[cost]}", "box": [0, 0, 1, 0.2]}])
+    assert draw(lay, {"cost": "{3}{ember}"})[1] == []                       # "{{3}{ember}}": both icons are drawn
+    assert draw(lay, {"cost": "3"})[1] == []
+
+
+def test_a_centred_line_has_no_space_beside_it(monkeypatch):
+    seen, real = [], C.fit_line
+
+    def fit_line(text, width, start_px, measure):
+        seen.append(width)
+        return real(text, width, start_px, measure)
+
+    monkeypatch.setattr(D.core, "fit_line", fit_line)
+    for align in ("center", "left"):
+        field = {"kind": "text", "takes": "name", "box": [0.1, 0.1, 0.4, 0.1], "align": align}
+        draw(tiny([field], **PLAYING_CARD), {"name": "7"})
+    # the box is 300 x 105 pixels; beside a line that is not centred: 22 % of the height, at most 12 % of the width
+    assert seen == pytest.approx([300, 300 - 2 * 0.22 * 105])
