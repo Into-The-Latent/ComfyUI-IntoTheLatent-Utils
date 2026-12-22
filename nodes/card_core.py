@@ -52,8 +52,7 @@ MOST_SHOWN = 4000           # characters of a card that a field shows; the drawi
 SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
 MOST_SIZES = 100            # of the file of own sizes
 MOST_SIZE_NAME = 60         # characters of the name of one
-EDGE_MM = 0.5               # a field this close to an edge of the card reaches it
-_HAIR_MM = 0.01             # boxes are rounded parts of the card: half a millimetre in a file may read as 0.5003
+_HAIR_MM = 0.01             # boxes are rounded parts of the card: 3 mm in a file may read as 2.9997
 _SAFE_KINDS = ("text", "textblock", "list", "icons")        # what must not be cut into
 _MOST_BLEED_PX = 100_000    # a wider bleed is a mistake in the file; far too large to make, but still a whole number
 
@@ -349,19 +348,6 @@ def _box_on_card(field, layout):
         mid_x, mid_y, half_w, half_h = (left + right) / 2, (top + bottom) / 2, (bottom - top) / 2, (right - left) / 2
         return mid_x - half_w, mid_y - half_h, mid_x + half_w, mid_y + half_h
     return left, top, right, bottom
-
-
-def edge_sides(field, layout):
-    """The edges of the card a field reaches, where it lies on the card: of "left", "top", "right" and "bottom"."""
-    if field["box"][2] <= 0 or field["box"][3] <= 0:
-        return set()
-    near = EDGE_MM + _HAIR_MM
-    card_w, card_h = layout["size"]["width_mm"], layout["size"]["height_mm"]
-    left, top, right, bottom = _box_on_card(field, layout)
-    if left > card_w + near or top > card_h + near or right < -near or bottom < -near:
-        return set()                                        # it lies beside the card
-    reached = {"left": left <= near, "top": top <= near, "right": right >= card_w - near, "bottom": bottom >= card_h - near}
-    return {side for side, is_reached in reached.items() if is_reached}
 
 
 def crosses_safe_edge(field, layout):

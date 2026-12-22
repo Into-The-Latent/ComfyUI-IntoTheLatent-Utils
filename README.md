@@ -592,7 +592,8 @@ The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
 - **DPI** is what the Composer uses for "as in the layout", **Corner** the radius of its round corners in mm. Under them
   you see how many pixels the card gets, without and with bleed.
 - **Bleed** is the strip around the card that is printed and then cut off, so no white line shows when the cut is a little
-  off. Print shops ask for 3 mm; the Composer adds it when its input `edge` is `with bleed`.
+  off. Print shops ask for 3 mm; the Composer adds it when its input `edge` is `with bleed`: the same card with its own
+  edge mirrored outwards by the bleed. Nothing on the card moves.
 - **Safe edge** is how far text should stay away from the cut. A text, text block, list or icons field that comes closer
   gets a yellow corner and a line in its settings; it is a hint and stops nothing.
 - **Guides** shows the three lines on the card: red for the bleed, white for the cut, green for the safe edge.
@@ -635,7 +636,7 @@ node shows them when they are done.
 | `frame` (optional) | The same for the column `frame`. |
 | `dpi` | `as in the layout`, `150`, `300` or `600`. |
 | `corners` | `square`, or `round, see-through` with the corner radius of the layout. |
-| `edge` | `cut size`, or `with bleed`: the picture grows by the bleed of the layout on every side, and each field whose box reaches an edge of the card is stretched into it. All other fields stay where they are. The report names a side where nothing reaches the edge. Needs `square` corners, because such a card is cut later. |
+| `edge` | `cut size`, or `with bleed`: the same card with its own edge mirrored outwards by the bleed of the layout on every side, so the picture is bigger and nothing on the card moves. Needs `square` corners, because such a card is cut later. |
 
 | Output | What it is |
 |---|---|

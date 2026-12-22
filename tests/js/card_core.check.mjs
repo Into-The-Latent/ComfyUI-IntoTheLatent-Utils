@@ -413,11 +413,10 @@ t("an own size is told by its name and its sides, turned or not", () => {
   for (const name of ["Dungeon tile", "Poker 2", "constructor"]) assert.equal(C.isSizeNameTaken(name), false, name);
 });
 
-t("which edges a field reaches, and text over the safe edge", () => {
-  for (const { field, size, sides, crosses } of CASES.edges) {
+t("text over the safe edge", () => {
+  for (const { field, size, crosses } of CASES.safe_edge) {
     const lay = layout("creature-duel");
     Object.assign(lay.size, size);
-    assert.deepEqual(C.edgeSides(field, lay), sides, JSON.stringify(field));
     assert.equal(C.crossesSafeEdge(field, lay), crosses, JSON.stringify(field));
   }
 });

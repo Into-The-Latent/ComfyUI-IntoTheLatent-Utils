@@ -49,8 +49,7 @@ export const MOST_SHOWN = 4000;         // characters of a card that a field sho
 export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
 export const MOST_SIZES = 100;          // of the file of own sizes
 export const MOST_SIZE_NAME = 60;       // characters of the name of one
-const EDGE_MM = 0.5;                    // a field this close to an edge of the card reaches it
-const HAIR_MM = 0.01;                   // boxes are rounded parts of the card: half a millimetre in a file may read as 0.5003
+const HAIR_MM = 0.01;                   // boxes are rounded parts of the card: 3 mm in a file may read as 2.9997
 const SAFE_KINDS = ["text", "textblock", "list", "icons"];      // what must not be cut into
 const MOST_BLEED_PX = 100000;           // a wider bleed is a mistake in the file; far too large to make, but still a whole number
 
@@ -356,16 +355,6 @@ function boxOnCard(field, { size }) {
   if (!liesAcross(field)) return [left, top, right, bottom];
   const midX = (left + right) / 2, midY = (top + bottom) / 2, halfW = (bottom - top) / 2, halfH = (right - left) / 2;
   return [midX - halfW, midY - halfH, midX + halfW, midY + halfH];
-}
-
-/** The edges of the card a field reaches, where it lies on the card: of "bottom", "left", "right" and "top", in this order. */
-export function edgeSides(field, layout) {
-  if (field.box[2] <= 0 || field.box[3] <= 0) return [];
-  const near = EDGE_MM + HAIR_MM, { width_mm, height_mm } = layout.size;
-  const [left, top, right, bottom] = boxOnCard(field, layout);
-  if (left > width_mm + near || top > height_mm + near || right < -near || bottom < -near) return [];         // beside the card
-  const reached = { bottom: bottom >= height_mm - near, left: left <= near, right: right >= width_mm - near, top: top <= near };
-  return Object.keys(reached).filter((side) => reached[side]);
 }
 
 /** Whether the box of a text, text block, list or icons field is closer to the cut than the safe edge. */
