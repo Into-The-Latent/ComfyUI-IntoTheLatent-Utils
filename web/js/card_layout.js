@@ -4,7 +4,8 @@
  * The editor of the ITL Card Layout node: the card size and the list of fields on the left, the card with a box over
  * every field on the right, and the settings of the chosen field under it. The card under the boxes is a draft drawn
  * by the browser (web/js/card_draw.js); the finished card is made by the ITL Card Composer. The bar on top keeps layouts
- * as files (fileBar in web/js/card_ui.js), in itl/cards/layouts/ of ComfyUI's user folder.
+ * as files (fileBar in web/js/card_ui.js), in itl/cards/layouts/ of ComfyUI's user folder; the sizes a person keeps are
+ * in itl/cards/sizes.json beside it, one list for all layouts.
  *
  * The layout lives as JSON text in the hidden widget `layout_json`, which is what Python reads and what a workflow
  * saves. On the page, for the other card nodes:
@@ -18,12 +19,13 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { assetUrl, claimKey, el, fileBar, injectStyle, isAsking, loadFonts, statusLine } from "./card_ui.js";
+import { ask, askName, assetUrl, claimKey, el, fileBar, files, injectStyle, isAsking, loadFonts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardLayout";
 const LAYOUTS_DIR = "itl/cards/layouts";
+const SIZES_FILE = "itl/cards/sizes.json";
 const DEFAULT_WIDTH = 700, MIN_WIDTH = 620;
 const CARD_ROOM = [364, 430];           // the largest card, in a node of the default width; it grows with the node
 const SNAP_MM = 0.5;
@@ -31,6 +33,9 @@ const NUDGE_MM = 0.5, BIG_NUDGE_MM = 5;
 const STATES = 51;                      // undo keeps 50 steps back: the layout as it is now is one of the states
 const TYPING_REST = 800;                // ms without a key until typed text counts as a step
 const MOST_TYPED = 2;                   // the largest width and height that can be typed, as parts of the card
+const UNITS = ["mm", "in", "px"];
+const DPIS = [300, 600];
+const SLOW_PX = 4096;                   // above this a run takes long
 const COPY_STEP = 0.03;                 // how far beside the field its copy lands, as a part of the card
 
 const KIND_LOOK = {
@@ -54,6 +59,11 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-row{display:flex;gap:6px;align-items:center}
   .itl-card-layout-row select{flex:1}
   .itl-card-layout .itl-card-btn.on{border-color:#e0a030;color:#e0a030}
+  .itl-card-layout-size{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:5px 6px;align-items:center;margin-top:6px}
+  .itl-card-layout-size>span{color:#999;font-size:11.5px}
+  .itl-card-layout input:disabled{opacity:.5}
+  .itl-card-layout-info{margin:6px 0 0}
+  .itl-card-layout-info>div:last-child{color:#e0a030}
   .itl-card-layout-list{display:flex;flex-direction:column;gap:3px;max-height:396px;overflow:auto;margin-bottom:8px;overscroll-behavior:contain}
   .itl-card-layout-list>div{flex:none;padding:4px 6px;border-radius:5px;background:#2b2b2b;border:1px solid #3a3a3a;cursor:pointer;
     display:flex;gap:6px;align-items:center}
@@ -66,11 +76,16 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-list button:hover{color:#fff}
   .itl-card-layout-tools{display:flex;gap:6px 12px;align-items:center;color:#bbb;margin-bottom:8px;flex-wrap:wrap}
   .itl-card-layout-tools label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-  .itl-card-layout-tools label.off{opacity:.45}
   .itl-card-layout-tools input{margin:0}
   .itl-card-layout-tools .itl-card-btn{padding:1px 6px}
   .itl-card-layout-sample{margin-left:auto;white-space:nowrap}
-  .itl-card-layout-card{position:relative;margin:0 auto;overflow:hidden;user-select:none;touch-action:none;outline:1px solid #ffffffaa;background:#1b1b1b}
+  .itl-card-layout-around{box-sizing:content-box;margin:0 auto}
+  .itl-card-layout-around.bleed{outline:1.5px dashed #e06060;background:repeating-linear-gradient(45deg,#3a2626,#3a2626 6px,#302020 6px,#302020 12px)}
+  .itl-card-layout-around.guides>.itl-card-layout-card{outline:1.5px solid #fff}
+  .itl-card-layout-safe{position:absolute;box-sizing:border-box;border:1.5px dashed #6fdc8c;pointer-events:none}
+  .itl-card-layout-legend{margin-top:7px;font-size:11px;color:#999;text-align:center}
+  .itl-card-layout-legend i{display:inline-block;width:14px;border-top:2px dashed;vertical-align:middle;margin:0 4px 0 8px}
+  .itl-card-layout-card{position:relative;overflow:hidden;user-select:none;touch-action:none;outline:1px solid #ffffffaa;background:#1b1b1b}
   .itl-card-layout-card>.itl-card-draft{position:absolute;inset:0;opacity:.6;pointer-events:none}
   .itl-card-layout-card.flat>.itl-card-draft{display:none}
   .itl-card-layout-box{position:absolute;box-sizing:border-box;border:2px dashed #ffffffaa;cursor:move}
@@ -78,9 +93,12 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-box span{position:absolute;left:2px;top:1px;max-width:calc(100% - 4px);box-sizing:border-box;overflow:hidden;
     text-overflow:ellipsis;font-size:10px;line-height:1.3;color:#111;background:#ffffffcc;padding:0 3px;border-radius:2px;white-space:nowrap}
   .itl-card-layout-handle{position:absolute;width:11px;height:11px;box-sizing:border-box;background:#fff;border:1px solid #000;cursor:nwse-resize}
+  .itl-card-layout-near{position:absolute;width:11px;height:11px;background:#ffd23c;clip-path:polygon(0 0,100% 0,100% 100%);pointer-events:none}
   .itl-card-layout-warn{margin-top:6px;min-height:16px;color:#e0a030;font-size:11.5px;text-align:center}
   .itl-card-layout-set{display:grid;grid-template-columns:84px minmax(0,1fr);gap:5px 8px;align-items:center;margin-top:8px}
   .itl-card-layout-set>.wide{grid-column:1/3}
+  .itl-card-layout-set>.near{color:#ffd23c}
+  .itl-card-layout-set>[hidden]{display:none}
   .itl-card-layout-four{display:flex;gap:5px}
   .itl-card-layout-four label{display:flex;align-items:center;gap:3px;color:#999;flex:1;min-width:0}
   .itl-card-layout-four .itl-card-btn{flex:1}
@@ -121,7 +139,8 @@ const fieldName = (f) => f.name || f.label || f.takes || KIND_LOOK[f.kind][0];
 const hex = ([r, g, b]) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
 const isTextField = (e) => e instanceof HTMLElement
   && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
-const number = (text) => (/^\s*-?(\d+([.,]\d*)?|[.,]\d+)\s*$/.test(text) ? Number(text.replace(",", ".")) : null);
+const roundTo = (value, places) => Number(value.toFixed(places));
+const option = (words, value, isDisabled = false) => { const o = new Option(words, value); o.disabled = isDisabled; return o; };
 
 // ---------- a layout file in the lists of the file bar ----------
 function describeLayout(text) {
@@ -143,7 +162,7 @@ async function previewLayout(text, element) {
 // ---------- the editor of one node ----------
 class LayoutEditor {
   constructor(node, widget) {
-    Object.assign(this, { node, widget, chosen: -1, snap: true, flat: false, loads: 0, typing: 0 });
+    Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [] });
     node._cardLayout = null;
     node._cardSample = { cards: [{}], index: 0 };
     node._cardLayoutChanged = (reason) => this.changed(reason);
@@ -181,13 +200,21 @@ class LayoutEditor {
     const left = el("div"), right = el("div"), cols = el("div", "itl-card-layout-cols");
     const label = (text, hint) => { const l = el("div", "itl-card-layout-lbl", text); if (hint) l.append(el("span", "", hint)); return l; };
 
-    this.size = el("select");
-    this.size.addEventListener("change", () => this.edit(() => { this.node._cardLayout = C.setStandardSize(this.layout, this.size.value); }));
+    this.size = el("select", "", null, "A standard size, one of your own, or Custom to type one");
+    this.size.addEventListener("change", () => this.chooseSize(this.size.value));
+    // Another node, or another tab, may have kept a size since: the list is read again whenever it is opened.
+    for (const type of ["pointerdown", "keydown"]) this.size.addEventListener(type, (e) => { if (!e.repeat) this.readSizes(); });
     this.turn = this.button("\u21c4", "Turn the card: portrait or landscape", () => this.edit(() => { this.node._cardLayout = C.turnCard(this.layout); }));
     const sizeRow = el("div", "itl-card-layout-row");
     sizeRow.append(this.size, this.turn);
-    this.pixels = el("div", "itl-card-hint");
-    this.pixels.style.margin = "4px 0 12px";
+    this.sizeGrid = el("div", "itl-card-layout-size");
+    this.buildSizeInputs();
+    this.pixels = el("div", "itl-card-hint itl-card-layout-info");
+    this.keepSize = this.button("Save as my size\u2026", "Keep this size under a name, for every layout", () => this.sizeJob(() => this.saveSize()));
+    this.dropSize = this.button("Remove from my sizes", "Take this size out of the list. The layouts that have it stay as they are", () => this.sizeJob(() => this.removeSize()));
+    const sizeButtons = el("div", "itl-card-layout-row");
+    sizeButtons.style.margin = "6px 0 14px";
+    sizeButtons.append(this.keepSize, this.dropSize);
 
     this.list = el("div", "itl-card-layout-list");
     this.list.addEventListener("wheel", (e) => {            // the list scrolls first; at its ends the canvas zooms
@@ -198,7 +225,7 @@ class LayoutEditor {
     for (const [kind, [words]] of Object.entries(KIND_LOOK)) kinds.append(new Option(words, kind));
     const addRow = el("div", "itl-card-layout-row");
     addRow.append(kinds, this.button("+ Add", "Put a new field into the middle of the card", () => this.addField(kinds.value)));
-    left.append(label("Card size"), sizeRow, this.pixels, label("Fields", "the top one is in front"), this.list, addRow);
+    left.append(label("Card size"), sizeRow, this.sizeGrid, this.pixels, sizeButtons, label("Fields", "the top one is in front"), this.list, addRow);
 
     this.tools = el("div", "itl-card-layout-tools");
     const check = (text, on, run, title) => {
@@ -210,9 +237,7 @@ class LayoutEditor {
       this.tools.append(l);
       return l;
     };
-    const guides = check("Guides", false, () => {}, "Bleed and safe edge: they come with the next step of the Card Maker");
-    guides.classList.add("off");
-    guides.firstElementChild.disabled = true;
+    check("Guides", true, (on) => { this.guides = on; this.drawCard(); }, "The lines of the bleed, the cut and the safe edge");
     check(`Snap ${SNAP_MM} mm`, true, (on) => { this.snap = on; }, "Dragged boxes land on whole steps of half a millimetre");
     check("Flat sketch", false, (on) => { this.flat = on; this.drawCard(); }, "The boxes as flat colours with their names, without the card");
     this.undo = this.button("\u21b6", "Undo (Ctrl+Z)", () => this.travel("undo"));
@@ -232,12 +257,21 @@ class LayoutEditor {
 
     this.card = el("div", "itl-card-layout-card");
     this.draft = el("div");
+    this.safeLine = el("div", "itl-card-layout-safe");
     this.boxes = el("div");
-    this.card.append(this.draft, this.boxes);
+    this.card.append(this.draft, this.safeLine, this.boxes);
+    this.around = el("div", "itl-card-layout-around");      // the card with its bleed
+    this.around.append(this.card);
+    this.legend = el("div", "itl-card-layout-legend");
+    for (const [words, colour, line] of [["bleed: printed, then cut off", "#e06060", "dashed"], ["cut", "#fff", "solid"], ["keep text inside", "#6fdc8c", "dashed"]]) {
+      const sign = el("i");
+      sign.style.borderTop = `2px ${line} ${colour}`;
+      this.legend.append(sign, words);
+    }
     this.card.addEventListener("pointerdown", (e) => this.grab(e));
     this.warnings = el("div", "itl-card-layout-warn");
     this.settings = el("div", "itl-card-layout-set");
-    right.append(this.tools, this.card, this.warnings, this.settings);
+    right.append(this.tools, this.around, this.legend, this.warnings, this.settings);
     cols.append(left, right);
     this.right = right;
     this.inner.append(cols);
@@ -247,6 +281,133 @@ class LayoutEditor {
     const b = el("button", "itl-card-btn", text, title);
     b.addEventListener("click", run);
     return b;
+  }
+
+  // ----- the card size -----
+  /** The unit Width and Height are shown in. It is the node's, not the layout's, and may come with a workflow. */
+  get unit() {
+    const { cardUnit } = this.node.properties;
+    return UNITS.includes(cardUnit) ? cardUnit : UNITS[0];
+  }
+
+  buildSizeInputs() {
+    // What is no number, or none that is allowed, turns the input red and changes nothing.
+    const input = (title, use) => {
+      const box = el("input", "", null, title);
+      box.inputMode = "decimal";
+      box.addEventListener("input", () => {
+        const value = C.parseNumber(box.value), isGood = value !== null && use(value);
+        box.classList.toggle("bad", !isGood);
+        if (!isGood || !this.layout) return;
+        this.drawPixels();
+        this.drawSettings();                                // its millimetres follow the size of the card
+      });
+      box.addEventListener("change", () => { if (!box.classList.contains("bad")) this.drawSize(); });
+      return box;
+    };
+    const side = (key, title) => input(title, (value) => {
+      const { size } = this.shown(), sides = { width_mm: size.width_mm, height_mm: size.height_mm };
+      sides[key] = roundTo(C.toMm(value, this.unit, size.dpi), 3);
+      if (!C.sizeOk(sides[key], sides[key])) return false;                      // each side by itself: a file may hold a larger one
+      this.edit(() => { this.node._cardLayout = C.setCustomSize(this.layout, sides.width_mm, sides.height_mm); }, "typing");
+      return true;
+    });
+    const margin = (key, title) => input(title, (value) => {
+      if (value < 0) return false;
+      this.edit(() => { this.layout.size[key] = value; }, "typing");
+      return true;
+    });
+    const limits = `From ${C.SIZE_LIMITS_MM.join(" to ")} mm`;
+    this.sides = { width_mm: side("width_mm", limits), height_mm: side("height_mm", limits) };
+    this.margins = {
+      corner_mm: margin("corner_mm", "The radius of the round corners in mm. 0 gives square corners"),
+      bleed_mm: margin("bleed_mm", "The strip around the card, in mm, that is printed and then cut off"),
+      safe_mm: margin("safe_mm", "Text closer to the cut than this, in mm, can be cut into"),
+    };
+    this.unitBox = el("select", "", null, "The unit of Width and Height. Pixels are those of the DPI beside it");
+    this.unitBox.append(...UNITS.map((unit) => option(unit, unit)));
+    this.unitBox.addEventListener("change", () => { this.node.properties.cardUnit = this.unitBox.value; this.drawSize(); });
+    this.dpi = el("select", "", null, "Pixels per inch: the Composer's size \"as in the layout\"");
+    this.dpi.addEventListener("change", () => this.edit(() => { this.layout.size.dpi = Number(this.dpi.value); }));
+    const { width_mm, height_mm } = this.sides, { corner_mm, bleed_mm, safe_mm } = this.margins;
+    for (const [words, box] of [["Width", width_mm], ["Height", height_mm], ["Unit", this.unitBox], ["DPI", this.dpi],
+      ["Corner", corner_mm], ["Bleed", bleed_mm], ["Safe edge", safe_mm], ["", el("span", "", "in mm")]]) {
+      this.sizeGrid.append(el("span", "", words), box);
+    }
+  }
+
+  chooseSize(choice) {
+    const mine = this.sizes.find((s) => choice === `m:${s.name}`);
+    this.edit(() => {
+      const { size } = this.layout;
+      if (choice.startsWith("p:")) this.node._cardLayout = C.setStandardSize(this.layout, choice.slice(2));
+      else if (mine) this.node._cardLayout = C.setOwnSize(this.layout, mine);
+      else this.node._cardLayout = C.setCustomSize(this.layout, size.width_mm, size.height_mm);
+    });
+  }
+
+  /** Read "My sizes" again. What is wrong with the file goes to the status line, but not over what is wrong with the layout. */
+  async readSizes() {
+    let found = this.sizes, problem;
+    try { ({ sizes: found, problem } = C.readSizes(await files.read(SIZES_FILE))); } catch (e) { problem = e.message; }
+    if (problem && this.layout) this.status.say(problem, "warn");
+    this.takeSizes(found);
+  }
+
+  takeSizes(sizes) {
+    if (C.writeSizes(sizes) === C.writeSizes(this.sizes)) return;               // the open list is left alone when nothing is new
+    this.sizes = sizes;
+    this.drawSize();
+  }
+
+  // Save or remove a size. What goes wrong is said, and the layout stays as it is.
+  async sizeJob(run) {
+    try { await run(); } catch (e) { this.status.say(e.message, "error"); }
+  }
+
+  /** The sizes in the file now, or null when a person rather keeps a file that can be read only in part, or not at all. */
+  async sizesToChange(anchor) {
+    const { sizes, problem } = C.readSizes(await files.read(SIZES_FILE));
+    const isFine = !problem || await ask(anchor, `${problem} Writing it now keeps only the sizes that can be read.`, ["Write it", "Cancel"]) === "Write it";
+    return isFine ? sizes : null;
+  }
+
+  async writeSizes(change) {
+    const sizes = change(C.readSizes(await files.read(SIZES_FILE)).sizes);       // read afresh: a question may have been open for long
+    await files.write(SIZES_FILE, C.writeSizes(sizes));
+    this.takeSizes(sizes);
+  }
+
+  // Name the size of the layout, if it still is the one that was meant.
+  nameSize({ width_mm, height_mm }, name) {
+    const size = this.layout?.size;
+    if (size?.width_mm !== width_mm || size.height_mm !== height_mm) return;
+    this.edit(() => { this.node._cardLayout = C.setOwnSize(this.layout, { name, width_mm, height_mm }); });
+  }
+
+  async saveSize() {
+    const size = this.shown().size, { width_mm, height_mm } = size, sides = (s) => `${roundTo(s.width_mm, 2)} x ${roundTo(s.height_mm, 2)} mm`;
+    if (!C.sizeOk(width_mm, height_mm)) throw new Error(`A size can be kept when each side is from ${C.SIZE_LIMITS_MM.join(" to ")} mm.`);
+    const name = await askName(this.keepSize, "Name of this size", "My card");
+    if (name === null) return;
+    if (C.cutText(name, C.MOST_SIZE_NAME)[1]) throw new Error(`The name of a size can have at most ${C.MOST_SIZE_NAME} characters.`);
+    if (C.isSizeNameTaken(name)) throw new Error(`"${name}" is a name of the size list itself. Take another name.`);
+    const sizes = await this.sizesToChange(this.keepSize);
+    if (!sizes) return;
+    const same = sizes.find((s) => s.name === name);
+    if (!same && sizes.length >= C.MOST_SIZES) throw new Error(`sizes.json can hold at most ${C.MOST_SIZES} sizes. Remove one first.`);
+    if (same && await ask(this.keepSize, `"${name}" exists already, ${sides(same)}. Overwrite it?`, ["Overwrite", "Cancel"]) !== "Overwrite") return;
+    await this.writeSizes((now) => C.addSize(now, name, width_mm, height_mm));
+    this.nameSize(size, name);
+    this.status.say(`Saved in sizes.json: ${name}, ${sides(size)}. It is now in the list for every layout.`, "ok");
+  }
+
+  async removeSize() {
+    const { size } = this.shown(), { name } = size;
+    if (!await this.sizesToChange(this.dropSize)) return;
+    await this.writeSizes((now) => C.removeSize(now, name));
+    if (this.layout?.size.name === name) this.nameSize(size, "Custom");
+    this.status.say(`"${name}" removed from sizes.json. This layout keeps its size as a custom size.`, "ok");
   }
 
   // ----- the layout -----
@@ -431,24 +592,52 @@ class LayoutEditor {
   }
 
   drawSize() {
-    const layout = this.shown(), standard = C.standardSize(layout), [w, h] = C.cardPx(layout);
-    this.size.replaceChildren(...C.STANDARD_SIZES.map((s) => new Option(`${s.name} ${s.width_mm} x ${s.height_mm} mm`, s.key)));
-    if (!standard) {
-      const own = new Option(C.sizeLabel(layout), "own");
-      own.disabled = true;
-      this.size.append(own);
+    const layout = this.shown(), { size } = layout, choice = C.sizeChoice(layout, this.sizes);
+    const group = (words, options) => { const g = el("optgroup"); g.label = words; g.append(...options); return g; };
+    const entry = (s, value) => option(`${s.name} ${roundTo(s.width_mm, 2)} x ${roundTo(s.height_mm, 2)} mm`, value);
+    this.size.replaceChildren(
+      group("Standard sizes", C.STANDARD_SIZES.map((s) => entry(s, `p:${s.key}`))),
+      group("My sizes (sizes.json)", this.sizes.length ? this.sizes.map((s) => entry(s, `m:${s.name}`)) : [option("none yet", "none", true)]),
+      option("Custom\u2026", "custom"));
+    this.size.value = choice;
+    this.turn.classList.toggle("on", size.width_mm > size.height_mm);
+    const show = (input, value) => { input.value = value; input.classList.remove("bad"); };
+    for (const [key, input] of Object.entries(this.sides)) {
+      show(input, roundTo(C.fromMm(size[key], this.unit, size.dpi), this.unit === "in" ? 3 : 2));
+      input.disabled = choice !== "custom";
     }
-    this.size.value = standard?.key ?? "own";
-    this.turn.classList.toggle("on", layout.size.width_mm > layout.size.height_mm);
-    this.pixels.textContent = `${w} x ${h} px at ${layout.size.dpi} dpi`;
+    for (const [key, input] of Object.entries(this.margins)) show(input, size[key]);
+    this.unitBox.value = this.unit;
+    this.dpi.replaceChildren(...(DPIS.includes(size.dpi) ? DPIS : [...DPIS, size.dpi]).map((dpi) => option(dpi, dpi)));
+    this.dpi.value = size.dpi;
+    this.keepSize.style.display = choice === "custom" ? "" : "none";
+    this.dropSize.style.display = choice.startsWith("m:") ? "" : "none";
+    this.drawPixels();
+  }
+
+  /** How many pixels the card has, without and with its bleed. */
+  drawPixels() {
+    const layout = this.shown(), cut = C.cardPx(layout), whole = C.cardPx(layout, null, { bleed: true });
+    this.pixels.replaceChildren(el("div", "", `${cut.join(" x ")} px at ${layout.size.dpi} dpi`),
+      el("div", "", `with bleed ${whole.join(" x ")} px`),
+      el("div", "", Math.max(...whole) > SLOW_PX ? `Above ${SLOW_PX} px a run gets slow.` : ""));
   }
 
   /** The draft, the boxes over it, and what is wrong with the card. */
   drawCard() {
     const layout = this.shown(), { cards, index } = this.node._cardSample, card = cards[index] ?? {};
     const [mw, mh] = [layout.size.width_mm, layout.size.height_mm];
-    const grow = Math.max(0.5, (this.right.clientWidth || CARD_ROOM[0] + 60) / (CARD_ROOM[0] + 60));
-    const width = Math.round(mw * Math.min(CARD_ROOM[0] / mw, CARD_ROOM[1] / mh) * grow);
+    const room = this.right.clientWidth || CARD_ROOM[0] + 60, grow = Math.max(0.5, room / (CARD_ROOM[0] + 60));
+    // A bleed wider than the card is drawn as wide as the card. The card gets smaller when there is no room for both.
+    const bleed = this.guides ? Math.min(layout.size.bleed_mm / mw, 1) : 0, safe = layout.size.safe_mm / mw;
+    const width = Math.round(Math.min(mw * Math.min(CARD_ROOM[0] / mw, CARD_ROOM[1] / mh) * grow, room / (1 + 2 * bleed)));
+    this.around.style.width = width + "px";
+    this.around.style.padding = bleed * width + "px";
+    this.around.classList.toggle("bleed", bleed > 0);
+    this.around.classList.toggle("guides", this.guides);
+    this.legend.style.display = this.guides ? "" : "none";
+    this.safeLine.style.inset = safe * width + "px";
+    this.safeLine.style.display = this.guides && safe > 0 && safe * 2 < Math.min(1, mh / mw) ? "" : "none";
     this.card.style.width = width + "px";
     this.card.style.height = width * mh / mw + "px";
     this.card.classList.toggle("flat", this.flat);
@@ -464,7 +653,7 @@ class LayoutEditor {
   }
 
   drawBoxes() {
-    const { fields } = this.shown(), place = (node, [x, y, w, h]) => {
+    const layout = this.shown(), { fields } = layout, place = (node, [x, y, w, h]) => {
       Object.assign(node.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%" });
       return node;
     };
@@ -476,9 +665,14 @@ class LayoutEditor {
         box.style.background = KIND_LOOK[field.kind][1] + "66";
         box.append(el("span", "", fieldName(field)));
       }
-      return [box];
+      if (!C.crossesSafeEdge(field, layout)) return [box];
+      const near = el("div", "itl-card-layout-near"), [x, y, w] = field.box;            // in the corner of the box, never outside the card
+      near.style.left = `clamp(0px, ${(x + w) * 100}% - 11px, 100% - 11px)`;
+      near.style.top = `clamp(0px, ${y * 100}%, 100% - 11px)`;
+      return [box, near];
     });
     const field = fields[this.chosen];
+    if (this.near) this.near.hidden = !field || !C.crossesSafeEdge(field, layout);
     if (field && !field.hide) {                             // over all boxes; the handle never outside the card
       const handle = el("div", "itl-card-layout-handle"), [x, y, w, h] = field.box;
       handle.style.left = `clamp(0px, ${(x + w) * 100}% - 7px, 100% - 11px)`;
@@ -535,6 +729,7 @@ class LayoutEditor {
   // ----- the settings of the chosen field -----
   drawSettings() {
     const layout = this.shown(), field = layout.fields[this.chosen], rows = [];
+    this.near = el("div", "itl-card-hint wide near", "Closer to the cut than the safe edge.");
     const row = (label, ...content) => rows.push(el("span", "", label), ...content);
     if (!field) {
       if (this.layout && !layout.fields.length) {
@@ -568,7 +763,7 @@ class LayoutEditor {
       input.inputMode = "decimal";
       input.value = value;
       input.addEventListener("input", () => {
-        const v = number(input.value), good = v !== null && isAllowed(v);
+        const v = C.parseNumber(input.value), good = v !== null && isAllowed(v);
         input.classList.toggle("bad", !good);
         if (good) use(v);
       });
@@ -629,6 +824,8 @@ class LayoutEditor {
       label.addEventListener("change", () => { if (!label.querySelector(".bad")) this.showBox(field); });
     }
     row("Box, mm", four(...this.boxInputs));
+    this.near.hidden = !C.crossesSafeEdge(field, layout);
+    rows.push(this.near);
     const turns = [0, 90, 180, 270], turn = field.rotate ?? 0;
     row("Turn", select("rotate", (turns.includes(turn) ? turns : [...turns, turn]).map((a) => [a, a]), turn, (v) => Number(v) || null));
     const columns = C.layoutColumns(layout);
@@ -716,6 +913,7 @@ app.registerExtension({
       node.properties.cardFile ??= { name: C.STARTERS[0], origin: "starter" };      // what layout_json starts with
       editor.rebuild();
       editor.files.reload();
+      editor.readSizes();
       // Only a new node: a loaded or pasted one keeps its saved size.
       requestAnimationFrame(() => {
         if (!node._cardConfigured && node.size[0] < DEFAULT_WIDTH) node.setSize([DEFAULT_WIDTH, node.size[1]]);
@@ -728,6 +926,7 @@ app.registerExtension({
       requestAnimationFrame(() => {
         this._cardLayoutEditor?.rebuild();
         this._cardLayoutEditor?.files.reload();
+        this._cardLayoutEditor?.readSizes();
       });
     });
   },
