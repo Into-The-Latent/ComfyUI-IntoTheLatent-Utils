@@ -424,3 +424,13 @@ Reason: `sizesToChange` reads the file and asks; `writeSizes` then reads it a se
 - [ ] **D3: A comment on pull request 34** with what this task changed and the test output. No new pull request, no merge.
 
 **Known and left:** Python and JavaScript read a `sizes.json` differently when it holds a whole number of 5,000 digits or a value nested 3,000 deep (Python calls the whole file no JSON, the browser leaves out only that entry); only the browser reads this file. `to_mm` and `from_mm` with a dpi of 0 or a number near the limit of a float differ too; no layout that was read can hold such values. An API prompt saved before this branch has no `edge` and is refused; the node is not released.
+
+---
+
+### Task 7: Where plan 03 ended (done)
+
+A record, not work to do. Task 6 was built on 2026-12-22 and checked by the planning session: 514 tests green, the checks in Node and the tests inside ComfyUI pass, the on-screen points were typed with real keys on the BenQ. There was no second full review: Task 6 carried out the review's own findings.
+
+**Open, handed to plan 04:** the number fields in a field's settings of the Layout editor (box in mm, largest and smallest text size) still take a number on the way to a refused one. The shared file says how typed fields behave; plan 04 builds the helper and moves these fields to it.
+
+**Known and left:** pressing Enter does not count as leaving a field; a line close to the card's edge shows twice in a mirrored bleed; no printed card was checked.

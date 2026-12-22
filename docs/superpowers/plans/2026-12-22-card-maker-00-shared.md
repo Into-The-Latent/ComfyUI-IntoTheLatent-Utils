@@ -341,6 +341,29 @@ def crosses_safe_edge(field: dict, layout: dict) -> bool    # a text, text block
   with it. Plan 07 takes the bleed in pixels from `bleed_px`, never by rounding the whole size.
 - The Composer's inputs end with `edge` (`cut size`, `with bleed`).
 
+**What the build and the review of plan 03 settled** (merged 2026-12-22):
+
+- **A typed number that is refused changes nothing.** A field remembers the value it had when it got the focus. While
+  typing, a text that is allowed is taken at once; a text that is not allowed turns the field red and puts the
+  remembered value back; a field left with a refused text shows the value again. One edit of a field is one step of
+  undo, made when the field is left (`blur`; `change` does not fire when the text ends as it began). The size fields
+  of the Layout editor work this way (`buildSizeInputs` in `web/js/card_layout.js`).
+  **Still open:** the number fields in a field's settings of the Layout editor (the box in mm, largest and smallest
+  text size) do not: typing `500` takes `50` on the way. Plan 04 builds one helper for typed numbers in
+  `web/js/card_ui.js`, uses it for the Deckbuilder and moves these fields to it.
+- **Check typed fields with typed keys.** A test browser's `fill()` sets the whole value at once and hides what
+  happens on the way to it. Use `press_sequentially` or `keyboard.type`.
+- **Before a shared file is written, it is read again,** and a problem the person was not asked about stops the write
+  with a sentence (`sizes.json`; the file bar does the same for layouts).
+- **`sizes.json`:** at most 100 sizes, names of at most 60 characters, sides from 20 to 300 mm; `Custom` and the names
+  of the standard sizes are left out when the file is read. Its path is a fixed text in the code.
+- **Units and limits:** a layout file always holds millimetres; `node.properties.cardUnit` is only how numbers are
+  shown, and only `mm`, `in`, `px` are taken from a workflow.
+- **Known differences between Python and JavaScript, left:** a `sizes.json` with a whole number of 5,000 digits or a
+  value nested 3,000 deep (Python calls the file no JSON, the browser leaves out the entry; only the browser reads the
+  file); `to_mm` and `from_mm` with a dpi of 0 or numbers near the limit of a float.
+- **A text turned by another angle than a quarter turn** is not checked against the safe edge.
+
 ### Plan 04
 ```python
 def read_csv(text: str) -> list[dict[str, str]]
