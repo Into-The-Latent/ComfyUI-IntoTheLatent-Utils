@@ -50,7 +50,15 @@ _BOLD3_SRC = rf"\*\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*\*"
 _BOLD_SRC = rf"\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*"
 _ITALIC_SRC = rf"\*({_EDGE}(?:(?:\*\*|[^*\n])*?{_EDGE})??)\*(?!\*)"
 _ICON_SRC = r"\{([^{}]*[^{} \t\u00a0][^{}]*)\}"
-_MARK = re.compile("|".join((_BOLD3_SRC, _BOLD_SRC, _ITALIC_SRC, _ICON_SRC)))
+# The outer marks of a paragraph. A mark of the other kind inside may touch their edge ("**Pay *one***",
+# "*She said **no***"), and bold words do not run over another pair of stars ("**Swift. **Deals **2**" has one
+# bold word, the 2). Italic is tried before bold, so "***No**, she said.*" is italic. The three patterns above
+# take the inner marks away afterwards (_BOLD_IN, _ITALIC_IN).
+_OUTER_BOLD_SRC = (rf"\*\*((?:\*(?=[^*\n]*{_EDGE}\*(?!\*)))?{_EDGE}"
+                   rf"(?:(?:\*(?!\*)|[^*\n])*?(?:\*{_EDGE}(?:[^*\n]*?{_EDGE})??\*|{_EDGE}))??)\*\*")
+_OUTER_ITALIC_SRC = (rf"\*((?:\*\*(?=[^*\n]*{_EDGE}\*\*))?{_EDGE}"
+                     rf"(?:(?:\*\*|[^*\n])*?(?:\*\*{_EDGE}(?:[^*\n]*?{_EDGE})??\*\*|{_EDGE}))??)\*(?!\*)")
+_MARK = re.compile("|".join((_BOLD3_SRC, _OUTER_ITALIC_SRC, _OUTER_BOLD_SRC, _ICON_SRC)))
 _ICON = re.compile(_ICON_SRC)
 _BOLD_IN = re.compile(_BOLD3_SRC + "|" + _BOLD_SRC)
 _ITALIC_IN = re.compile(_ITALIC_SRC)
@@ -356,10 +364,10 @@ def _marked_parts(paragraph):
     for m in _MARK.finditer(paragraph):
         if m.start() > at:
             parts.append(("text", paragraph[at:m.start()]))
-        if m.group(1) is not None or m.group(2) is not None:
-            parts.append(("bold", _ITALIC_IN.sub(lambda inner: inner.group(1), m.group(1) or m.group(2))))
-        elif m.group(3) is not None:
-            parts.append(("italic", _BOLD_IN.sub(lambda inner: inner.group(1) or inner.group(2), m.group(3))))
+        if m.group(1) is not None or m.group(3) is not None:        # groups: three stars, italic, bold, icon
+            parts.append(("bold", _ITALIC_IN.sub(lambda inner: inner.group(1), m.group(1) or m.group(3))))
+        elif m.group(2) is not None:
+            parts.append(("italic", _BOLD_IN.sub(lambda inner: inner.group(1) or inner.group(2), m.group(2))))
         else:
             parts.append(("icon", m.group(4).strip(_NAME_EDGE)))
         at = m.end()
