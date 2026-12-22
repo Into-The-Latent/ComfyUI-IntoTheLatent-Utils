@@ -552,7 +552,7 @@ node shows them when they are done.
 | `oracle-deck` | Tarot, 70 x 120 mm | one picture from edge to edge with a title and its meaning |
 | `stat-battle` | Poker, 63.5 x 88.9 mm | comparing stats, drawn as bars |
 | `party-quiz` | Poker turned, 88.9 x 63.5 mm | a question, and the answer upside down |
-| `monster-battle` | Poker, 63.5 x 88.9 mm | monsters with hit points and a list of attacks |
+| `monster-battle` | Poker, 63.5 x 88.9 mm | monsters with a life total and a list of attacks |
 
 #### Inputs and outputs
 
@@ -578,7 +578,7 @@ A card is a list of columns and texts. Which columns there are is up to the layo
 ```json
 {"id": "101", "frame": "frame-ember", "art": "cinderwing-drake", "name": "Ash Hatchling",
  "cost": "{1}{ember}", "type": "Beast · Drake", "power": "2", "guard": "1",
- "rules": "**Swift.** When it enters, pay {ember} to draw a card.\n*Small teeth, large plans.*"}
+ "rules": "**Swift.** When it lands, pay {ember} to draw a card.\n*Small teeth, large plans.*"}
 ```
 
 `art` and `frame` name a picture that comes with the pack (in `web/cards/samples/`, without its ending),
@@ -594,8 +594,12 @@ unless a picture is wired in.
 | `{3}`, `{X}` | a number on a disc, for costs |
 | `\n` in JSON | a new paragraph |
 
+A star only marks words when it stands right next to them: `2 * 3` stays as you typed it, `2*3*4` would set
+the 3 in italics. Bold words inside italic ones (or the other way round) take the outer style.
+
 A text that is too long gets smaller until it fits its box. When it does not fit at the smallest size the
-layout allows, it is cut there and the report says so.
+layout allows, it is cut there and the report says so. A line breaks only at a space, so `**Swift**.` and
+`{ember}{ember}:` stay together.
 
 #### The layout file
 

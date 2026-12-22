@@ -169,6 +169,7 @@ def card_label(card: dict, index: int) -> str               # the name shown in 
 # measure(kind: str, text: str, px: float) -> float         # width in px; kinds "text", "bold", "italic"
 def half_up(x: float) -> int                                # floor(x + 0.5); JS: Math.round. Every rounding in card_core uses it
 def stat_part(text: str) -> float | None                    # a stat as a part of its bar, 0..1; None when it is no number
+def field_filled(field: dict, card: dict) -> bool           # a column the field takes holds more than spaces
 LINE_HEIGHT = 1.2; PARAGRAPH_GAP = 0.45; FLAVOUR_GAP = 0.8  # of a text block, in em
 SMALLEST_LINE_PX = 4                                        # a single line is never set smaller
 def unit_width(unit: tuple[str, str], px: float, measure, ink: bool = False) -> float   # ink: without the trailing space
@@ -211,7 +212,8 @@ fixes from the review) brings the code for the points that Tasks 1 to 7 did not 
   right inside them: `2 * 3 * 4` stays as written. `***x***` is bold. Bold words have the larger of 700 and the
   field's weight. A mark ends at the first place it can, so `**2** damage to **each**` is two bold words. A mark
   inside the other kind is dropped and the outer one wins: `*Deals **2** damage.*` is italic as a whole, and flavour
-  text. The patterns in `card_core.py` name their characters (no `\s`, no `.`) and work unchanged in JavaScript;
+  text; the inner mark may touch the outer one's edge (`*She said **no***`). Bold words do not run over another
+  pair of stars. The patterns in `card_core.py` name their characters (no `\s`, no `.`) and work unchanged in JavaScript;
   the list `parse_runs` in `tests/card_cases.json` pins them, and the JavaScript check reads that list too.
 - **A wrong value in a layout stops when the layout is read,** with a sentence that names the field and the key:
   colours and fills, `scale` (above 0, at most 2), `weight` (1 to 1000), `max` and `min` (above 0), `lineW`,

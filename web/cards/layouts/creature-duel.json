@@ -78,10 +78,12 @@
     {
       "kind": "text",
       "takes": "[id] · Latent Realms · art: AI",
-      "box": [0.085, 0.905, 0.56, 0.034],
+      "box": [0.32, 0.897, 0.355, 0.034],
       "font": "body",
+      "align": "right",
       "color": "#1d150c",
-      "scale": 0.6
+      "scale": 0.6,
+      "showIf": "power"
     }
   ]
 }
