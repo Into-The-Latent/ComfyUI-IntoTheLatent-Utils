@@ -251,25 +251,68 @@ fixes from the review) brings the code for the points that Tasks 1 to 7 did not 
 - **`Pictures.folders` is kept but not read** until plan 05.
 
 ### Plan 02
+As built (merged 2026-12-22). Read the files for the details; these are the names later plans use.
 ```js
-// web/js/card_core.js: twins of plan 01's card_core.py, and
+// web/js/card_core.js: twins of plan 01's card_core.py (same names in camelCase, readers give { ok, layout | deck } or { ok: false, error }), and
 export function writeLayout(layout)            // -> pretty JSON text, number lists on one line
-export function safeName(text)                 // a file-safe name, as tplSafe in ideogram4_prompt_builder.js
+export function safeName(text)                 // a name a file may be written under: no / \ : * ? " < > | %, no ".json", at most 80 characters
+export const isSafeName                        // (name) -> true for a text that safeName leaves as it is: the only names a file is WRITTEN under
+export const isListedName                      // (name) -> true for a file of the folder that may be read and removed (no / \ % : and no control character)
 export function sameJson(a, b)                 // true when two JSON texts hold the same value
 export const STANDARD_SIZES                    // [{ key, name, width_mm, height_mm }] the six of issue 2
+export function standardSize({ size }) / sizeLabel(layout) / setStandardSize(layout, key) / turnCard(layout)
+export const boxToMm, mmToBox                  // (box, layout) -> [x, y, w, h] in mm, and back
+export function moveBox(box, dx, dy)           // moving keeps the size; a box smaller than the card stays on it, a larger one keeps covering it
+export function holdBox(box)                   // for the resize handle: on the card, not smaller than 2 % x 1.5 %
+export function snapBox(box, layout, stepMm) / newField(kind, layout) / makeHistory(limit)
+export function wordGroups(runs)               // what stands together without a space
+export function cutText(text, most)            // a shown text is cut at MOST_SHOWN characters, with a warning
+export const MOST_TEXT_PX = 500, MOST_FIELDS = 200, MOST_CHARS = 2000, MOST_SHOWN = 4000     // the limits read_layout has too
+export const STARTERS, STARTER_DECKS, SAMPLE_NAMES, PACK_FONTS      // what the pack ships under web/cards/
 // web/js/card_ui.js
-export function el(tag, cls, text, title)
+export function el(tag, cls, text, title)      // text from a file goes through textOf; never innerHTML
 export function injectStyle(id, css)
-export function assetUrl(rel)                  // URL of a file under web/cards/, from import.meta.url
-export async function loadFonts(layout)        // registers the layout's font files with document.fonts
-export function popover(anchor, content, width)   // -> { close }, closes on a click outside and on Escape
+export const assetUrl                          // (rel) -> URL of a file under web/cards/
+export async function loadFonts(layout)        // registers the layout's font files with document.fonts; call it before drawCard
+export function fontFamily(layout, role, italic, weight) / missingFont(layout, role, italic, weight)
+export function popover(anchor, content, width, onClose)   // -> { close }, closes on a click outside and on Escape
+export function ask(anchor, question, answers) / askName(anchor, question, proposal)   // -> Promise
+export const isAsking                          // () -> true while a question is open: an editor's keys must rest then
 export function statusLine(parent)             // -> { say(text, kind) }
-export const files                             // { list(dir), read(path), write(path, text), remove(path) } over userdata
-export function fileBar(opts)                  // -> { el, setName(name), setDirty(bool) }; opts: see plan 02 task 3
+export function claimKey(e)                    // keeps a key from ComfyUI (its undo is wrapped once, inside a try)
+export const files                             // { list(dir), read(path), write(path, text), remove(path) } over userdata; read gives null for a missing file and throws for any other failure
+export function fileBar(opts)                  // -> { el, name(), setName(name, origin), refresh(), reload() }
+        // opts as in plan 02 task 3, plus starterNames (names no file of one's own may take). Call refresh() after every change of
+        // the text and reload() after a workflow has loaded. importers[0].read also checks every file the bar opens or saves.
+        // describe(text) throws an Error with a sentence for a file it cannot read; the list then says "cannot be read".
 // web/js/card_draw.js
 export function drawCard(root, layout, card, width, pictures)  // -> warnings; pictures: { url(column, name), iconUrl(name) }
-// web/js/card_layout.js keeps the layout on the node as node._cardLayout (the parsed object)
+export const samplePictures
+// web/js/card_layout.js keeps on the node: node._cardLayout (the layout object, null while the text cannot be read),
+// node._cardSample = { cards, index } (reset whenever a layout is opened or loaded), node._cardLayoutEditor.drawCard()
 ```
+
+**What the build and the two reviews of plan 02 settled** (2026-12-22):
+
+- **A file is written only under a name that passes `isSafeName`,** and one function builds every path. What comes
+  with a workflow (`node.properties.cardFile`) is not trusted: a name or origin that does not pass makes Save ask for a
+  name. A percent sign cannot stay in a name, because ComfyUI decodes such a name a second time. Every later file bar
+  (decks, plan 04) goes through the same `fileBar`; do not build paths anywhere else.
+- **Before a Save over one's own file the bar reads it** and asks when it holds another text than this node last read
+  or wrote.
+- **Limits in a layout, the same in Python and JavaScript:** `max` and `min` at most 500, `lineW` and `borderW` at most
+  200, `radius` at most 100, every number of a box from -4 to 4, at most 200 fields, `takes`, `showIf`, `label` and a
+  field's `name` at most 2,000 characters, a card side at most 2000 mm, at most 2400 dpi. A whole number too large
+  for a float is no number. `NaN` and `Infinity` are no JSON.
+- **A shown text is cut at 4,000 characters** with a warning (not a picture's file name).
+- **`fit_line` jumps near the size that fits, but never below 64 px,** and then steps as before. Below 64 px a font's
+  widths grow in whole-pixel steps, and a jump there gave other results than the plain loop.
+- **Known and left:** a text block at the limits (a whole card, `max` 500, thousands of characters) takes seconds to
+  fit, in both languages. A small picture of a card (a preview in a list) should not search for text sizes at all;
+  plan 04 does that when it builds the deck list.
+- **In the editor:** moving a box keeps its size (`moveBox`); the resize handle uses `holdBox`; a typed width or height
+  may be up to 2. Plan 03 decides how far a box may leave the card for the bleed.
+- **An empty `deck` on the Composer** with a wired layout makes one empty card, until the Deckbuilder exists.
 ```python
 # nodes/card_nodes.py
 class ITLCardLayout(io.ComfyNode)        # input layout_json (hidden STRING); output "layout" STRING

@@ -793,3 +793,11 @@ t("a file that is there may be opened and removed unless its name could leave th
 - [ ] **D2: Add a comment to pull request 33** that lists what this task changed, with the test output. No new pull request, no merge.
 
 **Left as it is, on purpose:** a card of 2000 x 2000 mm at 2400 dpi is refused by the Composer's own memory check, not by the reader; 5,000 gradient stops and 10,000 characters in a column that is not drawn do no harm; a whole number of 5,000 digits under a key the layout does not know is refused by Python and read as `null` by the browser (no file a person writes has one).
+
+---
+
+### Task 11: Where plan 02 ended (done)
+
+A record, not work to do. Task 10 was built on 2026-12-22 and checked by the planning session: the line fitting in the repo gives what the plain loop gives in 40,000 random cases with two measures and in 1,200 with a real font; the sample cards are pixel for pixel what they were; the limits refuse with a sentence; the on-screen points passed on the BenQ. There was no third full review: Task 10 carried out the second review's own findings against fixed checks.
+
+**Known and left:** a text block at the limits (a whole card, `max` 500, thousands of characters) takes seconds to fit in both languages (about 17 s in the browser at the worst). `fit_block` tries every quarter pixel from the top; a faster search that keeps the result was not built, because the last "same result, only faster" change (`fit_line` in Task 9) was wrong for small text. It needs a file made to be slow. Plan 04 makes the small pictures of a list draw without the search.
