@@ -28,7 +28,7 @@ import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, assetUrl, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, popover, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard } from "./card_draw.js";
-import { deckPictures, entryOf, fileUrl, partOf, pickFiles, pickFolder, rememberFolder, rereadFolder, uploadPictures } from "./card_pictures.js";
+import { deckPictures, entryOf, fileUrl, isSameFolder, missingCopies, partOf, pickFiles, pickFolder, rememberFolder, rereadFolder, uploadPictures } from "./card_pictures.js";
 import { downstreamNodes, flowOf, isRoot, rootGraph } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
@@ -254,6 +254,7 @@ const counted = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const COLUMN_LABELS = { art: "Art", frame: "Frames", icons: "Icons" };
 const labelOf = (column) => (Object.hasOwn(COLUMN_LABELS, column) ? COLUMN_LABELS[column] : C.quoted(column.charAt(0).toUpperCase() + column.slice(1)));
 const folderWord = (column) => (column === "frame" ? "frames" : "art");       // as in the sentence of drawCard
+const shownFolder = (name) => C.cutText(name, C.MOST_FOLDER_NAME)[0];         // the name of a folder as a deck keeps it
 
 /** A small picture, loaded when it comes into sight; without an address the words instead. */
 function setThumb(box, url, words = "") {
@@ -828,40 +829,57 @@ class DeckEditor {
     }
   }
 
-  async chooseFolder(column) {
-    const { deck } = this, picked = await this.askFolder();
-    if (!picked || deck !== this.deck) return;
-    const subfolder = C.pictureSubfolder(this.placeName(), column, picked.folder);
-    await rememberFolder(subfolder, picked.handle);
-    await this.bringIn(deck, column, picked.files, { folder: picked.folder, subfolder });
+  /** Pictures are chosen, read and copied by one at a time: until `run` is done, no other can start. What it throws is said. */
+  async reading(run) {
+    if (this.isReading) return;
+    this.isReading = true;
+    this.drawFolders();
+    try { await run(); } catch (e) { this.status.say(e.message, "error"); } finally {
+      this.isReading = false;
+      this.drawFolders();
+    }
+  }
+
+  /** The same folder as before is read again. Another one takes its place, and the list starts anew. */
+  chooseFolder(column) {
+    return this.reading(async () => {
+      const { deck } = this, picked = await this.askFolder();
+      if (!picked || deck !== this.deck) return;
+      const old = partOf(deck, column), { folder, files, handle } = picked;
+      const isSame = old !== null && (await isSameFolder(old.subfolder, handle) ?? shownFolder(folder) === old.folder);
+      const subfolder = isSame ? old.subfolder : C.pictureSubfolder(this.placeName(), column, folder);
+      await this.bringIn(deck, column, files, { folder, subfolder, handle }, { isOther: old !== null && !isSame });
+    });
   }
 
   /** Read the folder of a column again. Its pictures stay where they are, whatever the deck or the folder is called now. */
-  async readAgain(column) {
+  readAgain(column) {
     const { deck } = this, part = partOf(deck, column);
-    if (!part) { await this.chooseFolder(column); return; }
-    let found = await rereadFolder(part.subfolder);
-    if (found === "ask") {
-      found = await this.askFolder();
-      if (found) await rememberFolder(part.subfolder, found.handle);
-    }
-    if (found && deck === this.deck) await this.bringIn(deck, column, found.files, { folder: found.folder, subfolder: part.subfolder });
+    if (!part) return this.chooseFolder(column);
+    return this.reading(async () => {
+      let found = await rereadFolder(part.subfolder);
+      if (found === "ask") found = await this.askFolder();
+      if (found && deck === this.deck) await this.bringIn(deck, column, found.files, { ...found, subfolder: part.subfolder });
+    });
   }
 
-  async addPictures(column) {
-    const { deck } = this, picked = await pickFiles();
-    if (!picked.length || deck !== this.deck) return;
-    const folder = column === "frame" ? "frames" : column;
-    const place = partOf(deck, column) ?? { folder, subfolder: C.pictureSubfolder(this.placeName(), column, folder) };
-    await this.bringIn(deck, column, picked, place, { isWhole: false });
+  addPictures(column) {
+    return this.reading(async () => {
+      const { deck } = this, picked = await pickFiles();
+      if (!picked.length || deck !== this.deck) return;
+      const folder = column === "frame" ? "frames" : column;
+      const place = partOf(deck, column) ?? { folder, subfolder: C.pictureSubfolder(this.placeName(), column, folder) };
+      await this.bringIn(deck, column, picked, place, { isWhole: false });
+    });
   }
 
   /**
    * Copy the pictures of a folder into ComfyUI and let a column take its pictures from there. Of a folder only new and
-   * changed ones are copied; single pictures (`isWhole` false) all are. A picture that fails is named and the rest goes on.
+   * changed ones are copied, and the ones whose copy is missing; single pictures (`isWhole` false) all are. The pictures of
+   * another folder than before (`isOther`) are the whole list. A picture that fails is named and the rest goes on.
    */
-  async bringIn(deck, column, picked, { folder, subfolder }, { isWhole = true } = {}) {
-    const old = partOf(deck, column), known = old?.subfolder === subfolder ? old.files : [], notes = [];
+  async bringIn(deck, column, picked, { folder, subfolder, handle = null }, { isWhole = true, isOther = false } = {}) {
+    const old = partOf(deck, column), known = old && !isOther ? old.files : [], notes = [];
     const good = picked.filter((file) => C.isPictureName(file.name)), odd = picked.filter((file) => !C.isPictureName(file.name));
     if (odd.length) notes.push(`${counted(odd.length, "picture")} left out, because the name cannot be used: ${firstThree(odd.map((f) => C.quoted(f.name)))}.`);
     const names = new Set(known.map((file) => file.name));
@@ -876,37 +894,39 @@ class DeckEditor {
       this.status.say(`A deck can have at most ${MOST_FOLDERS} folders with pictures.`, "warn");
       return;
     }
-    const plan = C.reread(known, taken.map(entryOf)), unchanged = isWhole ? plan.unchanged : [];
-    const skipped = new Set(unchanged.map((file) => file.name)), wanted = taken.filter((file) => !skipped.has(file.name));
+    const plan = C.reread(known, taken.map(entryOf)), missing = isWhole ? await missingCopies(plan.unchanged, subfolder) : [];
+    const read = C.withMissing(plan, missing), skipped = new Set(isWhole ? read.unchanged.map((file) => file.name) : []);
     const isOver = () => this.isGone || deck !== this.deck;
-    this.isReading = true;
-    this.drawFolders();
-    let done;
-    try {
-      done = await uploadPictures(wanted, subfolder, (count, total) => {
-        if (!isOver()) this.status.say(`Uploading ${count + 1} of ${total}\u2026`);
-        return !isOver();
-      });
-    } finally {
-      this.isReading = false;
-      this.drawFolders();
-    }
+    const { entries, failed } = await uploadPictures(taken.filter((file) => !skipped.has(file.name)), subfolder, (count, total) => {
+      if (!isOver()) this.status.say(`Uploading ${count + 1} of ${total}\u2026`);
+      return !isOver();
+    });
     if (isOver()) {
       if (!this.isGone) this.status.say("Another deck was opened, so the pictures were not taken into it.", "warn");
       return;
     }
-    const { entries, failed } = done, now = C.reread(known, [...unchanged, ...entries]);
+    // The deck may have changed while the pictures were copied: what is in the list of this place now stays in it.
+    const now = partOf(deck, column), before = new Set(isOther ? old.files.map((file) => file.name) : []);
+    const there = now?.subfolder === subfolder ? now.files.filter((file) => !before.has(file.name)) : [];
+    const after = isWhole ? C.afterUploads(there, read, entries, failed)
+      : { files: C.addSingles(there, entries), text: C.reread(known, entries).text };
+    const lost = new Set(failed.map((file) => file.name)), remade = missing.filter((name) => !lost.has(name)).length;
     if (failed.length) notes.push(`${counted(failed.length, "picture")} could not be uploaded: ${firstThree(failed.map((f) => `${C.quoted(f.name)} (${f.reason})`))}.`);
-    const all = isWhole ? now.files : [...now.files].sort((a, b) => C.naturalCompare(a.name, b.name)), files = all.slice(0, C.MOST_PICTURES);
-    if (all.length > files.length) notes.push(`${counted(all.length - files.length, "picture")} that ${all.length - files.length === 1 ? "is" : "are"} gone from the folder left the list.`);
-    const part = { ...(known.length ? old : {}), folder: C.cutText(folder, C.MOST_FOLDER_NAME)[0], subfolder, files };
-    if (files.length && JSON.stringify(part) !== JSON.stringify(old)) {
+    const files = after.files.slice(0, C.MOST_PICTURES), tooLong = after.files.length - files.length, news = [`${after.text}.`];
+    if (tooLong) notes.push(`${counted(tooLong, "picture")} that ${tooLong === 1 ? "is" : "are"} gone from the folder left the list.`);
+    if (remade) news.push(remade === 1 ? "1 copy was missing and was made again." : `${remade} copies were missing and were made again.`);
+    if (files.length && old?.files.length && isOther) {
+      news.push(`The ${counted(old.files.length, "picture")} of the folder chosen before ${old.files.length === 1 ? "is" : "are"} no longer listed.`);
+    }
+    const part = { ...(isOther ? {} : now), folder: shownFolder(folder), subfolder, files };
+    if (files.length && JSON.stringify(part) !== JSON.stringify(now)) {
       this.edit(() => {
         deck.pictures = { ...deck.pictures };
         C.setCell(deck.pictures, column, part);
       });
     }
-    this.status.say([`${now.text}.`, ...notes].join(" "), notes.length ? "warn" : "ok");
+    this.status.say([...news, ...notes].join(" "), notes.length ? "warn" : "ok");
+    if (files.length) await rememberFolder(subfolder, handle);
   }
 
   /** Give every card without a picture the one that is named like it (matchByName). All columns are one change. */

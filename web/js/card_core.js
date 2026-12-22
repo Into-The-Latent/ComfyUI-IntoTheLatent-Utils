@@ -820,7 +820,36 @@ export function reread(known, found) {
     out[!old ? "new" : old.size === file.size && old.modified === file.modified ? "unchanged" : "changed"].push(file);
   }
   const files = [...[...found].sort((a, b) => naturalCompare(a.name, b.name)), ...before.values()];
-  return { ...out, files, text: Object.entries(out).map(([part, list]) => `${list.length} ${part}`).join(", ") };
+  return { ...out, files, text: textOfRead(out) };
+}
+
+const textOfRead = (read) => ["new", "changed", "unchanged"].map((part) => `${read[part].length} ${part}`).join(", ");
+
+// The next three are for the page only: what the list of a folder becomes while its pictures are copied.
+/** What `reread` gave, after a look at the copies: unchanged files whose copy is missing (names) count as changed. */
+export function withMissing(read, missing) {
+  const names = new Set(missing), isMissing = (file) => names.has(file.name);
+  const now = { ...read, changed: [...read.changed, ...read.unchanged.filter(isMissing)], unchanged: read.unchanged.filter((file) => !isMissing(file)) };
+  return { ...now, text: textOfRead(now) };
+}
+
+/**
+ * The list when the new and changed files of a read have been copied: { files, text }. `files` is the list as it is now, so
+ * what came into it meanwhile stays; `entries` are the files that were copied, `failed` has the names of the others. A
+ * changed file that failed keeps the entry it had, a new one is not listed, and `text` counts neither.
+ */
+export function afterUploads(files, read, entries, failed) {
+  const listed = new Map(files.map((file) => [file.name, file])), names = new Set(failed.map((file) => file.name));
+  const isCopied = (file) => !names.has(file.name);
+  const kept = [...read.unchanged.map((file) => listed.get(file.name) ?? file), ...files.filter((file) => !isCopied(file))];
+  return { files: reread(files, [...kept, ...entries]).files,
+    text: textOfRead({ new: read.new.filter(isCopied), changed: read.changed.filter(isCopied), unchanged: read.unchanged }) };
+}
+
+/** A list with single pictures added: one whose name is in it takes that place, a new one goes to the end, and nothing else moves. */
+export function addSingles(files, entries) {
+  const added = new Map(entries.map((file) => [file.name, file])), names = new Set(files.map((file) => file.name));
+  return [...files.map((file) => added.get(file.name) ?? file), ...[...added.values()].filter((file) => !names.has(file.name))];
 }
 
 /** The name of a picture as it is looked for: case and blanks around it do not count. */

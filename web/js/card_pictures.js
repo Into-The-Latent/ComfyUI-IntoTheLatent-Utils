@@ -100,7 +100,40 @@ export async function rereadFolder(key) {
   } catch { return "ask"; }
 }
 
-// ---------- uploading ----------
+/**
+ * Whether a picked folder is the one that is remembered for a place, or null when that cannot be known: none is remembered,
+ * or this browser gives no way to a folder.
+ */
+export async function isSameFolder(key, handle) {
+  if (!handle) return null;
+  try { return await (await inStore("readonly", (store) => store.get(key)))?.isSameEntry(handle) ?? null; } catch { return null; }
+}
+
+// ---------- the copies ----------
+const ASKED_AT_ONCE = 8;
+
+// Uploads write over what is there, and code can put any text into a deck: nothing is asked for outside a deck's places.
+function checkPlace(subfolder) {
+  if (!C.isPictureSubfolder(subfolder)) throw new Error(`"${C.quoted(String(subfolder))}" is no place for the pictures of a deck, so nothing was copied.`);
+}
+
+/** The names of the files of a deck's folder whose copy is not in ComfyUI's input folder. Without an answer it counts as there. */
+export async function missingCopies(files, subfolder) {
+  checkPlace(subfolder);
+  const waiting = [...files], missing = [];
+  const askForSome = async () => {
+    while (waiting.length) {
+      const file = waiting.shift();
+      try {
+        const answer = await app.api.fetchApi(viewRoute(subfolder, file), { method: "HEAD", cache: "no-store" });
+        if (answer.status === 404) missing.push(file.name);                    // 400 is a name that ComfyUI does not take
+      } catch { /* the uploads will say that ComfyUI does not answer */ }
+    }
+  };
+  await Promise.all(Array.from({ length: ASKED_AT_ONCE }, askForSome));
+  return missing;
+}
+
 /** What a deck remembers of a file. */
 export const entryOf = (file) => ({ name: file.name, size: file.size, modified: Math.max(0, Math.trunc(file.lastModified)) });
 
@@ -128,7 +161,7 @@ async function upload(file, subfolder) {
  * when it gives false, the rest is left.
  */
 export async function uploadPictures(files, subfolder, onProgress) {
-  if (!C.isPictureSubfolder(subfolder)) throw new Error("This is no place for the pictures of a deck.");
+  checkPlace(subfolder);
   const entries = [], failed = [];
   for (const [done, file] of files.entries()) {
     if (onProgress(done, files.length, file.name) === false) break;
@@ -143,11 +176,14 @@ export async function uploadPictures(files, subfolder, onProgress) {
 /** What a deck remembers of the folder of a column, or of "icons", or null. */
 export const partOf = (deck, column) => (deck && Object.hasOwn(deck.pictures, column) ? deck.pictures[column] : null);
 
-/** The address of a file of a deck's folder. It changes with the file, so that the browser does not show the old one. */
-export function fileUrl(part, { name, size, modified }) {
+// Where ComfyUI gives a file of a deck's folder. It changes with the file, so that the browser does not show the old one.
+function viewRoute(subfolder, { name, size, modified }) {
   const plain = (text) => encodeURIComponent(text.replace(/[\ud800-\udfff]/gu, "\ufffd"));      // half an emoji cannot be encoded
-  return app.api.apiURL(`/view?filename=${plain(name)}&type=input&subfolder=${plain(part.subfolder)}&t=${modified}-${size}`);
+  return `/view?filename=${plain(name)}&type=input&subfolder=${plain(subfolder)}&t=${modified}-${size}`;
 }
+
+/** The address of a file of a deck's folder, or null for a place where no pictures of a deck can be. */
+export const fileUrl = (part, file) => (C.isPictureSubfolder(part.subfolder) ? app.api.apiURL(viewRoute(part.subfolder, file)) : null);
 
 /** The address of the picture a card's value names in a deck's folder, or null. */
 export function pictureUrl(part, name) {

@@ -580,6 +580,36 @@ t("what a re-read brings", () => {
   assert.deepEqual([r.files, r.changed], [[F("b.png", 12, 1)], [F("b.png", 12, 1)]]);          // what is found now counts
 });
 
+t("what the list of a folder becomes", () => {
+  const known = [F("a.png"), F("b.png"), F("c.png"), F("gone.png")], found = [F("a.png"), F("b.png", 12), F("c.png"), F("d.png"), F("e.png")];
+  const before = JSON.stringify([known, found]), plain = C.reread(known, found);
+  // A file whose copy is missing counts as changed. Only what counts as unchanged can become that.
+  const read = C.withMissing(plain, ["c.png", "b.png", "d.png", "gone.png"]);
+  assert.deepEqual(["new", "changed", "unchanged"].map((part) => namesOf(read[part])), [["d.png", "e.png"], ["b.png", "c.png"], ["a.png"]]);
+  assert.deepEqual([read.text, read.files], ["2 new, 2 changed, 1 unchanged", plain.files]);
+  assert.deepEqual(C.withMissing(plain, []), plain);
+  // Everything was copied: the found ones in natural order, then the ones that are gone from the folder.
+  const all = C.afterUploads(known, read, [F("d.png"), F("e.png"), F("b.png", 12), F("c.png")], []);
+  assert.deepEqual([namesOf(all.files), all.files[1], all.text], [["a.png", "b.png", "c.png", "d.png", "e.png", "gone.png"], F("b.png", 12), read.text]);
+  // A changed file that could not be copied keeps the entry it had, in its place; a new one is not listed.
+  const some = C.afterUploads(known, read, [F("e.png")], [{ name: "b.png" }, { name: "c.png" }, { name: "d.png" }]);
+  assert.deepEqual([some.files, some.text], [[F("a.png"), F("b.png"), F("c.png"), F("e.png"), F("gone.png")], "1 new, 0 changed, 1 unchanged"]);
+  assert.deepEqual(C.afterUploads([], C.reread([], [F("a.png")]), [], [{ name: "a.png" }]), { files: [], text: "0 new, 0 changed, 0 unchanged" });
+  // What came into the list while the folder was read stays, and so does a file that was replaced meanwhile.
+  const meanwhile = C.afterUploads([F("a.png", 99), ...known.slice(1), F("0.png")], plain, [F("b.png", 12), F("d.png"), F("e.png")], []);
+  assert.deepEqual([namesOf(meanwhile.files), meanwhile.files[0]], [["a.png", "b.png", "c.png", "d.png", "e.png", "gone.png", "0.png"], F("a.png", 99)]);
+  assert.equal(JSON.stringify([known, found]), before);                             // the given lists are not changed
+});
+
+t("single pictures that are added to a list", () => {
+  // drake.jpg is gone from the folder: it stays behind the one that replaced it, whatever is added.
+  const files = [F("drake.png"), F("x.png"), F("drake.jpg")];
+  assert.deepEqual(namesOf(C.addSingles(files, [F("zzz.png"), F("a.png")])), ["drake.png", "x.png", "drake.jpg", "zzz.png", "a.png"]);
+  assert.deepEqual(C.addSingles(files, [F("b.png"), F("x.png", 77)]), [F("drake.png"), F("x.png", 77), F("drake.jpg"), F("b.png")]);
+  assert.deepEqual([C.addSingles([], [F("b.png")]), C.addSingles(files, []), files.length], [[F("b.png")], files, 3]);
+  assert.equal(C.findPicture(C.addSingles(files, [F("zzz.png")]), "drake").name, "drake.png");
+});
+
 t("a card's value finds its file", () => {
   const { files, cases } = CASES.find_picture;
   for (const [value, name] of cases) assert.equal(C.findPicture(files, value)?.name ?? null, name, JSON.stringify(value));
