@@ -55,7 +55,7 @@ Inputs the issue does not spell out and that must not break the node. Each has i
 
 **Files:**
 - Create: `web/cards/layouts/{creature-duel,oracle-deck,stat-battle,party-quiz,monster-battle}.json`
-- Create: `web/cards/decks/{latent-realms,oracle-of-dawn,beast-battle,pub-quiz,pocket-drakes}.json`
+- Create: `web/cards/decks/{latent-realms,oracle-of-dawn,beast-battle,pub-quiz,wild-drakes}.json`
 - Create: `web/cards/fonts/` with `Cinzel[wght].ttf`, `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`, `OFL-Cinzel.txt`, `OFL-EBGaramond.txt`, `OFL-BebasNeue.txt`, `OFL-Inter.txt`
 - Create: `web/cards/samples/art/*.jpg` (5), `web/cards/samples/frames/*.jpg` (3), `web/cards/samples/icons/*.png` (5)
 - Test: `tests/test_card_core.py`
@@ -75,7 +75,7 @@ import pytest
 CARDS = Path(__file__).resolve().parent.parent / "web" / "cards"
 STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]
 SAMPLE_DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-                "party-quiz": "pub-quiz", "monster-battle": "pocket-drakes"}
+                "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
 
 
 def test_the_shipped_files_are_there():
@@ -487,7 +487,7 @@ import json
 
 SAMPLES = os.path.join(D.CARDS_DIR, "samples")
 DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-         "party-quiz": "pub-quiz", "monster-battle": "pocket-drakes"}
+         "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
 
 
 def tiny(fields, **size):

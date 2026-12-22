@@ -220,6 +220,16 @@ fixes from the review) brings the code for the points that Tasks 1 to 7 did not 
   `__proto__` are found in a plain JavaScript object). Never take the order of columns from the keys of a card:
   JavaScript puts names that are whole numbers first. A number as a card value gives the same text in both only for
   ordinary numbers (not below 0.0001, not above 1e15); card values are texts in every file the nodes write.
+  The breaker adds widths unit by unit onto the running width of the line, in the order `line_width` uses; the twin
+  adds in the same order, or the two differ where a line fits exactly. `\s`, `.` and a bare `strip()` do not mean
+  quite the same in both languages (`\ufeff`, `\x1c` to `\x1f`, `\x85`, `\u2028`): where `card_core.py` still uses
+  them (the marks pattern, icon names, `field_shown`, colours), the twin names the same characters explicitly.
+  `stat_part` reads the digits 0 to 9 only.
+- **What the browser draft must copy from `card_draw.py`,** because it is not in `card_core.py`: the widths of list
+  columns (`_list_cols`: no `cols` gives 0.3, 0.5, 0.2; an empty list three equal columns; missing numbers share
+  the rest of 1; a sum above 1 is brought down to 1) and the space beside a single line (22 % of the box height, at
+  most 12 % of its width, none when centred). An empty colour text counts as not set, also in the maps of `colorBy`
+  and `fillBy`.
 - **Rounding.** `card_core.py` rounds with `half_up` (exact halves go up), because Python's `round` takes them to the
   even number and JavaScript's `Math.round` does not. The twin uses `Math.round`. `card_draw.py` has no twin and may
   round as it likes.

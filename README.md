@@ -577,7 +577,7 @@ A card is a list of columns and texts. Which columns there are is up to the layo
 
 ```json
 {"id": "101", "frame": "frame-ember", "art": "cinderwing-drake", "name": "Ash Hatchling",
- "cost": "{1}{ember}", "type": "Creature - Drake", "power": "2", "guard": "1",
+ "cost": "{1}{ember}", "type": "Beast · Drake", "power": "2", "guard": "1",
  "rules": "**Swift.** When it enters, pay {ember} to draw a card.\n*Small teeth, large plans.*"}
 ```
 
@@ -614,13 +614,13 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
     {"kind": "picture", "takes": "art", "box": [0.085, 0.125, 0.83, 0.43], "line": "#1a120a"},
     {"kind": "text", "takes": "name", "box": [0.085, 0.05, 0.56, 0.06], "font": "title", "weight": 700, "color": "#f6efe0"},
     {"kind": "textblock", "takes": "rules", "box": [0.085, 0.633, 0.83, 0.235], "font": "body", "color": "#f6efe0"},
-    {"kind": "text", "takes": "[power] / [guard]", "box": [0.7, 0.88, 0.215, 0.068], "font": "title", "color": "#f6efe0", "showIf": "power"}
+    {"kind": "text", "takes": "[power] · [guard]", "box": [0.7, 0.88, 0.215, 0.068], "font": "title", "color": "#f6efe0", "showIf": "power"}
   ]
 }
 ```
 
 - `box` is x, y, width and height as parts of the card, 0 to 1. The first field is at the back.
-- `takes` is a column of the deck (`name`), or a pattern with columns in brackets (`[power] / [guard]`).
+- `takes` is a column of the deck (`name`), or a pattern with columns in brackets (`[power] · [guard]`).
 - Every field may have `name`, `rotate` (degrees), `showIf` (drawn only when that column has a value) and `hide`.
 - `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.
 - `fonts` names the files of the roles the fields use. These come with the pack: `Cinzel[wght].ttf`,

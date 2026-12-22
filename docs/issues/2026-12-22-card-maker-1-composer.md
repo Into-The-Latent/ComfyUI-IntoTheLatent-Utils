@@ -31,14 +31,14 @@ A layout is one JSON file. The five starter layouts exist already as files in th
     {"kind": "text", "takes": "name", "box": [0.085, 0.05, 0.56, 0.06], "font": "title", "weight": 700, "color": "#2a1d10"},
     {"kind": "icons", "takes": "cost", "box": [0.6, 0.05, 0.315, 0.06], "align": "right"},
     {"kind": "textblock", "takes": "rules", "box": [0.085, 0.633, 0.83, 0.235], "font": "body", "max": 30, "min": 16},
-    {"kind": "text", "takes": "[power] / [guard]", "box": [0.7, 0.88, 0.215, 0.068], "font": "title", "showIf": "power"}
+    {"kind": "text", "takes": "[power] · [guard]", "box": [0.7, 0.88, 0.215, 0.068], "font": "title", "showIf": "power"}
   ]
 }
 ```
 
 - **`box`** is x, y, width, height as parts of the card (0 to 1), so a layout keeps its look at any size.
 - **`fields`** are drawn in their order: the first one is at the back.
-- **`takes`** is a column of the deck (`name`), or a pattern with columns in square brackets (`[power] / [guard]`).
+- **`takes`** is a column of the deck (`name`), or a pattern with columns in square brackets (`[power] · [guard]`).
 - **Every field** may have `name` (shown in the editor), `rotate` (0, 90, 180, 270), `showIf` (a column: the field is
   drawn only when that column has a value) and `hide`.
 - **Numbers for sizes inside a field** (`max`, `min`, `lineW`, `borderW`) are pixels at 300 dpi and grow with the DPI.

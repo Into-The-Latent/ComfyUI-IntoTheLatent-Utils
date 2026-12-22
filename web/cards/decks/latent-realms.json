@@ -10,8 +10,8 @@
       "art": "cinderwing-drake",
       "name": "Cinderwing Drake",
       "cost": "{3}{ember}{ember}",
-      "type": "Creature - Drake",
-      "rules": "**Swift.** When Cinderwing Drake enters, it deals 2 damage to each enemy creature with guard 2 or less.\n*The sky over Ashmere has not been blue for a hundred years.*",
+      "type": "Beast · Drake",
+      "rules": "**Swift.** When Cinderwing Drake lands, every enemy with guard 2 or less takes 2 damage.\n*The sky over Ashmere has not been blue for a hundred years.*",
       "power": "5",
       "guard": "4"
     },
@@ -22,7 +22,7 @@
       "name": "Lantern of the Hollow",
       "cost": "{2}{dusk}",
       "type": "Relic",
-      "rules": "At the start of your turn, each player loses 1 life and you draw a card.\n*Its light shows only what is already gone.*",
+      "rules": "Each time your turn begins, every player loses 1 life. Then you draw a card.\n*Its light shows only what is already gone.*",
       "power": "",
       "guard": ""
     },
@@ -32,8 +32,8 @@
       "art": "dawnblade-paladin",
       "name": "Dawnblade Paladin",
       "cost": "{3}{dawn}{dawn}",
-      "type": "Creature - Human Knight",
-      "rules": "**Vigil.** Dawnblade Paladin does not rest after it attacks.\n*She has never seen the night win.*",
+      "type": "Champion · Knight",
+      "rules": "**Steadfast.** Dawnblade Paladin can still block in a round in which she attacked.\n*She has never seen the night win.*",
       "power": "4",
       "guard": "5"
     }

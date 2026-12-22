@@ -67,7 +67,7 @@
     },
     {
       "kind": "text",
-      "takes": "[power] / [guard]",
+      "takes": "[power] · [guard]",
       "box": [0.7, 0.88, 0.215, 0.068],
       "font": "title",
       "weight": 800,

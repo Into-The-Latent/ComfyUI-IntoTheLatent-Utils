@@ -7,7 +7,7 @@ import pytest
 CARDS = Path(__file__).resolve().parent.parent / "web" / "cards"
 STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]
 SAMPLE_DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-                "party-quiz": "pub-quiz", "monster-battle": "pocket-drakes"}
+                "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
 
 
 def test_the_shipped_files_are_there():
