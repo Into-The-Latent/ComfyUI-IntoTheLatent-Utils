@@ -354,7 +354,7 @@ class _Card:
                                (field.get("min") or 14) * self.k, 0.25 * self.k, measure)
         px, lines = block["px"], block["lines"]
         widths = [core.line_width(line["units"], px, measure) for line in lines]
-        if not block["fits"] or max(widths) > inner_w:
+        if not block["fits"]:
             self.warn_text("is too long for its box")
         y = pad + max(0.0, (inner_h - core.block_height(lines, paragraphs, px)) / 2)
         line_h = core.LINE_HEIGHT * px

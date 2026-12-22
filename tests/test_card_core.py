@@ -187,3 +187,30 @@ def test_the_last_line_rule_moves_a_whole_word():
     assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["aaaa "], ["bb", ". ", "cccc"]]
     r = C.fit_block(C.split_paragraphs("aaaa cccc"), 60, 100, 20, 20, 0.25, half_em)
     assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["aaaa "], ["cccc"]]
+
+
+def test_marks_need_a_letter_right_inside_them():
+    assert C.parse_runs("2 * 3 * 4") == [("text", "2 * 3 * 4")]
+    assert C.parse_runs("** not bold **") == [("text", "** not bold **")]
+    assert C.parse_runs("***Swift***") == [("bold", "Swift")]
+    assert C.parse_runs("**Swift.** Deals *2*.") == [("bold", "Swift."), ("text", " Deals "), ("italic", "2"), ("text", ".")]
+
+
+def test_fitting_a_block_skips_sizes_that_cannot_fit_and_finds_the_same():
+    paragraphs = C.split_paragraphs("aaaa bbbb cccc\n*dddd*")
+    calls = []
+
+    def counting(kind, text, px):
+        calls.append(px)
+        return half_em(kind, text, px)
+
+    r = C.fit_block(paragraphs, 100, 90, 2000, 10, 0.25, counting)
+    assert (r["px"], r["fits"]) == (18.5, True)
+    assert len(set(calls)) < 400            # not the 7,926 sizes from 2000 down
+    assert C.fit_block([], 100, 90, 20, 10, 0.25, half_em) == {"px": 20.0, "fits": True, "lines": []}
+
+
+def test_a_group_wider_than_the_box_is_broken_between_its_parts():
+    # 4 + 4 + 2 letters without a space, in a box of 6: the parts are placed one by one
+    r = C.fit_block(C.split_paragraphs("a **bbbb***cccc*dd"), 60, 200, 20, 20, 0.25, half_em)
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["a ", "bbbb"], ["cccc", "dd"]]

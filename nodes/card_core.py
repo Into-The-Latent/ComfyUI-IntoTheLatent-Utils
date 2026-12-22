@@ -31,9 +31,13 @@ _COLUMN = re.compile(r"\[([^\[\]]+)\]")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
 _ANGLE = re.compile(r"(-?\d+(?:\.\d+)?)deg")
-_MARK = re.compile(r"\*\*(.+?)\*\*|\*(.+?)\*|\{([^{}]*[^{}\s][^{}]*)\}")
+# A mark counts only when a character that is neither a space nor a star stands right inside it, on both sides:
+# "2 * 3 * 4" stays as written. Three stars are bold, there is no bold italic font.
+_INNER = r"([^\s*](?:.*?[^\s*])?)"
+_MARK = re.compile(rf"\*\*\*{_INNER}\*\*\*|\*\*{_INNER}\*\*|\*{_INNER}\*|" r"\{([^{}]*[^{}\s][^{}]*)\}")
 _ICON = re.compile(r"\{([^{}]*[^{}\s][^{}]*)\}")
-_WORD = re.compile(r"\S+\s*|\s+")
+_BLANK = " \t"               # what a line can be broken at; a non-breaking space keeps two words together
+_WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -301,12 +305,12 @@ def _marked_parts(paragraph):
     for m in _MARK.finditer(paragraph):
         if m.start() > at:
             parts.append(("text", paragraph[at:m.start()]))
-        if m.group(1) is not None:
-            parts.append(("bold", m.group(1)))
-        elif m.group(2) is not None:
-            parts.append(("italic", m.group(2)))
+        if m.group(1) is not None or m.group(2) is not None:
+            parts.append(("bold", m.group(1) or m.group(2)))
+        elif m.group(3) is not None:
+            parts.append(("italic", m.group(3)))
         else:
-            parts.append(("icon", m.group(3).strip()))
+            parts.append(("icon", m.group(4).strip()))
         at = m.end()
     if at < len(paragraph):
         parts.append(("text", paragraph[at:]))
@@ -341,7 +345,7 @@ def split_paragraphs(text):
     """
     paragraphs = []
     for line in re.split(r"\r\n|\r|\n", text or ""):
-        line = line.strip()
+        line = line.strip(_BLANK)
         if line:
             flavour = all(kind == "italic" for kind, _ in _marked_parts(line))
             paragraphs.append({"runs": parse_runs(line), "flavour": flavour})
@@ -368,7 +372,11 @@ def _units(runs):
 
 
 def _is_space(unit):
-    return unit[0] != "icon" and not unit[1].strip()
+    return unit[0] != "icon" and not unit[1].strip(_BLANK)
+
+
+def _ends_with_space(unit):
+    return unit[0] != "icon" and unit[1].endswith(tuple(_BLANK))
 
 
 def unit_width(unit, px, measure, ink=False):
@@ -377,33 +385,62 @@ def unit_width(unit, px, measure, ink=False):
     if kind == "icon":
         return ICON_ADVANCE * px
     if ink:
-        text = text.rstrip()
+        text = text.rstrip(_BLANK)
     return measure(kind, text, px) if text else 0.0
+
+
+def _add_widths(start, units, px, measure, ink=False):
+    """``start`` plus the widths of units; with ``ink`` without the space at the end of the last one.
+
+    A plain loop, not ``sum()``: that corrects the rounding errors of floats, a loop in JavaScript does not,
+    and the two could then break a line at different places.
+    """
+    width = start
+    for i, unit in enumerate(units):
+        width += unit_width(unit, px, measure, ink=ink and i == len(units) - 1)
+    return width
 
 
 def line_width(units, px, measure):
     """The width of a line of units, without the space at its end."""
-    if not units:
-        return 0.0
-    return sum(unit_width(u, px, measure) for u in units[:-1]) + unit_width(units[-1], px, measure, ink=True)
+    return _add_widths(0.0, units, px, measure, ink=True)
 
 
 def _word_starts(units):
     """Where the words of a line start. Units without a space between them (``**Swift**.``) are one word."""
     return [i for i, unit in enumerate(units) if not _is_space(unit)
-            and (i == 0 or (units[i - 1][0] != "icon" and units[i - 1][1][-1:].isspace()))]
+            and (i == 0 or _ends_with_space(units[i - 1]))]
+
+
+def _groups(units):
+    """Units cut into what stays together: up to and with the first one that ends with a space."""
+    groups, group = [], []
+    for unit in units:
+        group.append(unit)
+        if _ends_with_space(unit):
+            groups.append(group)
+            group = []
+    if group:
+        groups.append(group)
+    return groups
 
 
 def _break_paragraph(runs, width, px, measure):
+    pieces = []
+    for group in _groups(_units(runs)):
+        if line_width(group, px, measure) > width:      # only a group too wide by itself is broken between its parts
+            pieces.extend([unit] for unit in group)
+        else:
+            pieces.append(group)
     lines, line, used = [], [], 0.0
-    for unit in _units(runs):
-        if line and used + unit_width(unit, px, measure, ink=True) > width:
+    for piece in pieces:
+        if line and _add_widths(used, piece, px, measure, ink=True) > width:
             lines.append(line)
             line, used = [], 0.0
-        if not line and _is_space(unit):
+        if not line and all(map(_is_space, piece)):
             continue
-        line.append(unit)
-        used += unit_width(unit, px, measure)
+        line.extend(piece)
+        used = _add_widths(used, piece, px, measure)
     if line:
         lines.append(line)
     # No word alone on the last line: the last word of the line before comes down to it.
@@ -431,19 +468,25 @@ def block_height(lines, paragraphs, px):
 
 
 def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
-    """Break paragraphs into lines at the largest size, ``max_px`` down to ``min_px``, whose height fits.
+    """Break paragraphs into lines at the largest size, ``max_px`` down to ``min_px``, that fits the box.
+
+    A size fits when the lines are not too high together and none of them is wider than the box.
 
     Returns ``{"px", "fits", "lines": [{"paragraph": int, "units": [(kind, text)]}]}``; when nothing
     fits, the lines at ``min_px`` with ``fits`` false.
     """
     low = float(min_px)
     top = max(float(max_px), low)
-    tries = 0
+    if not paragraphs:
+        return {"px": top, "fits": True, "lines": []}
+    # Above height / LINE_HEIGHT one line alone is too high: those sizes are skipped, the others stay the same.
+    tries = max(0, math.floor((top - height / LINE_HEIGHT) / step) - 1)
     while True:
         px = max(low, top - tries * step)
         lines = [{"paragraph": i, "units": units} for i, paragraph in enumerate(paragraphs)
                  for units in _break_paragraph(paragraph["runs"], width, px, measure)]
-        fits = block_height(lines, paragraphs, px) <= height
+        fits = (block_height(lines, paragraphs, px) <= height
+                and all(line_width(line["units"], px, measure) <= width for line in lines))
         if fits or px <= low:
             return {"px": px, "fits": fits, "lines": lines}
         tries += 1
