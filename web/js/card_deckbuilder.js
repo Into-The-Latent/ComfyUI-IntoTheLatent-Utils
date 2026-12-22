@@ -351,10 +351,14 @@ class DeckEditor {
   makeFileBar() {
     const { node, widget } = this;
     // A reader gives { ok, deck } or { ok: false, error }; the bar wants the text. Cards without a deck around them are taken
-    // for the layout that is wired now.
+    // for the layout that is wired now, and what brings no folders for the pictures keeps the ones of the open deck.
     const reader = (read) => (text) => {
       const found = tooLarge(text) ?? read(text);
-      return found.ok ? { ok: true, text: C.writeDeck({ ...found.deck, layout: found.deck.layout || this.layoutFile() }) } : found;
+      if (!found.ok) return found;
+      const hasFolders = (deck) => Object.keys(deck?.pictures ?? {}).length > 0, isKept = !hasFolders(found.deck) && hasFolders(this.deck);
+      const { layout, pictures } = found.deck;
+      return { ok: true, said: isKept ? "The folders for the pictures were kept." : "",
+        text: C.writeDeck({ ...found.deck, layout: layout || this.layoutFile(), pictures: isKept ? this.deck.pictures : pictures }) };
     };
     this.importers = [
       { label: "A deck file (.json)", hint: "saved or exported by this node, or a plain list of cards", accept: ".json", read: reader(C.readDeck) },
@@ -437,7 +441,7 @@ class DeckEditor {
     }
     const name = C.readDeck(read.text).deck.name || "cards-from-json";
     if (await this.files.importText({ read: () => ({ ...read, name }) }, text, "json_in", this.fromJson)) {
-      this.status.say(`Read ${counted(this.cards.length, "card")} from json_in. Save keeps them in ${DECKS_DIR}.`, "ok");
+      this.status.say([`Read ${counted(this.cards.length, "card")} from json_in. Save keeps them in ${DECKS_DIR}.`, read.said].filter(Boolean).join(" "), "ok");
     }
   }
 
