@@ -1,8 +1,9 @@
 # Card Maker nodes — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md,
-# 2026-12-22-card-maker-2-layout-editor.md and 2026-12-22-card-maker-4-deck.md. The editors themselves are
-# web/js/card_layout.js and web/js/card_deckbuilder.js.
+# 2026-12-22-card-maker-2-layout-editor.md, 2026-12-22-card-maker-4-deck.md and
+# 2026-12-22-card-maker-5-picture-folders.md. The editors themselves are web/js/card_layout.js and
+# web/js/card_deckbuilder.js.
 # The file formats and the text fitting are in nodes/card_core.py, the drawing in nodes/card_draw.py.
 """ITL Card Layout: a card layout, drawn on the node. ITL Card Deckbuilder: the cards of a deck, typed as a table.
 ITL Card Composer: finished cards from a layout and card data."""
@@ -20,7 +21,7 @@ import folder_paths
 from comfy_api.latest import io, ui
 
 from .card_core import MAKE, card_px, read_deck, read_layout, select_cards, write_deck
-from .card_draw import CARDS_DIR, Pictures, render_card, report_lines
+from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, report_lines
 
 DEFAULT_STARTER = "creature-duel"
 DPI_OF_LAYOUT = "as in the layout"
@@ -52,16 +53,37 @@ def _sample_deck(starter):
 
 
 def _read_inputs(starter, layout, deck):
-    """The layout and the list of cards of a run."""
+    """The layout and the deck of a run."""
     wired = bool((layout or "").strip())
     lay = read_layout(layout if wired else _read_file("layouts", starter))
     if (deck or "").strip():
-        cards = read_deck(deck)["cards"]
-        if not cards:
+        found = read_deck(deck)
+        if not found["cards"]:
             raise ValueError("The deck has no cards - add one, or leave deck empty for the sample cards.")
     else:
-        cards = [{}] if wired else _sample_deck(starter)["cards"]
-    return lay, cards
+        found = read_deck([{}]) if wired else _sample_deck(starter)
+    return lay, found
+
+
+def _pictures_on_disk(deck):
+    """The state of every picture the text of a deck lists: its size and modification time, or ``missing``.
+
+    It belongs into the fingerprint of the node that holds the deck: a replaced file then makes the cards again. A deck
+    that cannot be read adds nothing; the run says what is wrong with it.
+    """
+    try:
+        folders = folders_of(read_deck(deck), folder_paths.get_input_directory())
+    except ValueError:
+        return []
+    state = []
+    for folder in folders.values():
+        for file in folder["files"]:
+            try:
+                st = os.stat(os.path.join(folder["dir"], file["name"]))
+                state.append(f"{st.st_size}:{st.st_mtime_ns}")
+            except (OSError, ValueError):
+                state.append("missing")
+    return state
 
 
 def _check_memory(count, width, height):
@@ -173,7 +195,9 @@ ITL Card Composer, which makes the whole deck in one run or one card on "Make th
 
     @classmethod
     def fingerprint_inputs(cls, layout=None, json_in=None, deck_json=""):
-        return deck_json
+        # ComfyUI makes everything behind this node again when this changes, the Composer too: that one is not told what
+        # arrives through its wires.
+        return "\0".join([deck_json or "", *_pictures_on_disk(deck_json)])
 
 
 class ITLCardComposer(io.ComfyNode):
@@ -247,7 +271,8 @@ Cards are made by a run and by nothing else.""",
     @classmethod
     def execute(cls, starter=DEFAULT_STARTER, layout=None, deck="", art=None, frame=None, dpi=DPI_OF_LAYOUT,
                 corners=SQUARE, edge=CUT, make=MAKE[0], card_number=1) -> io.NodeOutput:
-        lay, deck_cards = _read_inputs(starter, layout, deck)
+        lay, deck = _read_inputs(starter, layout, deck)
+        deck_cards = deck["cards"]
         places, cards = zip(*select_cards(deck_cards, make, card_number))
         dpi = None if dpi == DPI_OF_LAYOUT else int(dpi)
         width, height = card_px(lay, dpi, bleed=edge == BLEED)
@@ -255,7 +280,8 @@ Cards are made by a run and by nothing else.""",
         arts = _wired_pictures("art", art, len(deck_cards))             # card by card is by the place in the deck
         frames = _wired_pictures("frame", frame, len(deck_cards))
 
-        pictures = Pictures(samples_dir=os.path.join(CARDS_DIR, "samples"))
+        pictures = Pictures(folders=folders_of(deck, folder_paths.get_input_directory()),
+                            samples_dir=os.path.join(CARDS_DIR, "samples"))
         batch = torch.empty((len(cards), height, width, 3), dtype=torch.float32)
         mask = torch.empty((len(cards), height, width), dtype=torch.float32)
         made, warnings = [], []
@@ -280,4 +306,5 @@ Cards are made by a run and by nothing else.""",
         # itself when what is behind the wire changes.
         parts = [starter, layout or "", deck or "", dpi, corners, edge, card_number if make == MAKE[1] else "all"]
         parts += ["" if p is None else f"{tuple(p.shape)}:{float(p.sum())}" for p in (art, frame)]
+        parts += _pictures_on_disk(deck or "")
         return hashlib.sha256("\0".join(map(str, parts)).encode("utf-8")).hexdigest()

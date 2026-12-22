@@ -14,7 +14,6 @@ from . import card_core as core
 
 CARDS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web", "cards"))
 
-PICTURE_ENDINGS = (".png", ".jpg", ".jpeg", ".webp")
 COVER_POINT = (0.5, 0.45)           # which part of a picture stays when it is cut to its box: across, down
 BLOCK_PAD = 0.022                   # the space around a text block, as a part of the card width
 LINE_PAD = 0.22                     # the space beside a single line, as a part of its box height ...
@@ -128,7 +127,7 @@ def _open_picture(path):
     try:
         with Image.open(path) as image:
             return _to_rgba(image)
-    except (OSError, SyntaxError, ValueError) as e:
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as e:
         raise ValueError(f'The picture "{os.path.basename(path)}" cannot be read: {e}.') from e
 
 
@@ -138,16 +137,29 @@ def _find_by_stem(folder, name):
         return None
     for file in sorted(os.listdir(folder)):
         stem, ending = os.path.splitext(file)
-        if stem == name and ending.lower() in PICTURE_ENDINGS:
+        if stem == name and ending.lower() in core.PICTURE_EXTS:
             return os.path.join(folder, file)
     return None
 
 
-class Pictures:
-    """Where a card's pictures come from: wired ones first, then the pack's samples.
+def folders_of(deck, input_dir):
+    """The folders of a deck for ``Pictures``: ``{column: {"dir": absolute path, "files": [...]}}``.
 
-    ``wired`` maps a column to a picture; it goes to every card drawn with this object. ``folders`` is the
-    place for the deck's own folders, which come between the two; nothing fills or reads it yet.
+    ``input_dir`` is ComfyUI's input folder. Raises ``ValueError`` for a folder or a file that lies elsewhere.
+    """
+    folders = {}
+    for column, part in (deck.get("pictures") or {}).items():
+        for file in part["files"]:
+            core.safe_subpath(input_dir, part["subfolder"], file["name"])
+        folders[column] = {"dir": core.safe_subpath(input_dir, part["subfolder"]), "files": part["files"]}
+    return folders
+
+
+class Pictures:
+    """Where a card's pictures come from: wired ones first, then the deck's folders, then the pack's samples.
+
+    ``wired`` maps a column to a picture; it goes to every card drawn with this object. ``folders`` comes from
+    ``folders_of``; its part ``icons`` holds the icons.
     """
 
     def __init__(self, wired=None, folders=None, samples_dir=None):
@@ -155,6 +167,12 @@ class Pictures:
         self.folders = dict(folders or {})
         self.samples_dir = samples_dir
         self._icons = {}
+
+    def _from_folder(self, column, name):
+        folder = self.folders.get(column)
+        file = core.find_picture(folder["files"], name) if folder else None
+        path = os.path.join(folder["dir"], file["name"]) if file else ""
+        return _open_picture(path) if os.path.isfile(path) else None
 
     def _sample(self, folder, name):
         path = _find_by_stem(os.path.join(self.samples_dir, folder), name) if self.samples_dir else None
@@ -164,12 +182,14 @@ class Pictures:
         """The picture for a column's value as an RGBA picture, or ``None``."""
         if self.wired.get(column) is not None:
             return _to_rgba(self.wired[column])
-        return self._sample("frames" if column == "frame" else "art", name)
+        found = self._from_folder(column, name)
+        return found if found is not None else self._sample("frames" if column == "frame" else "art", name)
 
     def icon(self, name):
         """The icon of a name as an RGBA picture, or ``None``."""
         if name not in self._icons:
-            self._icons[name] = self._sample("icons", name)
+            found = self._from_folder("icons", name)
+            self._icons[name] = found if found is not None else self._sample("icons", name)
         return self._icons[name]
 
 

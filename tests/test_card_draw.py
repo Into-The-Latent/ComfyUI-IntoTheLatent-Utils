@@ -474,3 +474,58 @@ def test_the_sample_cards_with_bleed_are_those_of_cut_size_with_a_strip_around(n
 
 def test_a_report_line_can_have_the_card_s_own_number():
     assert D.report_lines([{}, {"name": "Drake"}], [[], []], places=[6, 1]) == ["\u2713 card 7", "\u2713 Drake"]
+
+
+def _part(subfolder, *names):
+    return {"folder": "x", "subfolder": subfolder, "files": [{"name": name, "size": 1, "modified": 1} for name in names]}
+
+
+def test_a_cards_picture_comes_from_the_decks_folder(tmp_path):
+    art = tmp_path / "itl_cards" / "d" / "art"
+    art.mkdir(parents=True)
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(art / "Green One.png")
+    deck = {"pictures": {"art": {"folder": "art", "subfolder": "itl_cards/d/art", "files": [{"name": "Green One.png", "size": 1, "modified": 1}]}}}
+    pictures = D.Pictures(folders=D.folders_of(deck, str(tmp_path)), samples_dir=SAMPLES)
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
+    assert draw(lay, {"art": "green one"}, pictures=pictures)[0].getpixel((50, 50)) == (0, 255, 0, 255)
+    img, warnings = draw(lay, {"art": "cinderwing-drake"}, pictures=pictures)          # not in the folder: the sample is used
+    assert warnings == []
+    img, warnings = draw(lay, {"art": "nowhere"}, pictures=pictures)
+    assert warnings[0]["message"] == '"nowhere" is not in the art folder'
+    wired = D.Pictures(wired={"art": Image.new("RGB", (4, 4), (255, 0, 0))}, folders=D.folders_of(deck, str(tmp_path)))
+    assert draw(lay, {"art": "green one"}, pictures=wired)[0].getpixel((50, 50)) == (255, 0, 0, 255)   # a wire wins
+
+
+def test_a_deck_that_points_outside_input_is_refused(tmp_path):
+    for part in (_part("../.."), _part("itl_image_batch"), _part("itl_cards/d/art", "../a.png"), _part("itl_cards/d/art", "a.png", "b/c.png")):
+        with pytest.raises(ValueError, match="input folder"):
+            D.folders_of({"pictures": {"art": part}}, str(tmp_path))
+    assert D.folders_of({"pictures": {}}, str(tmp_path)) == D.folders_of({}, str(tmp_path)) == {}
+
+
+def test_a_picture_whose_copy_is_gone_leaves_its_box_empty(tmp_path):
+    pictures = D.Pictures(folders=D.folders_of({"pictures": {"art": _part("itl_cards/d/art", "gone.png")}}, str(tmp_path)))
+    img, warnings = draw(tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}]), {"art": "gone"}, pictures=pictures)
+    assert img.getpixel((50, 50)) == (0, 0, 0, 255) and [w["message"] for w in warnings] == ['"gone" is not in the art folder']
+
+
+def test_icons_come_from_the_decks_folder_then_from_the_samples(tmp_path):
+    folder = tmp_path / "itl_cards" / "d" / "icons"
+    folder.mkdir(parents=True)
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(folder / "Ember.png")
+    pictures = D.Pictures(folders=D.folders_of({"pictures": {"icons": _part("itl_cards/d/icons", "Ember.png")}}, str(tmp_path)), samples_dir=SAMPLES)
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 1]}])
+    img, warnings = draw(lay, {"cost": "{ember}"}, pictures=pictures)
+    assert img.getpixel((40, 50)) == (0, 255, 0, 255) and warnings == []
+    assert draw(lay, {"cost": "{tide}"}, pictures=pictures)[1] == []
+    assert [w["message"] for w in draw(lay, {"cost": "{nothing}"}, pictures=pictures)[1]] == ['no icon named "nothing"']
+
+
+def test_a_picture_too_large_to_open_is_a_sentence(tmp_path, monkeypatch):
+    folder = tmp_path / "itl_cards" / "d" / "art"
+    folder.mkdir(parents=True)
+    Image.new("RGB", (40, 40)).save(folder / "big.png")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    pictures = D.Pictures(folders=D.folders_of({"pictures": {"art": _part("itl_cards/d/art", "big.png")}}, str(tmp_path)))
+    with pytest.raises(ValueError, match='"big.png" cannot be read'):
+        pictures.get("art", "big")
