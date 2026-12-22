@@ -196,6 +196,34 @@ def test_marks_need_a_letter_right_inside_them():
     assert C.parse_runs("**Swift.** Deals *2*.") == [("bold", "Swift."), ("text", " Deals "), ("italic", "2"), ("text", ".")]
 
 
+@pytest.mark.parametrize("case", CASES["parse_runs"], ids=lambda case: case["text"])
+def test_marks_in_a_paragraph(case):
+    # several marks in one paragraph, and a mark inside another: the outer one wins, the inner marks are dropped
+    assert C.parse_runs(case["text"]) == [tuple(run) for run in case["runs"]]
+    assert [p["flavour"] for p in C.split_paragraphs(case["text"])] == [case["flavour"]]
+
+
+def test_a_torn_group_is_only_the_second_choice():
+    def fit(text, width, min_px):
+        r = C.fit_block(C.split_paragraphs(text), width, 100, 20, min_px, 0.25, half_em)
+        return r["px"], r["fits"], [[u[1] for u in line["units"]] for line in r["lines"]]
+
+    # the bold word and its full stop stay together, and the block shrinks for that, as it does without the marks
+    assert fit("**aaaaaaaaa**. bb", 90, 10) == (18.0, True, [["aaaaaaaaa", ". "], ["bb"]])
+    assert fit("aaaaaaaaa. bb", 90, 10) == (18.0, True, [["aaaaaaaaa. "], ["bb"]])
+    # no size down to min keeps them together: the largest size at which the parts fit one by one
+    assert fit("**aaaaaaaaaaaa**. bb", 70, 11) == (11.5, True, [["aaaaaaaaaaaa"], [". ", "bb"]])
+
+
+def test_only_a_space_or_a_tab_is_stripped_from_a_paragraph():
+    assert C.split_paragraphs(" \t\u00a0x \t") == [{"runs": [("text", "\u00a0x")], "flavour": False}]
+
+
+def test_widths_are_added_one_by_one():
+    # a plain loop, as JavaScript adds: ten times 0.1 is not 1.0 (sum() of Python 3.12 would correct that)
+    assert C.line_width([("text", "a")] * 10, 1, lambda kind, text, px: 0.1) == 0.9999999999999999
+
+
 def test_fitting_a_block_skips_sizes_that_cannot_fit_and_finds_the_same():
     paragraphs = C.split_paragraphs("aaaa bbbb cccc\n*dddd*")
     calls = []

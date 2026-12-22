@@ -41,10 +41,20 @@ _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
 _ANGLE = re.compile(r"(-?\d+(?:\.\d+)?)deg")
 # A mark counts only when a character that is neither a space nor a star stands right inside it, on both sides:
-# "2 * 3 * 4" stays as written. Three stars are bold, there is no bold italic font.
-_INNER = r"([^\s*](?:.*?[^\s*])?)"
-_MARK = re.compile(rf"\*\*\*{_INNER}\*\*\*|\*\*{_INNER}\*\*|\*{_INNER}\*|" r"\{([^{}]*[^{}\s][^{}]*)\}")
-_ICON = re.compile(r"\{([^{}]*[^{}\s][^{}]*)\}")
+# "2 * 3 * 4" stays as written. Three stars are bold, there is no bold italic font. A mark ends at the first
+# place it can (the "??"), so two marks in a paragraph are two marks. Italic words may hold bold ones (it ends
+# at a single star only) and bold words italic ones; the outer mark wins and the inner marks are dropped.
+# The classes are written out, with no "\s" and no ".", because those differ between Python and JavaScript.
+_EDGE = r"[^ \t\u00a0*]"
+_BOLD3_SRC = rf"\*\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*\*"
+_BOLD_SRC = rf"\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*"
+_ITALIC_SRC = rf"\*({_EDGE}(?:(?:\*\*|[^*\n])*?{_EDGE})??)\*(?!\*)"
+_ICON_SRC = r"\{([^{}]*[^{} \t\u00a0][^{}]*)\}"
+_MARK = re.compile("|".join((_BOLD3_SRC, _BOLD_SRC, _ITALIC_SRC, _ICON_SRC)))
+_ICON = re.compile(_ICON_SRC)
+_BOLD_IN = re.compile(_BOLD3_SRC + "|" + _BOLD_SRC)
+_ITALIC_IN = re.compile(_ITALIC_SRC)
+_NAME_EDGE = " \t\u00a0"     # what is stripped from an icon's name
 _BLANK = " \t"               # what a line can be broken at; a non-breaking space keeps two words together
 _WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
 _STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
@@ -347,11 +357,11 @@ def _marked_parts(paragraph):
         if m.start() > at:
             parts.append(("text", paragraph[at:m.start()]))
         if m.group(1) is not None or m.group(2) is not None:
-            parts.append(("bold", m.group(1) or m.group(2)))
+            parts.append(("bold", _ITALIC_IN.sub(lambda inner: inner.group(1), m.group(1) or m.group(2))))
         elif m.group(3) is not None:
-            parts.append(("italic", m.group(3)))
+            parts.append(("italic", _BOLD_IN.sub(lambda inner: inner.group(1) or inner.group(2), m.group(3))))
         else:
-            parts.append(("icon", m.group(4).strip()))
+            parts.append(("icon", m.group(4).strip(_NAME_EDGE)))
         at = m.end()
     if at < len(paragraph):
         parts.append(("text", paragraph[at:]))
@@ -372,7 +382,7 @@ def parse_runs(paragraph):
         for m in _ICON.finditer(text):
             if m.start() > at:
                 runs.append((kind, text[at:m.start()]))
-            runs.append(("icon", m.group(1).strip()))
+            runs.append(("icon", m.group(1).strip(_NAME_EDGE)))
             at = m.end()
         if at < len(text):
             runs.append((kind, text[at:]))
@@ -467,10 +477,12 @@ def _groups(units):
 
 
 def _break_paragraph(runs, width, px, measure):
-    pieces = []
+    """``(lines, torn)``: ``torn`` says that a group of several units was too wide and had to be broken."""
+    pieces, torn = [], False
     for group in _groups(_units(runs)):
         if line_width(group, px, measure) > width:      # only a group too wide by itself is broken between its parts
             pieces.extend([unit] for unit in group)
+            torn = torn or len(group) > 1
         else:
             pieces.append(group)
     lines, line, used = [], [], 0.0
@@ -491,7 +503,7 @@ def _break_paragraph(runs, width, px, measure):
             last = lines[-2][starts[-1]:] + lines[-1]
             if line_width(last, px, measure) <= width:
                 lines[-2:] = [lines[-2][:starts[-1]], last]
-    return lines
+    return lines, torn
 
 
 def paragraph_gap(paragraph, px):
@@ -511,7 +523,9 @@ def block_height(lines, paragraphs, px):
 def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
     """Break paragraphs into lines at the largest size, ``max_px`` down to ``min_px``, that fits the box.
 
-    A size fits when the lines are not too high together and none of them is wider than the box.
+    A size fits when the lines are not too high together and none of them is wider than the box. The first
+    choice is the largest size at which nothing that belongs together (``**Swift**.``, ``{ember}{ember}:``) had
+    to be broken; only when no size down to ``min_px`` allows that, the largest size that fits with such a break.
 
     Returns ``{"px", "fits", "lines": [{"paragraph": int, "units": [(kind, text)]}]}``; when nothing
     fits, the lines at ``min_px`` with ``fits`` false.
@@ -522,12 +536,20 @@ def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
         return {"px": top, "fits": True, "lines": []}
     # Above height / LINE_HEIGHT one line alone is too high: those sizes are skipped, the others stay the same.
     tries = max(0, math.floor((top - height / LINE_HEIGHT) / step) - 1)
+    second = None                                       # the largest size that fits only with a broken group
     while True:
         px = max(low, top - tries * step)
-        lines = [{"paragraph": i, "units": units} for i, paragraph in enumerate(paragraphs)
-                 for units in _break_paragraph(paragraph["runs"], width, px, measure)]
+        lines, torn = [], False
+        for i, paragraph in enumerate(paragraphs):
+            broken, was_torn = _break_paragraph(paragraph["runs"], width, px, measure)
+            lines.extend({"paragraph": i, "units": units} for units in broken)
+            torn = torn or was_torn
         fits = (block_height(lines, paragraphs, px) <= height
                 and all(line_width(line["units"], px, measure) <= width for line in lines))
-        if fits or px <= low:
-            return {"px": px, "fits": fits, "lines": lines}
+        if fits and not torn:
+            return {"px": px, "fits": True, "lines": lines}
+        if fits and second is None:
+            second = {"px": px, "fits": True, "lines": lines}
+        if px <= low:
+            return second or {"px": px, "fits": False, "lines": lines}
         tries += 1
