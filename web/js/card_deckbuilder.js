@@ -3,7 +3,8 @@
  *
  * The editor of the ITL Card Deckbuilder node: the cards of a deck as blocks ("Cards") or as a table ("Table"), with the
  * chosen card drawn beside them (web/js/card_draw.js). Which columns there are, and how each is edited, follows the ITL
- * Card Layout wired into `layout`.
+ * Card Layout wired into `layout`. The bar on top keeps decks as files (fileBar in web/js/card_ui.js), in itl/cards/decks/ of
+ * ComfyUI's user folder, and reads and writes them as CSV; "Read from JSON" takes the cards from the node wired into `json_in`.
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -19,12 +20,14 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { el, injectStyle, loadFonts, statusLine } from "./card_ui.js";
+import { ask, el, fileBar, injectStyle, loadFonts, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { downstreamNodes } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardDeckbuilder", LAYOUT_ID = "ITLCardLayout";
+const DECKS_DIR = "itl/cards/decks";
+const MOST_MB = 20;                     // of a file with cards
 const DEFAULT_WIDTH = 760, MIN_WIDTH = 620;
 const DRAFT_WIDTH = 150;
 const PIECE = 40;                       // cards that are built at a time
@@ -105,7 +108,6 @@ function sourceOf(node, inputName) {
 }
 
 const isOfType = (node, id) => node?.type === id || node?.comfyClass === id;
-const isWired = (node, inputName) => node.inputs?.find((i) => i.name === inputName)?.link != null;
 
 /** The ITL Card Layout node wired into `layout`, or null. */
 export function upstreamLayoutNode(node) {
@@ -123,10 +125,36 @@ export const deckbuildersBehind = (layoutNode) => downstreamNodes(layoutNode)
 const shortened = (text) => { const [start, isCut] = C.cutText(text, MOST_NAMED); return isCut ? `${start}...` : start; };
 const counted = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+// ---------- deck files ----------
+// The text of a deck as a node holds it when its file has a name: with that name in it, and every value as text.
+function namedDeck(text, name) {
+  const read = C.readDeck(text);
+  return read.ok ? C.writeDeck({ ...read.deck, name }) : text;
+}
+
+function describeDeck(text) {
+  const read = C.readDeck(text);
+  if (!read.ok) throw new Error(read.error);
+  const { cards, layout } = read.deck;
+  return counted(cards.length, "card") + (layout ? ` \u00b7 layout ${shortened(layout)}` : "");
+}
+
+const tooLarge = (text) => (text.length > MOST_MB * 1024 * 1024 ? { ok: false, error: `This is more than ${MOST_MB} MB, too much for a deck.` } : null);
+
+function readSheet(text) {
+  if (text.includes("\ufffd")) {        // what a browser makes of letters that are not UTF-8
+    return { ok: false, error: "Some letters of this sheet are not written as UTF-8. In Excel, save it as \"CSV UTF-8\", then import it again." };
+  }
+  const cards = C.readCsv(text);
+  if (!Array.isArray(cards)) return cards;
+  return cards.length ? { ok: true, deck: { name: "", layout: "", cards } }
+    : { ok: false, error: "There are no cards in this sheet. Its first line holds the column names, every other line is a card." };
+}
+
 // ---------- the editor of one node ----------
 class DeckEditor {
   constructor(node, widget) {
-    Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "" });
+    Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -135,8 +163,11 @@ class DeckEditor {
     this.inner = el("div", "itl-card-deck-in");
     this.root.append(this.inner);
     this.bar = supportBar(node);
-    this.inner.append(this.bar.el);
+    this.madeWith = el("div", "itl-card-hint");
+    this.inner.append(this.bar.el, this.madeWith);
     this.status = statusLine(this.inner);
+    this.files = this.makeFileBar();
+    this.bar.left.append(this.files.el);
     this.build();
     chainCallback(node, "onRemoved", () => {
       clearTimeout(this.rest);
@@ -149,6 +180,78 @@ class DeckEditor {
   get cards() { return this.deck?.cards ?? []; }
   get view() { return this.node.properties.cardView === "table" ? "table" : "cards"; }
 
+  makeFileBar() {
+    const { node, widget } = this;
+    // A reader gives { ok, deck } or { ok: false, error }; the bar wants the text. Cards without a deck around them are taken
+    // for the layout that is wired now.
+    const reader = (read) => (text) => {
+      const found = tooLarge(text) ?? read(text);
+      return found.ok ? { ok: true, text: C.writeDeck({ ...found.deck, layout: found.deck.layout || this.layoutFile() }) } : found;
+    };
+    this.importers = [
+      { label: "A deck file (.json)", hint: "saved or exported by this node, or a plain list of cards", accept: ".json", read: reader(C.readDeck) },
+      { label: "A sheet (.csv)", hint: "the first line holds the column names, one line per card", accept: ".csv", read: reader(readSheet) },
+    ];
+    const sheet = () => {
+      const { cards } = C.readDeck(widget.value).deck ?? { cards: [] };
+      return C.writeCsv(C.allColumns(upstreamLayout(node), cards).flat(), cards);
+    };
+    return fileBar({
+      label: "deck", dir: DECKS_DIR, starters: starterDecks, starterNames: C.STARTER_DECKS,
+      current: () => widget.value,
+      open: (text, name) => {
+        widget.value = namedDeck(text, name);
+        node.properties.cardChosen = 0;
+        this.rebuild();
+      },
+      blank: () => this.blankDeck(),
+      describe: describeDeck, named: namedDeck,
+      importers: this.importers,
+      mayImport: (anchor) => this.mayReplace(anchor),
+      exporters: [
+        { label: "Deck as JSON", hint: "the file this node saves", fileName: () => `${this.files.name()}.json`, text: () => widget.value },
+        { label: "Deck as CSV", hint: "for a spreadsheet; Import reads it back", fileName: () => `${this.files.name()}.csv`, text: sheet },
+      ],
+      remember: (state) => {
+        node.properties.cardFile = state;
+        if (!this.deck || this.deck.name === state.name) return;
+        this.deck.name = state.name;                        // saved under another name
+        widget.value = C.writeDeck(this.deck);
+      },
+      recall: () => node.properties.cardFile,
+      say: this.status.say,
+    });
+  }
+
+  /** Whether an import may take the place of the cards. Cards without a word in them are none. */
+  async mayReplace(anchor) {
+    if (!this.cards.some((card) => Object.values(card).some(Boolean))) return true;
+    return await ask(anchor, `Replace the ${counted(this.cards.length, "card")} of this deck?`, ["Replace", "Cancel"]) === "Replace";
+  }
+
+  /**
+   * Take the cards of the node wired into `json_in`: the text it holds, or what it wrote in the last run. A language model
+   * holds a text too, its prompt, so a text that is no deck gives way to the one of the run.
+   */
+  async readJson() {
+    const held = sourceOf(this.node, "json_in")?.widgets?.map((w) => w.value).find((v) => typeof v === "string" && v.trim());
+    const texts = [held, this.jsonIn].filter(Boolean), [importer] = this.importers;
+    if (!texts.length) {
+      this.status.say("The node wired into json_in has no text yet. Run the workflow once, then press this again.", "warn");
+      return;
+    }
+    const text = texts.find((t) => importer.read(t).ok) ?? texts.at(-1), read = importer.read(text);
+    if (!read.ok) {
+      const advice = this.jsonIn ? "" : " If that node writes its text only in a run, run the workflow once, then press this again.";
+      this.status.say(`json_in: ${read.error}${advice}`, "error");
+      return;
+    }
+    const name = C.readDeck(read.text).deck.name || "cards-from-json";
+    if (await this.files.importText({ read: () => ({ ...read, name }) }, text, "json_in", this.fromJson)) {
+      this.status.say(`Read ${counted(this.cards.length, "card")} from json_in. Save keeps them in ${DECKS_DIR}.`, "ok");
+    }
+  }
+
   // ----- the parts that stay -----
   build() {
     this.tools = el("div", "itl-card-deck-tools");
@@ -160,7 +263,8 @@ class DeckEditor {
     this.search.placeholder = "Search the cards";
     let typing = 0;
     this.search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { this.drawList(); this.drawFoot(); }, REST); });
-    this.tools.append(views, this.search, el("span", "itl-card-hint itl-card-deck-help", "{ember} icon   {3} number   **bold**   *italic*"));
+    this.fromJson = this.button("Read from JSON", "Take the cards of the node wired into json_in", () => this.readJson());
+    this.tools.append(views, this.search, this.fromJson, el("span", "itl-card-hint itl-card-deck-help", "{ember} icon   {3} number   **bold**   *italic*"));
 
     this.main = el("div", "itl-card-deck-main");
     this.side = el("div", "itl-card-deck-side");
@@ -220,10 +324,10 @@ class DeckEditor {
     return C.writeDeck({ name: "untitled", layout: this.layoutFile(), cards: [C.blankCard(this.columnsOf([])[0])] });
   }
 
-  /** The name of the file that the wired layout has, or "". */
+  /** The name of the file that the wired layout has, or "". A layout that was never saved has none. */
   layoutFile() {
-    const name = upstreamLayoutNode(this.node)?.properties?.cardFile?.name;
-    return typeof name === "string" ? name : "";
+    const { name, origin } = upstreamLayoutNode(this.node)?.properties?.cardFile ?? {};
+    return typeof name === "string" && origin !== "new" ? name : "";
   }
 
   changed(reason = "") {
@@ -243,6 +347,8 @@ class DeckEditor {
   /** What depends on all cards. */
   settle() {
     clearTimeout(this.rest);
+    this.files.refresh();
+    this.drawMadeWith();
     this.drawFoot();
     this.showSample();
   }
@@ -332,6 +438,10 @@ class DeckEditor {
     this.look = look;
     for (const [view, button] of Object.entries(this.viewButtons)) button.classList.toggle("on", view === this.view);
     this.main.classList.toggle("table", this.view === "table");
+    this.drawMadeWith();
+    const jsonLink = this.node.inputs?.find((i) => i.name === "json_in")?.link ?? null;
+    if (jsonLink !== this.jsonLink) [this.jsonLink, this.jsonIn] = [jsonLink, ""];             // what came through another wire
+    this.fromJson.style.display = jsonLink === null ? "none" : "";
     this.drawList();
     this.drawFoot();
     this.drawDraft();
@@ -343,6 +453,13 @@ class DeckEditor {
     this.node.properties.cardView = view;
     this.redraw();
     this.showChosen();
+  }
+
+  /** The layout the deck names, when it is not the one that is wired. */
+  drawMadeWith() {
+    const wired = this.layoutFile(), named = this.deck?.layout, isOther = Boolean(wired && named && wired !== named);
+    this.madeWith.textContent = isOther ? `This deck was made with the layout ${shortened(named)}.` : "";
+    this.madeWith.style.display = isOther ? "" : "none";
   }
 
   // ----- the chosen card -----
@@ -637,6 +754,7 @@ app.registerExtension({
       chainCallback(node, "onRemoved", () => watch.disconnect());
 
       editor.rebuild();
+      editor.files.reload();
       // Only a new node: a loaded or pasted one keeps its saved size.
       requestAnimationFrame(() => {
         if (!node._cardConfigured && node.size[0] < DEFAULT_WIDTH) node.setSize([DEFAULT_WIDTH, node.size[1]]);
@@ -646,7 +764,16 @@ app.registerExtension({
 
     chainCallback(nodeType.prototype, "onConfigure", function () {
       this._cardConfigured = true;
-      requestAnimationFrame(() => this._cardDeckEditor?.rebuild());
+      requestAnimationFrame(() => {
+        this._cardDeckEditor?.rebuild();
+        this._cardDeckEditor?.files.reload();
+      });
+    });
+
+    // The text that arrived on `json_in` in the last run.
+    chainCallback(nodeType.prototype, "onExecuted", function (message) {
+      const text = message?.itl_card_json_in?.[0];
+      if (typeof text === "string" && this._cardDeckEditor) this._cardDeckEditor.jsonIn = text;
     });
 
     chainCallback(nodeType.prototype, "onConnectionsChange", function () { this._cardRedraw?.(); });

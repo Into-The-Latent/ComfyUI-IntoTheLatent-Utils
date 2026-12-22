@@ -22,7 +22,7 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { ask, askName, assetUrl, claimKey, el, fileBar, files, injectStyle, isAsking, loadFonts, numberField, statusLine } from "./card_ui.js";
+import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { deckbuildersBehind } from "./card_deckbuilder.js";
 const { app } = window.comfyAPI.app;
@@ -107,24 +107,12 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-four .itl-card-btn{flex:1}
 `);
 
-// ---------- what the pack ships: read once ----------
-const once = (read) => { let kept = null; return () => (kept ??= read().catch((e) => { kept = null; throw e; })); };
-async function shippedFiles(folder, names) {
-  return Promise.all(names.map(async (name) => {
-    const answer = await fetch(assetUrl(`${folder}/${name}.json`));
-    if (!answer.ok) throw new Error(`${name}.json of the pack could not be read (${answer.status}).`);
-    return { name, text: await answer.text() };
-  }));
-}
-const starters = once(() => shippedFiles("layouts", C.STARTERS));
-const starterDecks = once(async () => (await shippedFiles("decks", C.STARTER_DECKS)).map((d) => C.readDeck(d.text).deck));
-
 // The sample cards of a layout: those of the starter it came from. A starter's name stays in the file, so this also
 // finds them for a copy that was saved, exported or loaded with a workflow. Any other layout gets one empty card.
 async function sampleCards(layout) {
   try {
-    const starter = (await starters()).find((s) => layout.name && C.readLayout(s.text).layout.name === layout.name);
-    const deck = starter && (await starterDecks()).find((d) => d.layout === starter.name);
+    const starter = (await starterLayouts()).find((s) => layout.name && C.readLayout(s.text).layout.name === layout.name);
+    const deck = starter && (await starterDecks()).map((d) => C.readDeck(d.text).deck).find((d) => d.layout === starter.name);
     if (deck?.cards.length) return deck.cards;
   } catch (e) { console.warn("[ITL Card Layout]", e); }
   return [{}];
@@ -179,7 +167,7 @@ class LayoutEditor {
     const line = statusLine(this.inner);
     this.status = { say: (text, kind) => { this.said = text; line.say(text, kind); } };
     this.files = fileBar({
-      label: "layout", dir: LAYOUTS_DIR, starters, starterNames: C.STARTERS,
+      label: "layout", dir: LAYOUTS_DIR, starters: starterLayouts, starterNames: C.STARTERS,
       current: () => widget.value,
       open: (text) => { widget.value = text; this.rebuild(); },
       blank: () => C.writeLayout(emptyLayout()),
