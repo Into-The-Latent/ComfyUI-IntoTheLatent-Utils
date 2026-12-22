@@ -9,7 +9,7 @@ one of the samples. A deck of 60 cards has 60 pieces of art, a handful of frames
 
 ## What to build
 
-### The "Pictures" part of ITL Card Deck
+### The "Pictures" part of ITL Card Deckbuilder
 Between the file bar and the list, as in mock-up 3. One line for every picture column of the layout (`art`, `frame`,
 or whatever the layout calls them), and one line "Icons" when the layout has an icons field or a card text holds an
 icon like `{ember}`. A layout without pictures and icons shows one sentence instead.
@@ -109,7 +109,7 @@ names it. Numbers and `X` in braces stay number discs drawn by code.
 7. The same in Firefox: ⟳ opens the folder dialog.
 
 ## README
-In "ITL Card Deck": the Pictures part, where the copies go, ⟳, file names and match by name, icons by file name.
+In "ITL Card Deckbuilder": the Pictures part, where the copies go, ⟳, file names and match by name, icons by file name.
 
 ## Out of scope
 Moving and zooming a picture inside its box: that is issue 11, built right after this one.

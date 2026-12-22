@@ -16,7 +16,7 @@ One workflow, laid out left to right in numbered groups, each with a note of two
 |---|---|---|
 | 1 Layout | ITL Card Layout with `creature-duel` open | Where things sit. Drag a box, or open another starter. |
 | 2 Pictures | A note only | Your art, icons and frames come from your own picture workflows. Save them into three folders and pick those in step 3. Until then the cards use the sample pictures of the pack. |
-| 3 Cards | ITL Card Deck with the sample deck | One row per card. Type, or read a CSV. "Make this card" redoes one card. |
+| 3 Cards | ITL Card Deckbuilder with the sample deck | One row per card. Type, or read a CSV. "Make this card" redoes one card. |
 | 4 Compose | ITL Card Composer and a preview | One run makes all cards and saves them under their names. |
 | 5 Print | ITL Card Print Sheet, and a second ITL Card Composer with the starter layout `card-back` wired into `back` | Nine cards a page with cut marks, as a PDF or as pictures. The back is any picture you wire in; here a second Composer makes it. |
 
@@ -33,7 +33,7 @@ One workflow, laid out left to right in numbered groups, each with a note of two
 After the chapter of ITL Image Batch. The sections written in issues 1 to 8 are put in order under one start:
 - **What it is for**, in four sentences, with one picture of five different cards made by the same nodes.
 - **The five steps**, the table above in words, with a picture of the example workflow.
-- Then the node sections: Layout, Deck, Composer, Print Sheet, and "A frame that fits" when issue 8 is in.
+- Then the node sections: Layout, Deckbuilder, Composer, Print Sheet, and "A frame that fits" when issue 8 is in.
 - **Files and folders:** the tree under `ComfyUI/user/default/itl/cards/` and under `ComfyUI/input/itl_cards/`, and
   what Export and Import are for.
 - **Why the text is not drawn by AI:** three sentences from the test. A text model spelled plain words right, but it

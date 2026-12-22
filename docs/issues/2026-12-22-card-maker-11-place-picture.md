@@ -13,7 +13,7 @@ example and the design is more 4:3 or something".
 
 ## What to build
 
-### In ITL Card Deck: "Place"
+### In ITL Card Deckbuilder: "Place"
 - Every card with a picture gets a button **"✥ Place"**: under its thumbnail in cards view, and as the first of the
   small buttons of its line in both views. For a layout with several picture columns that are not stretched (not the
   frame), the panel has one tab per column.
@@ -27,7 +27,7 @@ example and the design is more 4:3 or something".
   - The numbers in words: "across 50 %, down 35 %, zoom 115 %".
   - **Reset** puts the card back to the layout's own placing.
   - **Same for all cards** gives every card of the deck this placing, after a question.
-- The draft of the card (in the Deck, in the Layout node's sample and in the Composer) follows while dragging.
+- The draft of the card (in the Deckbuilder, in the Layout node's sample and in the Composer) follows while dragging.
 - The arrow keys move by 1 %, with Shift by 10 %, while the panel is open.
 
 ### Where it is kept
@@ -84,7 +84,7 @@ the picture that is shown out):
 7. Change "Placing" of the field in the Layout node: cards without their own value follow, cards with one do not.
 
 ## README
-In "ITL Card Deck": "Place", with one picture of the panel, and the three numbers for those who fill them in a sheet.
+In "ITL Card Deckbuilder": "Place", with one picture of the panel, and the three numbers for those who fill them in a sheet.
 
 ## Out of scope
 Turning or mirroring a picture. Finding the face or the subject automatically. Cropping the picture file itself (the

@@ -56,7 +56,7 @@ and safe edge come with issue 3.
 - `web/js/card_draw.js` draws a card in the browser from a layout and a card, for all seven kinds, with the font files
   from `web/cards/fonts/` and the fitting rule of issue 1 (rule 6 of the milestone). It fits text into a box taken
   2 % narrower, so a line that fits in the draft also fits in Python.
-- **Sample card:** the draft shows real text. It takes the cards of the ITL Card Deck that this layout is wired into
+- **Sample card:** the draft shows real text. It takes the cards of the ITL Card Deckbuilder that this layout is wired into
   (from issue 4 on), else the sample deck of the starter the layout came from, else the column names as text. Two
   arrows step through them.
 - **Flat sketch:** a switch that shows the boxes as flat colours with their names, without the card. (The picture

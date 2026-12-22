@@ -1,4 +1,4 @@
-# ITL Card Deck: the cards as a table, saved as a JSON file
+# ITL Card Deckbuilder: the cards as a table, saved as a JSON file
 
 Issue 4 of the milestone [Card Maker](2026-12-22-card-maker-milestone.md). Its rules apply here. Needs issue 2.
 
@@ -9,7 +9,7 @@ The owner, 2026-12-22: "what's important is for the decks to save out the deck a
 
 ## What to build
 
-### The node `ITLCardDeck`, "ITL Card Deck"
+### The node `ITLCardDeckbuilder`, "ITL Card Deckbuilder"
 
 | Input | Type | Notes |
 |---|---|---|
@@ -42,6 +42,18 @@ the file part on its left.
   Duplicate and Remove. "+ Add card" adds an empty one at the end. The grip reorders by dragging (cards view).
 - The list scrolls inside the node. 60 cards must work smoothly, 200 should.
 - One line of help above the list: `{ember}` icon, `{3}` number, `**bold**`, `*italic*`.
+
+### The text boxes get room
+The owner on mock-up 3, 2026-12-22: "I think the text block boxes need to be bigger". It is the same point as for ITL
+Prompt Batch and ITL Image Batch ("the prompt boxes for the current batch prompt are tiny by default"), so the same
+numbers hold:
+
+- The node's default width is about 760 px.
+- **Cards view:** a text block or a list takes the whole width of its card and shows **at least 5 lines** without
+  scrolling. It grows with its text up to 12 lines, then scrolls inside.
+- **Table view:** a text block is at least 320 px wide and shows at least 3 lines; it grows up to 8.
+- Text is plain, editable and 13 px or larger. Widening the node widens the boxes; the thumbnail keeps its size.
+- The buttons for bold, italic and icons and the help with costs are issue 12.
 
 ### The deck file, format `itl-card-deck`, version 1
 ```json
@@ -80,7 +92,7 @@ The same behaviour as the layout's file bar in issue 2 (the code is shared), wit
   way ITL Prompt Batch does (`web/js/prompt_batch.js`, the function above line 100 that follows the link to the
   source node), with the same reader as Import. When the source node has no text of its own, because its text only
   exists after a run (a language model that writes the cards), the button takes what arrived on the last run: the
-  Deck node hands that text back to the page in its result data.
+  Deckbuilder node hands that text back to the page in its result data.
 
 ### The draft of the chosen card
 The node shows the chosen card as a draft (the renderer of issue 2), small, beside the list in table view and above it
@@ -89,7 +101,7 @@ in cards view. The Layout node this deck is wired to shows the same card as its 
 ### The Composer makes the whole deck
 - Its `deck` input now gets this node's output.
 - New inputs: `make` (`all cards` or `only the chosen card`) and `card_number` (which one, starting at 1).
-- **"Make this card"**, a button on the Deck node: sets `card_number` and `make` on the Composers wired to it and
+- **"Make this card"**, a button on the Deckbuilder node: sets `card_number` and `make` on the Composers wired to it and
   queues only what hangs on those, as "Run this edit" does in `web/js/image_edit.js`. This is the 2-second loop after
   a changed word. Right after queuing, the button puts `make` and `card_number` back to what they were, so the next
   press on ComfyUI's Run makes all cards again (a queued run keeps the values it was queued with).
@@ -116,9 +128,10 @@ in cards view. The Layout node this deck is wired to shows the same card as its 
 6. Queue with `all cards` and three cards: three cards in the preview.
 7. 60 cards (duplicate): the list scrolls, typing stays quick, the saved workflow brings all 60 back.
 8. "How to support me" is on the node.
+9. The rules box of a card shows 5 lines without scrolling at the node's default width, and grows to 12 with a long text.
 
 ## README
-A section "ITL Card Deck": the two views, the file bar, the deck file, CSV with the three separators, "Read from
+A section "ITL Card Deckbuilder": the two views, the file bar, the deck file, CSV with the three separators, "Read from
 JSON" for cards written by a language model.
 
 ## Out of scope

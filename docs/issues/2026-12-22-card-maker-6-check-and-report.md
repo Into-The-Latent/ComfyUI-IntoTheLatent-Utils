@@ -12,7 +12,7 @@ of them are still open.
 
 ## What to build
 
-### The check line of ITL Card Deck
+### The check line of ITL Card Deckbuilder
 A row of chips under the Pictures part, as in mock-up 3:
 
 ```
@@ -31,7 +31,7 @@ A row of chips under the Pictures part, as in mock-up 3:
 ### Draft first, then the truth
 - While you type, the marks come from the browser draft (rule 6 of the milestone).
 - After a run, the Composer sends its report back to the page (the node's result data, read in `onExecuted`), and the
-  Deck node it is wired to takes the text marks from that report. The Text chip then reads "checked by the last run".
+  Deckbuilder node it is wired to takes the text marks from that report. The Text chip then reads "checked by the last run".
   A card that was changed since is back on the draft's word.
 - Where draft and report differ for a card, the report counts.
 
@@ -62,7 +62,7 @@ The files are written by Python during a run, into ComfyUI's `output` folder: a 
   cards" shows every card small, with a yellow sign on the ones the report names.
 - Before the first run the preview is the draft and says "draft". After a run it shows the made cards.
 - **The report** as a list under the preview: a green line per finished card with its file name, a yellow line with
-  the reason for a card that needs a look. A click on a line chooses that card in the Deck node and in the preview.
+  the reason for a card that needs a look. A click on a line chooses that card in the Deckbuilder node and in the preview.
 - A click on a small card in "All cards" chooses it and switches to "One card".
 
 ## Tests to add
@@ -84,12 +84,12 @@ stranger file in the folder alone; `filenames` matches the files.
 2. Fix the three: all chips green.
 3. Run `all cards`: files `001_...png` in `output/cards/<deck>`, the report lists them, "All cards" shows them.
 4. Change one word, "Make this card": that one file is new (its date), the others are not.
-5. Click a yellow report line: the Deck node jumps to that card.
+5. Click a yellow report line: the Deckbuilder node jumps to that card.
 6. A text that fits in the draft and not in Python, if one can be found: after the run the card is marked, and the
    chip says "checked by the last run".
 
 ## README
-In "ITL Card Deck": the check line. In "ITL Card Composer": saving, the name pattern, that files are overwritten.
+In "ITL Card Deckbuilder": the check line. In "ITL Card Composer": saving, the name pattern, that files are overwritten.
 
 ## Out of scope
 Deck statistics (how many cards per cost or type). A spell check. Saving as JPEG or WebP.

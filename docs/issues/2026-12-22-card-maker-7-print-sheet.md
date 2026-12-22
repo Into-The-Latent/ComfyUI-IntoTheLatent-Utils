@@ -49,12 +49,12 @@ their own. The first draft also gave out the PDF's path as text; that is dropped
 
 ### How it is wired
 ```
-ITL Card Layout ──layout──► ITL Card Deck ──deck──► ITL Card Composer ──cards──► ITL Card Print Sheet
-       │                          │                        ▲                          ▲   ▲   ▲
-       ├──────────layout──────────┼────────────────────────┘                          │   │   │
-       └──────────layout──────────┼───────────────────────────────────────────────────┘   │   │
-                                  └───────────deck (optional, for copies)─────────────────┘   │
-                                                     Load Image ──back (optional)─────────────┘
+ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► ITL Card Composer ──cards──► ITL Card Print Sheet
+       │                             │                             ▲                          ▲   ▲   ▲
+       ├───────────layout────────────┼─────────────────────────────┘                          │   │   │
+       └───────────layout────────────┼────────────────────────────────────────────────────────┘   │   │
+                                     └────────────────deck (optional, for copies)─────────────────┘   │
+                                                       Load Image ──back (optional)───────────────────┘
 ```
 The same picture is in the milestone file, and mock-up 3 shows it above the nodes.
 
