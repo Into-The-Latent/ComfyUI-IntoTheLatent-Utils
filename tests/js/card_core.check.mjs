@@ -471,7 +471,7 @@ t("a deck written and read again", () => {
   const raw = { format: "itl-card-deck", version: 1, name: "d", layout: "creature-duel", x: 1, cards: [{ id: "1", "<b>": "y" }] };
   assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck(raw).deck)), raw);
   assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck([{ a: 1 }]).deck)).cards, [{ a: "1" }]);
-  assert.equal(C.writeDeck(C.readDeck({ x: { y: [] }, cards: [{ id: "\u00fc" }], pictures: { art: { folder: "a" } }, name: "d", layout: "l" }).deck),
+  assert.equal(C.writeDeck(C.readDeck({ x: { y: [] }, cards: [{ id: "\u00fc" }], pictures: { art: { folder: "a", subfolder: "itl_cards/d/a", files: [] } }, name: "d", layout: "l" }).deck),
     `{
   "format": "itl-card-deck",
   "version": 1,
@@ -479,7 +479,9 @@ t("a deck written and read again", () => {
   "layout": "l",
   "pictures": {
     "art": {
-      "folder": "a"
+      "folder": "a",
+      "subfolder": "itl_cards/d/a",
+      "files": []
     }
   },
   "x": {
@@ -548,6 +550,86 @@ t("odd column names are plain keys of a card", () => {
   assert.deepEqual(Object.entries(other), [["__proto__", "x"], ["id", "2"]]);
   assert.deepEqual([C.cellText(other, "__proto__"), C.cellText(other, "constructor"), C.cellText({ a: "b" }, "a")], ["x", "", "b"]);
   assert.deepEqual(C.filterCards([other, {}], "x"), [0]);
+});
+
+// ---------- pictures from folders ----------
+const F = (name, size = 10, modified = 1) => ({ name, size, modified });
+const namesOf = (files) => files.map((f) => f.name);
+
+t("the pictures of a folder in natural order", () => {
+  for (const c of CASES.folder_pictures) assert.deepEqual(C.folderPictures(c.paths), c.names);
+  assert.deepEqual(["Cinderwing Drake.final.PNG", "noext", "v1.2", "a.png.jpg"].map(C.stem), ["Cinderwing Drake.final", "noext", "v1.2", "a.png"]);
+  for (const names of CASES.natural) {
+    for (let i = 0; i < 20; i++) {
+      const mixed = names.map((name, k) => [(k * 7 + i * 13) % 31, name]).sort((a, b) => a[0] - b[0]).map(([, name]) => name);
+      assert.deepEqual(mixed.sort(C.naturalCompare), names);
+    }
+    for (const a of names) for (const b of names) assert.equal(Math.sign(C.naturalCompare(a, b)), Math.sign(names.indexOf(a) - names.indexOf(b)));
+  }
+});
+
+t("slug", () => { for (const [text, wanted] of CASES.slug) assert.equal(C.slug(text), wanted, JSON.stringify(text)); });
+
+t("what a re-read brings", () => {
+  for (const c of CASES.reread) {
+    const r = C.reread(c.known, c.found);
+    for (const part of ["new", "changed", "unchanged", "files"]) assert.deepEqual(namesOf(r[part]), c[part]);
+    assert.equal(r.text, c.text);
+  }
+  const r = C.reread([F("b.png", 10, 1)], [F("b.png", 12, 1)]);
+  assert.deepEqual([r.files, r.changed], [[F("b.png", 12, 1)], [F("b.png", 12, 1)]]);          // what is found now counts
+});
+
+t("a card's value finds its file", () => {
+  const { files, cases } = CASES.find_picture;
+  for (const [value, name] of cases) assert.equal(C.findPicture(files, value)?.name ?? null, name, JSON.stringify(value));
+});
+
+t("match by name", () => {
+  for (const c of CASES.match_by_name) {
+    const before = JSON.stringify(c.cards), [out, report] = C.matchByName(c.cards, c.column, c.files, c.name_column);
+    assert.deepEqual(out.map((card) => C.cellText(card, c.column)), c.values);
+    assert.deepEqual(report, { matched: c.matched, open: c.open, text: c.text });
+    assert.equal(JSON.stringify(c.cards), before);                                  // the given cards are not changed
+  }
+  const full = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`c${i}`, "x"]));
+  assert.equal(C.matchByName([{ ...full, c0: "ab" }], "art", [F("ab.png")], "c0")[1].matched, 0);
+  assert.equal(C.matchByName([{ ...full, c0: "ab", c1: "" }], "c1", [F("ab.png")], "c0")[1].matched, 1);
+});
+
+t("which folders a deck needs", () => {
+  assert.deepEqual(C.pictureSources(layout("creature-duel"), [{ cost: "{2}{dusk}" }]), ["frame", "art", "icons"]);
+  assert.deepEqual(C.pictureSources(layout("oracle-deck"), [{ title: "x" }]), ["art"]);
+  assert.deepEqual(C.pictureSources(layout("party-quiz"), [{ question: "a {ember} in a text" }]), ["icons"]);
+  assert.deepEqual(C.pictureSources(layout("party-quiz"), [{ question: "{3} and {X} are numbers" }]), []);
+  for (const c of CASES.picture_sources) assert.deepEqual(C.pictureSources(c.fields && { fields: c.fields }, c.cards), c.sources);
+  assert.deepEqual(C.pictureSources({ fields: [] }, [{ a: "{" + "a".repeat(100000) }]), []);     // and it does not take minutes
+});
+
+t("a part lists at most 2000 pictures", () => {
+  const deck = (count) => ({ cards: [], pictures: { art: { folder: "a", subfolder: "itl_cards/d/a", files: Array.from({ length: count }, (_, i) => F(`${i}.png`)) } } });
+  assert.equal(C.readDeck(deck(2000)).deck.pictures.art.files.length, C.MOST_PICTURES);
+  assert.equal(C.readDeck(deck(2001)).error, 'The deck has a problem in the pictures of "art": it lists more than 2000 pictures.');
+});
+
+t("the place of a folder in ComfyUI's input folder", () => {
+  assert.equal(C.pictureSubfolder("latent-realms", "art"), "itl_cards/latent-realms/art");
+  const places = ["art", "\u00e4rt", "\u00fcrt", "a rt", "a/rt", "a\\rt", "../..", "", "???", "\u{1F409}", "x".repeat(60), "x".repeat(61), "x".repeat(300), "x".repeat(299),
+    "<img src=x onerror=alert(1)>", "-art-", "CON", "a\nb", "\ud800"].map((name) => C.pictureSubfolder("d", name));
+  for (const place of places) assert.ok(C.isPictureSubfolder(place), place);
+  assert.equal(new Set(places).size, places.length);                                // no two of them share a place
+  assert.equal(C.pictureSubfolder("d", "a rt"), "itl_cards/d/a-rt-4a7062");
+  assert.equal(places[10], "itl_cards/d/" + "x".repeat(60));
+  assert.match(places[7], /^itl_cards\/d\/x-[0-9a-f]{6}$/);
+  assert.match(places[12], /^itl_cards\/d\/x{60}-[0-9a-f]{6}$/);
+});
+
+t("the columns with art, and the column a card is named by", () => {
+  assert.deepEqual(C.artColumns(layout("creature-duel")), ["art"]);                 // not the frame, it is stretched
+  assert.deepEqual([C.artColumns(layout("party-quiz")), C.artColumns(null)], [[], []]);
+  assert.deepEqual(["creature-duel", "stat-battle", "party-quiz"].map((name) => C.nameColumn(layout(name))), ["name", "name", "category"]);
+  assert.equal(C.nameColumn({ fields: [{ kind: "text", takes: "no column" }, { kind: "text", takes: "x" }] }), "no column");
+  assert.equal(C.nameColumn({ fields: [{ kind: "text" }] }), null);
 });
 
 console.log(`\n${n} checks passed`);

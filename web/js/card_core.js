@@ -2,8 +2,9 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
- * the cards a run makes, units and the file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
- * tuples are arrays) - keep the two in sync. Where Python raises a ValueError, a reader here gives
+ * the cards a run makes, the pictures of a deck's folders, units and the file of own sizes, colours and fills, text runs,
+ * and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
+ * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
  * No DOM and no ComfyUI import, so the functions can be checked outside the browser
@@ -54,6 +55,12 @@ export const MOST_VALUE = 100000;       // characters of one text of a card
 
 export const MAKE = ["all cards", "only the chosen card"];      // what a run of the Composer makes
 
+export const PICTURE_EXTS = [".png", ".jpg", ".jpeg", ".webp"];  // in any case
+export const MOST_PICTURES = 2000;      // of one folder of a deck
+const MOST_FOLDERS = 20;                // of a deck: one per picture column, and the icons
+export const MOST_FOLDER_NAME = 200;    // characters
+const MOST_PICTURE_NAME = 200;
+
 export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
 export const MOST_SIZES = 100;          // of the file of own sizes
 export const MOST_SIZE_NAME = 60;       // characters of the name of one
@@ -93,8 +100,12 @@ const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
 const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
 const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
-const MOST_QUOTED = 60;                 // characters of a cell that a sentence about it shows
+export const MOST_QUOTED = 60;          // characters of a cell or a name that a sentence shows
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
+const SUBFOLDER = /^itl_cards\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}$/;
+const RUN = /[0-9]+|[^0-9]+/g;
+const BRACES = /\{([^{}]*)\}/g;         // finds the icons of a long text in one pass
+const NO_ICON = /^(?:[0-9]+|X|)$/;      // what stands in braces and is drawn by code, or is nothing
 const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
 
 // ---------- small helpers ----------
@@ -112,6 +123,12 @@ export function cutText(text, most) {
   let end = 0;
   for (let count = 0; count < most && end < text.length; count++) end += text.codePointAt(end) > 0xffff ? 2 : 1;
   return [text.slice(0, end), end < text.length];
+}
+
+/** A text from a file as a sentence shows it. */
+export function quoted(text) {
+  const [start, isCut] = cutText(text, MOST_QUOTED);
+  return isCut ? `${start}...` : start;
 }
 
 // Runs a reader: its result, or { ok: false, error } where Python would raise. A RangeError comes from lists
@@ -527,6 +544,31 @@ function checkCard(card, index) {
   return card;
 }
 
+// The folders of a deck, when they can be used; a deck without any has {}.
+function checkPictures(pictures) {
+  if (pictures == null) return {};
+  if (!isDict(pictures) || Object.keys(pictures).length > MOST_FOLDERS) {
+    throw new Refused(`The deck has a problem in its pictures: "pictures" must be an object with at most ${MOST_FOLDERS} parts.`);
+  }
+  for (const [column, part] of Object.entries(pictures)) {
+    const refuse = (words) => { throw new Refused(`The deck has a problem in the pictures of "${quoted(column)}": ${words}.`); };
+    const [folder, subfolder, files] = ["folder", "subfolder", "files"].map((key) => own(isDict(part) ? part : null, key));
+    if (typeof folder !== "string" || cutText(folder, MOST_FOLDER_NAME)[1] || typeof subfolder !== "string" || !Array.isArray(files)) {
+      refuse('it needs "folder", "subfolder" and "files"');
+    }
+    if (!isPictureSubfolder(subfolder)) refuse("its place in ComfyUI's input folder must be itl_cards/<deck>/<folder>");
+    if (files.length > MOST_PICTURES) refuse(`it lists more than ${MOST_PICTURES} pictures`);
+    for (const file of files) {
+      const name = isDict(file) ? own(file, "name") : null, shown = typeof name === "string" ? quoted(name) : "";
+      if (!isPictureName(name)) refuse(`"${shown}" is no picture file name`);
+      if (![own(file, "size"), own(file, "modified")].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+        refuse(`the size and the date of "${shown}" must be whole numbers`);
+      }
+    }
+  }
+  return pictures;
+}
+
 /**
  * A deck: a deck file, a list of cards, or one card, as { ok: true, deck }. Every value of a card becomes text. The
  * deck is { name, layout, pictures, cards } plus the unknown keys of a deck file; an empty text has no cards.
@@ -551,9 +593,8 @@ export function readDeck(raw) {
       }
       return checkCard(Object.fromEntries(Object.entries(card).map(([column, value]) => [column, asText(value)])), i);
     });
-    const pictures = own(data, "pictures");
     const deck = { ...data, name: asText(own(data, "name")), layout: asText(own(data, "layout")),
-      pictures: isDict(pictures) ? pictures : {}, cards };
+      pictures: checkPictures(own(data, "pictures")), cards };
     return { ok: true, deck };
   }, "The deck");
 }
@@ -657,7 +698,7 @@ function csvNames(header) {
 function checkCsvRow(row, number, header, places) {
   row.forEach((cell, i) => {
     if (places.has(i) || !cell.replace(CSV_NAME_EDGE, "")) return;
-    const [start, isCut] = cutText(cell, MOST_QUOTED), shown = isCut ? `${start}...` : start;
+    const shown = quoted(cell);
     throw new Refused(i >= header
       ? `Row ${number} of the sheet has a text beyond its last column: "${shown}". A text that holds the separator needs quotes around it.`
       : `Row ${number} of the sheet has a text in column ${i + 1}, which has no name in the first line: "${shown}". Give the column a name, or empty it.`);
@@ -700,10 +741,10 @@ export const isSheetColumn = (column) => column.replace(CSV_NAME_EDGE, "") !== "
  * comma or a semicolon. A column without a name is not written.
  */
 export function writeCsv(columns, cards, separator = ",") {
-  // Any separator is quoted: which one a sheet has is found in its first line.
-  const quoted = (text) => (/[,;\t"\r\n]|^ | $/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  // Any separator is put in quotes: which one a sheet has is found in its first line.
+  const inQuotes = (text) => (/[,;\t"\r\n]|^ | $/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
   const written = columns.filter(isSheetColumn);
-  const lines = [written.map(quoted), ...cards.map((card) => written.map((column) => quoted(cellText(card, column))))];
+  const lines = [written.map(inQuotes), ...cards.map((card) => written.map((column) => inQuotes(cellText(card, column))))];
   return "\ufeff" + lines.map((line) => line.join(separator) + "\r\n").join("");
 }
 
@@ -715,6 +756,142 @@ export function cardLabel(card, index) {
   }
   return `card ${index + 1}`;
 }
+
+// ---------- pictures from folders ----------
+// A deck remembers the pictures of its folders: deck.pictures[<column or "icons">] is { folder: <its name on the PC>,
+// subfolder: <where the copies are in ComfyUI's input folder>, files: [{ name, size, modified }] }.
+const isPictureEnding = (name) => PICTURE_EXTS.some((ending) => name.toLowerCase().endsWith(ending));
+
+/** Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture. */
+export const isPictureName = (name) => typeof name === "string" && name !== "" && !cutText(name, MOST_PICTURE_NAME)[1]
+  && isPictureEnding(name) && !name.startsWith(".") && !/[\/\\\x00-\x1f]/.test(name);
+
+/** Whether a value is a place where a deck keeps the copies of a folder: `itl_cards/<deck>/<folder>`, and nothing else. */
+export const isPictureSubfolder = (text) => typeof text === "string" && SUBFOLDER.test(text);
+
+/** A file name without the ending of a picture. Another ending is a part of the name. */
+export function stem(name) {
+  const ending = PICTURE_EXTS.find((e) => name.toLowerCase().endsWith(e)) ?? "";
+  return name.slice(0, name.length - ending.length);
+}
+
+// By code point, as Python compares texts. "<" goes by UTF-16 units, which puts an emoji before U+FFFF.
+function compareText(a, b) {
+  for (let i = 0; ;) {
+    const x = a.codePointAt(i), y = b.codePointAt(i);
+    if (x !== y) return (x ?? -1) - (y ?? -1);
+    if (x === undefined) return 0;
+    i += x > 0xffff ? 2 : 1;
+  }
+}
+
+/**
+ * The order of names with `2.png` before `10.png`, in any case (natural_key in Python). Runs of digits go by their value
+ * and come before other runs, those go by code point, and equal names in the end by the names as they are.
+ */
+export function naturalCompare(a, b) {
+  const [left, right] = [a, b].map((name) => name.toLowerCase().match(RUN) ?? []), isDigits = (run) => /^[0-9]/.test(run);
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    if (isDigits(left[i]) !== isDigits(right[i])) return isDigits(left[i]) ? -1 : 1;
+    const [x, y] = isDigits(left[i]) ? [left[i], right[i]].map((run) => run.replace(/^0+/, "")) : [left[i], right[i]];
+    const order = (isDigits(left[i]) ? x.length - y.length : 0) || compareText(x, y);
+    if (order) return order;
+  }
+  return left.length - right.length || compareText(a, b);
+}
+
+/** The names of the pictures directly in a picked folder, in natural order. The paths start with that folder's name. */
+export function folderPictures(paths) {
+  return paths.map((path) => path.split("/")).filter((parts) => parts.length === 2).map(([, name]) => name)
+    .filter((name) => isPictureEnding(name) && !name.startsWith(".")).sort(naturalCompare);
+}
+
+/**
+ * What reading a folder again brings: the files that are `new`, `changed` (another size or date) and `unchanged`. `files`
+ * is the list to keep, the found ones in natural order and then the known ones that are gone from the folder: nothing is
+ * dropped. `text` says the three numbers.
+ */
+export function reread(known, found) {
+  const before = new Map(known.map((file) => [file.name, file])), out = { new: [], changed: [], unchanged: [] };
+  for (const file of found) {
+    const old = before.get(file.name);
+    before.delete(file.name);
+    out[!old ? "new" : old.size === file.size && old.modified === file.modified ? "unchanged" : "changed"].push(file);
+  }
+  const files = [...[...found].sort((a, b) => naturalCompare(a.name, b.name)), ...before.values()];
+  return { ...out, files, text: Object.entries(out).map(([part, list]) => `${list.length} ${part}`).join(", ") };
+}
+
+/** The name of a picture as it is looked for: case and blanks around it do not count. */
+const plainName = (text) => text.replace(CSV_NAME_EDGE, "").toLowerCase();
+
+// A list of files -> its files by plain name, the first of each. Every cell and every drawing asks; a changed list is a new one.
+const indexes = new WeakMap();
+function indexOf(files) {
+  if (!indexes.has(files)) {
+    const index = new Map();
+    for (const file of files) {
+      const name = plainName(stem(file.name));
+      if (!index.has(name)) index.set(name, file);
+    }
+    indexes.set(files, index);
+  }
+  return indexes.get(files);
+}
+
+/**
+ * The file a card's value names, or null: case, blanks around it and the ending do not count, the first one wins. The list
+ * is remembered, so change it by making a new one.
+ */
+export function findPicture(files, value) {
+  const text = asText(value), index = indexOf(files);
+  for (const wanted of [plainName(text), plainName(stem(text))]) {              // "a.png" is first the file "a.png.jpg", then "a.jpg"
+    if (wanted && index.has(wanted)) return index.get(wanted);
+  }
+  return null;
+}
+
+/** A text in lower case with hyphens: no accents, and nothing but the letters and digits of any script between them. */
+export const slug = (text) => asText(text).normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replaceAll("\u00df", "ss")
+  .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+
+/**
+ * Give every card without a picture in `column` the first file that is named like its `id` or its `nameColumn`: [cards,
+ * { matched, open, text }], with copies of the cards that got one. A name matches when the file's holds it, or when it
+ * holds the file's and both have four characters or more.
+ */
+export function matchByName(cards, column, files, nameColumn) {
+  const names = files.map((file) => [slug(stem(file.name)), file]), long = (text) => [...text].length >= 4;
+  let matched = 0, open = 0;
+  const out = cards.map((card) => {
+    if (cellText(card, column).replace(CSV_NAME_EDGE, "")) return card;
+    const keys = [own(card, "id"), own(card, nameColumn)].map(slug).filter((key) => [...key].length >= 2);
+    const hasRoom = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS;
+    const isLike = ([name]) => keys.some((key) => name.includes(key) || (long(key) && long(name) && key.includes(name)));
+    const file = hasRoom ? names.find(isLike)?.[1] : null;
+    if (!file) { open++; return card; }
+    matched++;
+    const filled = { ...card };
+    setCell(filled, column, stem(file.name));
+    return filled;
+  });
+  return [out, { matched, open, text: `${matched} card${matched === 1 ? "" : "s"} got a picture by name, ${open} still without` }];
+}
+
+/** The folders a deck needs: the picture columns of the layout, then "icons" when a cost or a text can show some. */
+export function pictureSources(layout, cards) {
+  if (!layout) return [];
+  const isIcon = ([, name]) => !NO_ICON.test(name.replace(NAME_EDGE, ""));
+  const hasIcon = (text) => text.includes("{") && [...text.matchAll(BRACES)].some(isIcon);
+  const sources = pictureFields(layout).map((field) => field.takes);
+  if (layout.fields.some((field) => own(field, "kind") === "icons")
+      || cards.some((card) => Object.values(card).some((value) => hasIcon(asText(value))))) sources.push("icons");
+  return [...new Set(sources)];
+}
+
+// The picture fields that take one column. A pattern puts a name together, and there is no folder for that.
+const pictureFields = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "picture"
+  && own(field, "takes") && !field.takes.includes("["));
 
 // ---------- text ----------
 // measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic".
@@ -1107,6 +1284,32 @@ export function moveCard(cards, from, to) {
 
 /** A card with an empty text in every column. */
 export const blankCard = (columns) => Object.fromEntries(columns.map((column) => [column, ""]));
+
+// ---------- where the copies of a folder go ----------
+// A hash of a text, as six hex digits: FNV-1a, 32 bit, over its UTF-16 units.
+function shortHash(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0").slice(-6);
+}
+
+/**
+ * The place of a deck's folder in ComfyUI's input folder. Only plain letters, digits, _ and - stay in the two names; a name
+ * that is changed by that gets a hash of the full one, so that two names that become the same do not share a place.
+ */
+export function pictureSubfolder(deckName, folderName) {
+  const part = (name) => {
+    const plain = name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+    return plain && plain === name ? plain : `${plain || "x"}-${shortHash(name)}`;
+  };
+  return `itl_cards/${part(deckName)}/${part(folderName)}`;
+}
+
+/** The picture columns whose picture is not stretched over its box: the art of a card, not its frame. */
+export const artColumns = (layout) => [...new Set(pictureFields(layout).filter((field) => own(field, "fit") !== "fill").map((field) => field.takes))];
+
+/** The column of the first text of a layout, which names a card, or null. */
+export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "text").flatMap(takesColumns)[0] ?? null;
 
 // ---------- undo ----------
 /** Undo over JSON texts: at most `limit` of them are kept, the current one among them. */
