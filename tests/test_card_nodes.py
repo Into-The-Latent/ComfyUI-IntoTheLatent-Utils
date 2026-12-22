@@ -267,7 +267,10 @@ def test_the_composer_takes_pictures_from_the_deck(tmp_path, monkeypatch):
     assert N.fingerprint_inputs(**args) != before                                  # a replaced file makes the card again
     (art / "g.png").unlink()
     cards, _, report = run(starter="oracle-deck", deck=deck)
-    assert cards.shape[0] == 1 and "not in the art folder" in report               # a file that is gone stops nothing
+    assert cards.shape[0] == 1 and 'the copy of "g" is missing in ComfyUI\'s input folder' in report        # it stops nothing
+    (art / "g.png").write_bytes(b"no picture")
+    cards, _, report = run(starter="oracle-deck", deck=deck)
+    assert cards.shape[0] == 1 and '"g" in the art folder cannot be read as a picture' in report
 
 
 def test_the_deckbuilder_runs_again_when_a_listed_picture_was_replaced(tmp_path, monkeypatch):

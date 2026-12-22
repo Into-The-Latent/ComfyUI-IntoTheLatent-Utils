@@ -112,7 +112,7 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-from{min-width:0;overflow-wrap:anywhere;font:12px/1.4 Consolas,monospace;color:#f0c674}
   .itl-card-deck-thumbs{display:flex;gap:2px;margin-left:auto}
   .itl-card-deck-thumbs>*{width:22px;height:22px;border-radius:3px}
-  .itl-card-deck-folder>.itl-card-hint.twice{flex:1 0 100%;color:#e0a030}
+  .itl-card-deck-folder>:is(.twice,.missing){flex:1 0 100%;color:#e0a030}
   .itl-card-deck-thumb{flex:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden;background:#333;
     color:#888;font-size:10px;line-height:1.2;text-align:center}
   .itl-card-deck-thumb img{width:100%;height:100%;object-fit:cover;display:block}
@@ -305,7 +305,7 @@ function readSheet(text) {
 class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
-      foldersLook: "", isReading: false, isGone: false, panel: null });
+      foldersLook: "", isReading: false, isGone: false, panel: null, missing: new Set() });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -314,6 +314,7 @@ class DeckEditor {
     this.root = el("div", "itl-card-deck");
     this.inner = el("div", "itl-card-deck-in");
     this.root.append(this.inner);
+    this.root.addEventListener("error", (e) => this.noteMissing(e.target), true);          // of a picture; it does not bubble
     this.bar = supportBar(node);
     this.madeWith = el("div", "itl-card-hint itl-card-deck-made");
     this.madeWithText = el("span");
@@ -531,6 +532,7 @@ class DeckEditor {
     const { cardChosen } = this.node.properties;            // it comes with a workflow, so it can be anything
     this.node._cardChosen = Number.isInteger(cardChosen) && cardChosen >= 0 && cardChosen < this.cards.length ? cardChosen : 0;
     this.blocks.clear();
+    this.missing.clear();
     this.look = "";
     this.search.value = "";
     this.redraw();
@@ -758,7 +760,7 @@ class DeckEditor {
     const layout = upstreamLayout(this.node), columns = this.deck ? C.pictureSources(layout, this.cards) : [];
     const lines = columns.map((column) => ({ column, part: partOf(this.deck, column) }));
     const look = JSON.stringify([Boolean(layout), Boolean(this.deck), this.isReading, C.artColumns(layout),
-      lines.map(({ column, part }) => [column, part && { ...part, files: [part.files.length, C.namesTwice(part.files), part.files.slice(0, FOLDER_THUMBS)] }])]);
+      lines.map(({ column, part }) => [column, this.hasMissing(part), part && { ...part, files: [part.files.length, C.namesTwice(part.files), part.files.slice(0, FOLDER_THUMBS)] }])]);
     if (look === this.foldersLook) return;
     this.foldersLook = look;
     this.folders.style.display = this.deck ? "" : "none";
@@ -785,8 +787,33 @@ class DeckEditor {
     line.append(el("b", Object.hasOwn(COLUMN_LABELS, column) ? "" : "wide", labelOf(column)),
       part ? el("span", "itl-card-deck-from", `\u{1F4C1} ${C.quoted(part.folder)}`) : el("span", "itl-card-hint", "no folder chosen"),
       ...(part ? [el("span", "itl-card-hint", counted(files.length, "picture"))] : []), thumbs, choose, again);
+    if (this.hasMissing(part)) line.append(el("div", "itl-card-hint missing", "Some copies are missing in ComfyUI's input folder. \u27f3 brings them back."));
     if (twice) line.append(el("div", "itl-card-hint twice", `${twice === 1 ? "1 name occurs" : `${twice} names occur`} twice; the first in order is used.`));
     return line;
+  }
+
+  /** Whether the copy of a file of a folder has been found missing. `missing` holds them as "<subfolder>/<name>". */
+  hasMissing(part) {
+    return Boolean(part && this.missing.size && part.files.some((file) => this.missing.has(`${part.subfolder}/${file.name}`)));
+  }
+
+  /** A picture did not load. When it is a listed file whose copy is not there, and not one that is no picture, its folder says so. */
+  async noteMissing(img) {
+    if (img.tagName !== "IMG" || !img.src || !this.deck) return;
+    const asked = new URL(img.src).searchParams, subfolder = asked.get("subfolder"), name = asked.get("filename");
+    const file = Object.values(this.deck.pictures).filter((part) => part.subfolder === subfolder).flatMap((part) => part.files).find((f) => f.name === name);
+    if (!file || this.missing.has(`${subfolder}/${name}`) || !(await missingCopies([file], subfolder)).length) return;
+    this.missing.add(`${subfolder}/${name}`);
+    this.drawFolders();
+  }
+
+  /** Copies were made again: their addresses are the same, so the pictures that show them are loaded anew. */
+  showAgain() {
+    for (const block of this.blocks.values()) for (const box of block.querySelectorAll(".itl-card-deck-thumb")) box.itlShows = null;
+    this.foldersLook = "";
+    this.showCells();
+    this.drawDraft();
+    this.showSample();
   }
 
   /** A pop-over that its own button closes again. */
@@ -909,6 +936,8 @@ class DeckEditor {
       if (!this.isGone) this.status.say("Another deck was opened, so the pictures were not taken into it.", "warn");
       return;
     }
+    const isBack = missing.length > 0 || entries.some(({ name }) => this.missing.has(`${subfolder}/${name}`));
+    for (const { name } of entries) this.missing.delete(`${subfolder}/${name}`);
     // The deck may have changed while the pictures were copied: what is in the list of this place now stays in it.
     const now = partOf(deck, column), before = new Set(isOther ? old.files.map((file) => file.name) : []);
     const there = now?.subfolder === subfolder ? now.files.filter((file) => !before.has(file.name)) : [];
@@ -929,6 +958,7 @@ class DeckEditor {
         C.setCell(deck.pictures, column, part);
       });
     }
+    if (isBack) this.showAgain();
     this.status.say([...news, ...notes].join(" "), notes.length ? "warn" : "ok");
     if (files.length) await rememberFolder(subfolder, handle);
   }
@@ -1023,6 +1053,7 @@ class DeckEditor {
     box.dataset.captureWheel = "true";  // see the list of the cards
     tiles.tabIndex = -1;
     box.append(search, tiles, count);
+    box.addEventListener("error", (e) => this.noteMissing(e.target), true);
     show();
     if (this.openPanel(anchor, box, 340)) search.focus({ preventScroll: true });
   }
