@@ -1,9 +1,11 @@
 # Card Maker nodes — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
-# The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md and
-# 2026-12-22-card-maker-2-layout-editor.md. The layout editor itself is web/js/card_layout.js.
+# The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md,
+# 2026-12-22-card-maker-2-layout-editor.md and 2026-12-22-card-maker-4-deck.md. The editors themselves are
+# web/js/card_layout.js and web/js/card_deckbuilder.js.
 # The file formats and the text fitting are in nodes/card_core.py, the drawing in nodes/card_draw.py.
-"""ITL Card Layout: a card layout, drawn on the node. ITL Card Composer: finished cards from a layout and card data."""
+"""ITL Card Layout: a card layout, drawn on the node. ITL Card Deckbuilder: the cards of a deck, typed as a table.
+ITL Card Composer: finished cards from a layout and card data."""
 import hashlib
 import os
 import random
@@ -17,7 +19,7 @@ import comfy.utils
 import folder_paths
 from comfy_api.latest import io, ui
 
-from .card_core import card_px, read_deck, read_layout
+from .card_core import MAKE, card_px, read_deck, read_layout, select_cards, write_deck
 from .card_draw import CARDS_DIR, Pictures, render_card, report_lines
 
 DEFAULT_STARTER = "creature-duel"
@@ -125,6 +127,51 @@ ITL Card Composer, which makes the finished cards.""",
         return io.NodeOutput(layout_json)
 
 
+class ITLCardDeckbuilder(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="ITLCardDeckbuilder",
+            display_name="ITL Card Deckbuilder",
+            category="Into The Latent/cards",
+            search_aliases=["card", "cards", "deck", "deckbuilder", "deck builder", "card table", "csv", "trading card", "tcg"],
+            description="""
+The cards of a deck, typed as cards or as a table. The columns come from the ITL Card Layout wired into
+layout. Save the deck as a JSON file, bring cards in from a CSV sheet or from JSON, and wire deck into the
+ITL Card Composer, which makes the whole deck in one run or one card on "Make this card".""",
+            inputs=[
+                io.String.Input(
+                    "layout", optional=True, force_input=True,
+                    tooltip="From ITL Card Layout. Its fields say which columns the cards have.",
+                ),
+                io.String.Input(
+                    "json_in", optional=True, force_input=True,
+                    tooltip="Cards as JSON from another node, e.g. a text node or a language model. They are taken only "
+                            "when \"Read from JSON\" is pressed.",
+                ),
+                io.String.Input(
+                    "deck_json", default="", socketless=True, advanced=True,
+                    tooltip="The deck as JSON. Hidden in the UI and kept in sync by the editor.",
+                ),
+            ],
+            outputs=[
+                io.String.Output(display_name="deck", tooltip="The deck as JSON, for the ITL Card Composer."),
+                io.Int.Output(display_name="count", tooltip="The number of cards."),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, layout=None, json_in=None, deck_json="") -> io.NodeOutput:
+        # layout and json_in are for the page only (web/js/card_deckbuilder.js); here they make the sockets exist. The page
+        # gets back what arrived on json_in: "Read from JSON" takes it when the wired node writes its text only in a run.
+        deck = read_deck(deck_json)         # a deck that cannot be used stops the run here, with its sentence
+        return io.NodeOutput(write_deck(deck), len(deck["cards"]), ui={"itl_card_json_in": [json_in or ""]})
+
+    @classmethod
+    def fingerprint_inputs(cls, layout=None, json_in=None, deck_json=""):
+        return deck_json
+
+
 class ITLCardComposer(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -175,6 +222,14 @@ Cards are made by a run and by nothing else.""",
                     tooltip="With bleed, the card is bigger by the bleed of the layout on every side: the same card, with "
                             "its own edge mirrored outwards. For a print shop that cuts the cards.",
                 ),
+                io.Combo.Input(
+                    "make", options=list(MAKE), default=MAKE[0],
+                    tooltip="Every card of the deck, or only the one of card_number.",
+                ),
+                io.Int.Input(
+                    "card_number", default=1, min=1, max=100000,
+                    tooltip="Which card is made when make is \"only the chosen card\". The first card is 1.",
+                ),
             ],
             outputs=[
                 io.Image.Output(display_name="cards", tooltip="All cards as one batch."),
@@ -187,13 +242,14 @@ Cards are made by a run and by nothing else.""",
 
     @classmethod
     def execute(cls, starter=DEFAULT_STARTER, layout=None, deck="", art=None, frame=None, dpi=DPI_OF_LAYOUT,
-                corners=SQUARE, edge=CUT) -> io.NodeOutput:
-        lay, cards = _read_inputs(starter, layout, deck)
+                corners=SQUARE, edge=CUT, make=MAKE[0], card_number=1) -> io.NodeOutput:
+        lay, deck_cards = _read_inputs(starter, layout, deck)
+        places, cards = zip(*select_cards(deck_cards, make, card_number))
         dpi = None if dpi == DPI_OF_LAYOUT else int(dpi)
         width, height = card_px(lay, dpi, bleed=edge == BLEED)
         _check_memory(len(cards), width, height)
-        arts = _wired_pictures("art", art, len(cards))
-        frames = _wired_pictures("frame", frame, len(cards))
+        arts = _wired_pictures("art", art, len(deck_cards))             # card by card is by the place in the deck
+        frames = _wired_pictures("frame", frame, len(deck_cards))
 
         pictures = Pictures(samples_dir=os.path.join(CARDS_DIR, "samples"))
         batch = torch.empty((len(cards), height, width, 3), dtype=torch.float32)
@@ -202,7 +258,7 @@ Cards are made by a run and by nothing else.""",
         progress = comfy.utils.ProgressBar(len(cards))
         for i, card in enumerate(cards):
             comfy.model_management.throw_exception_if_processing_interrupted()
-            pictures.wired = {"art": arts[i], "frame": frames[i]}
+            pictures.wired = {"art": arts[places[i]], "frame": frames[places[i]]}
             picture, found = render_card(lay, card, pictures, dpi=dpi, corners="round" if corners == ROUND else "square",
                                          edge="bleed" if edge == BLEED else "cut")
             pixels = torch.from_numpy(np.array(picture, dtype=np.float32) / 255.0)
@@ -210,14 +266,14 @@ Cards are made by a run and by nothing else.""",
             made.append(picture)
             warnings.append(found)
             progress.update(1)
-        report = "\n".join(report_lines(cards, warnings))
+        report = "\n".join(report_lines(cards, warnings, places))
         return io.NodeOutput(batch, mask, report, ui={"images": _save_previews(made)})
 
     @classmethod
     def fingerprint_inputs(cls, starter=DEFAULT_STARTER, layout=None, deck="", art=None, frame=None,
-                           dpi=DPI_OF_LAYOUT, corners=SQUARE, edge=CUT):
+                           dpi=DPI_OF_LAYOUT, corners=SQUARE, edge=CUT, make=MAKE[0], card_number=1):
         # Wired inputs are not known yet when ComfyUI asks (they are None then); it re-runs the node by
         # itself when what is behind the wire changes.
-        parts = [starter, layout or "", deck or "", dpi, corners, edge]
+        parts = [starter, layout or "", deck or "", dpi, corners, edge, card_number if make == MAKE[1] else "all"]
         parts += ["" if p is None else f"{tuple(p.shape)}:{float(p.sum())}" for p in (art, frame)]
         return hashlib.sha256("\0".join(map(str, parts)).encode("utf-8")).hexdigest()

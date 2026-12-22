@@ -470,3 +470,7 @@ def test_the_sample_cards_with_bleed_are_those_of_cut_size_with_a_strip_around(n
             whole, warnings = draw(lay, card, dpi=dpi, edge="bleed")
             assert whole.size == C.card_px(lay, dpi, bleed=True) and warnings == cut_warnings
             assert whole.crop((px, px, px + cut.width, px + cut.height)).tobytes() == cut.tobytes()
+
+
+def test_a_report_line_can_have_the_card_s_own_number():
+    assert D.report_lines([{}, {"name": "Drake"}], [[], []], places=[6, 1]) == ["\u2713 card 7", "\u2713 Drake"]

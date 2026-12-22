@@ -632,10 +632,13 @@ def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs
     return picture, job.warnings
 
 
-def report_lines(cards, warnings):
-    """One line per card: a tick and its name, or a warning sign, its name and what is wrong."""
+def report_lines(cards, warnings, places=None):
+    """One line per card: a tick and its name, or a warning sign, its name and what is wrong.
+
+    ``places`` are the places of the cards in their deck, counted from 0, when they are not all of it.
+    """
     lines = []
-    for i, (card, found) in enumerate(zip(cards, warnings)):
+    for i, card, found in zip(range(len(cards)) if places is None else places, cards, warnings):
         label = core.card_label(card, i)
         lines.append(f"\u26A0 {label}: {', '.join(w['message'] for w in found)}" if found else f"\u2713 {label}")
     return lines
