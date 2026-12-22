@@ -5,6 +5,7 @@
  * chosen card drawn beside them (web/js/card_draw.js). Which columns there are, and how each is edited, follows the ITL
  * Card Layout wired into `layout`. The bar on top keeps decks as files (fileBar in web/js/card_ui.js), in itl/cards/decks/ of
  * ComfyUI's user folder, and reads and writes them as CSV; "Read from JSON" takes the cards from the node wired into `json_in`.
+ * "Make this card" runs the ITL Card Composers behind the node for the chosen card, and nothing else of the workflow.
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -22,10 +23,11 @@ import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, el, fileBar, injectStyle, loadFonts, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
-import { downstreamNodes } from "./ideogram4_prompt_builder.js";
+import { downstreamNodes, isRoot } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
-const NODE_ID = "ITLCardDeckbuilder", LAYOUT_ID = "ITLCardLayout";
+const NODE_ID = "ITLCardDeckbuilder", LAYOUT_ID = "ITLCardLayout", COMPOSER_ID = "ITLCardComposer";
+const NEVER = 2, BYPASS = 4;            // the modes of a node that does not run
 const DECKS_DIR = "itl/cards/decks";
 const MOST_MB = 20;                     // of a file with cards
 const DEFAULT_WIDTH = 760, MIN_WIDTH = 620;
@@ -121,6 +123,45 @@ export const upstreamLayout = (node) => upstreamLayoutNode(node)?._cardLayout ??
 /** The Deckbuilders that take their layout from an ITL Card Layout node, nearest first. */
 export const deckbuildersBehind = (layoutNode) => downstreamNodes(layoutNode)
   .filter((n) => isOfType(n, NODE_ID) && upstreamLayoutNode(n) === layoutNode);
+
+/**
+ * The ITL Card Composer nodes that make the cards of this node's "deck" output, without the muted and bypassed ones. The
+ * deck may go through other nodes on its way; a Composer that hangs behind this node with another deck is none of them.
+ */
+export function composersBehind(node) {
+  const behind = downstreamNodes(node), isComposer = (n) => isOfType(n, COMPOSER_ID);
+  return behind.filter((n) => {
+    const source = isComposer(n) && ![NEVER, BYPASS].includes(n.mode) ? sourceOf(n, "deck") : null;
+    return source === node || (behind.includes(source) && !isComposer(source));
+  });
+}
+
+let making = Promise.resolve();         // one "Make this card" after the other: each sets widgets and puts them back
+
+/** Queue one run of some Composers for one card of their deck. Gives what app.queuePrompt gives. */
+function makeCard(composers, cardNumber) {
+  const run = async () => {
+    const wanted = { make: C.MAKE[1], card_number: cardNumber };
+    const set = composers.flatMap((n) => n.widgets.filter((w) => Object.hasOwn(wanted, w.name)))
+      .map((widget) => ({ widget, before: widget.value, hook: widget.afterQueued }));
+    const putBack = () => {
+      for (const { widget, before, hook } of set.splice(0)) {
+        widget.value = before;
+        widget.afterQueued = hook;
+      }
+    };
+    for (const { widget, hook } of set) {
+      widget.value = wanted[widget.name];
+      // ComfyUI calls it when the run has been sent, before it looks at the workflow for its undo.
+      widget.afterQueued = function (...args) { putBack(); return hook?.apply(this, args); };
+    }
+    // By id, ComfyUI runs only what these nodes need. In a subgraph the ids are others: there the whole workflow runs.
+    try { return await app.queuePrompt(0, 1, composers.every((n) => isRoot(n.graph)) ? composers.map((n) => String(n.id)) : undefined); }
+    finally { putBack(); }
+  };
+  making = making.then(run, run);
+  return making;
+}
 
 const shortened = (text) => { const [start, isCut] = C.cutText(text, MOST_NAMED); return isCut ? `${start}...` : start; };
 const counted = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -282,7 +323,8 @@ class DeckEditor {
     this.actions = el("div", "itl-card-deck-row");
     this.add = this.button("+ Add card", "An empty card at the end of the deck", () => this.addCard());
     this.add.style.flex = "2";
-    this.actions.append(this.add);
+    this.make = this.button("\u25b6 Make this card", "Runs only the ITL Card Composer, for the chosen card", () => this.makeChosen());
+    this.actions.append(this.add, this.make);
     this.inner.append(this.tools, this.main, this.foot, this.actions);
   }
 
@@ -317,6 +359,7 @@ class DeckEditor {
     this.search.value = "";
     this.redraw();
     this.showChosen();
+    this.showSample();
   }
 
   /** The text of a deck with one empty card. */
@@ -388,6 +431,14 @@ class DeckEditor {
     });
     this.showChosen();
     this.blocks.get(this.cards.at(-1))?.querySelector("input,textarea,select")?.focus({ preventScroll: true });
+  }
+
+  async makeChosen() {
+    const composers = composersBehind(this.node), number = this.node._cardChosen + 1;
+    if (!this.cards.length) { this.status.say("There is no card to make. Add one first.", "warn"); return; }
+    if (!composers.length) { this.status.say("No ITL Card Composer is wired to this deck yet.", "warn"); return; }
+    this.status.say(`Card ${number} is being made.`);
+    try { await makeCard(composers, number); } catch (e) { this.status.say(`Card ${number} could not be queued: ${e.message}`, "error"); }
   }
 
   copyCard(card) {
