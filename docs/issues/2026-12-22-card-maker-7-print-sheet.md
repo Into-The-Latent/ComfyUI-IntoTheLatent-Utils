@@ -51,6 +51,23 @@ which side to turn over, and that a home printer can be off by a millimetre, whi
 Written with Pillow alone (`save` with `save_all`, `append_images` and `resolution`), so the page has its true size in
 millimetres. RGB. A file of the same name is overwritten. The path is checked to stay inside `output`.
 
+### When the PDF is written
+The owner's question on mock-up 3, 2026-12-22: "a press on the run button would save the PDF? or where is that
+executed from?"
+
+- **Yes, by a run.** The node is an output node (`is_output_node=True`, as the save nodes in
+  `nodes/save_civitai_metadata.py`), so ComfyUI's Run button executes it also when nothing is wired to its outputs.
+  The PDF is written by Python on the ComfyUI machine, during that run, into ComfyUI's `output` folder. Nothing is
+  written while you edit.
+- **"▶ Make the PDF"**, a button on the node: queues only what this node needs (the Composer and what feeds it), the
+  way "Run this edit" does in `web/js/image_edit.js`. For a workflow that also holds picture nodes, so those do not
+  run again for a PDF.
+- **After the run** the node shows where the file is, with a link that opens or downloads it through ComfyUI's own
+  `/view`: "Saved: output/cards/latent-realms/print.pdf".
+- **Before a run** the pages in the node are the browser draft, and the node says "draft".
+- **Fewer cards than the deck has:** when `deck` is wired and the batch holds fewer cards than the deck (the Composer
+  was set to one card), the line under the pages says so in yellow: "The PDF holds 1 of 60 cards."
+
 ### In the node
 The pages as small pictures with two arrows, and one line: "9 cards a page, portrait. 60 cards make 7 pages."
 
@@ -71,6 +88,8 @@ come back as a batch.
 3. Back pages: hold the printed sheet against the light, the backs lie behind the fronts.
 4. A deck with `copies` 3 on one card: that card is there three times.
 5. Tarot and a custom square size.
+6. ComfyUI's Run with nothing wired to the node's outputs: the PDF is written, and the link in the node opens it.
+7. "Make the PDF" in a workflow that also has a sampler: the sampler does not run.
 
 ## README
 A section "ITL Card Print Sheet": paper, the two ways to cut, backs and which side to turn, the `copies` column,

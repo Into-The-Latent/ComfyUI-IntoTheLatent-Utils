@@ -76,6 +76,9 @@ wishes. Issues 1 to 6 give a deck of finished cards; 7 to 10 round it off.
 6. **Draft in the browser, truth in Python.** While you edit, the node shows a draft drawn by the browser with the same
    font files and the same fitting rule. The finished card is drawn by Python (Pillow). Where the two disagree, Python
    is right, and its report is what the deck shows after a run.
+   **Files are written by a run only.** ComfyUI's Run button makes all cards and the PDF and writes them into
+   ComfyUI's `output` folder; the Composer and the Print Sheet are output nodes. "Make this card" (Deck) and "Make the
+   PDF" (Print Sheet) queue only their part of the workflow. Every node that wrote something says where.
 7. **Core without ComfyUI.** Formats, fitting and drawing go into `nodes/card_core.py`, which imports nothing from
    ComfyUI and is tested on its own. Logic the front-end needs too is mirrored in `web/js/card_core.js`, and both files
    say so, as `image_batch_core.py` and `image_batch_core.js` do.

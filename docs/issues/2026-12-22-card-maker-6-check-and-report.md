@@ -45,6 +45,9 @@ New inputs:
 
 New output, added after the existing ones: `filenames` (STRING, one name per line, in card order).
 
+The files are written by Python during a run, into ComfyUI's `output` folder: a press on ComfyUI's Run button, or
+"Make this card" for one card. After the run the node shows the folder: "Saved 60 cards to output/cards/latent-realms".
+
 - A name is made from the pattern with the card's values, in lower case, everything but letters and digits turned
   into hyphens: `001_cinderwing-drake.png`. An empty result becomes `card-001`. Two cards with the same name: the
   second gets `-2`, and the report says so.

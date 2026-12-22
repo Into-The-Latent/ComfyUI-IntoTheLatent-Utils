@@ -110,7 +110,11 @@ Under `web/` because the browser needs the same files from issue 2 on, and Pytho
 | `report` | STRING | One line per card: a tick and the card's name, or what is wrong with it. |
 
 A picture is looked up in this order: the wired `art` or `frame`, then `web/cards/samples/`. Issue 5 puts the deck's
-own folders in front of the samples. The node shows the made cards with ComfyUI's own preview.
+own folders in front of the samples.
+
+The node is an output node (`is_output_node=True`, as the save nodes in `nodes/save_civitai_metadata.py`): ComfyUI's
+Run button executes it also when nothing is wired to its outputs, and it shows the made cards with ComfyUI's own
+preview. Cards are made by a run and by nothing else; what a node shows before a run is a draft (from issue 2 on).
 
 A layout or a deck that cannot be read stops the run with one sentence that names the file part and the reason.
 Give the node a `fingerprint_inputs` from its texts and the wired pictures, as `ITLImageBatch` has one.

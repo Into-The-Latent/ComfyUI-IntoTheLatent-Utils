@@ -91,7 +91,8 @@ in cards view. The Layout node this deck is wired to shows the same card as its 
 - New inputs: `make` (`all cards` or `only the chosen card`) and `card_number` (which one, starting at 1).
 - **"Make this card"**, a button on the Deck node: sets `card_number` and `make` on the Composers wired to it and
   queues only what hangs on those, as "Run this edit" does in `web/js/image_edit.js`. This is the 2-second loop after
-  a changed word.
+  a changed word. Right after queuing, the button puts `make` and `card_number` back to what they were, so the next
+  press on ComfyUI's Run makes all cards again (a queued run keeps the values it was queued with).
 - With `all cards`, `cards` is the batch of all cards and `report` has one line per card.
 
 ## Tests to add
