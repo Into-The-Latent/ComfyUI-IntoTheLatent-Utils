@@ -1,0 +1,142 @@
+// tests/js/card_core.check.mjs
+// Checks for web/js/card_core.js, the twin of nodes/card_core.py. Run: node tests/js/card_core.check.mjs
+// The cases are the ones of tests/test_card_core.py, and tests/card_cases.json is read by both.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as C from "../../web/js/card_core.js";
+
+const file = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
+const CASES = JSON.parse(file("tests/card_cases.json"));
+const layout = (name) => C.readLayout(file(`web/cards/layouts/${name}.json`)).layout;
+const halfEm = (kind, text, px) => text.length * px * 0.5;
+let n = 0;
+const t = (name, fn) => { fn(); n++; console.log("ok  " + name); };
+
+t("starter layouts are read, sizes in pixels", () => {
+  for (const name of ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]) {
+    const lay = layout(name);
+    assert.ok(lay.fields.every((f) => C.KINDS.includes(f.kind) && f.box.length === 4), name);
+  }
+  assert.deepEqual(C.cardPx(layout("creature-duel")), [750, 1050]);
+  assert.deepEqual(C.cardPx(layout("creature-duel"), 600), [1500, 2100]);
+  assert.deepEqual(C.cardPx(layout("oracle-deck")), [827, 1417]);
+});
+
+t("columns in order of first use", () => {
+  assert.deepEqual(C.layoutColumns(layout("creature-duel")), ["frame", "art", "name", "cost", "type", "rules", "power", "guard", "id"]);
+  assert.deepEqual(C.layoutColumns(layout("stat-battle")), ["team", "name", "art", "power", "speed", "magic", "defence", "wits", "id"]);
+  assert.deepEqual(C.layoutColumns(layout("party-quiz")), ["category", "id", "question", "answer"]);
+});
+
+t("field text, shown, pick, colours, fills", () => {
+  const f = { kind: "text", takes: "[power] / [guard]", showIf: "power", box: [0, 0, 1, 1] };
+  assert.equal(C.fieldText(f, { power: "5", guard: "4" }), "5 / 4");
+  assert.equal(C.fieldText({ takes: "[id] · x" }, {}), " · x");
+  assert.ok(C.fieldShown(f, { power: "5" }) && !C.fieldShown(f, { power: " " }) && !C.fieldShown({ hide: true }, {}));
+  assert.equal(C.pick({ col: "team", map: { Fire: "#9b2c1f" } }, { team: "Ice" }, "#555"), "#555");
+  assert.deepEqual(C.parseColour("#e2c17866"), [226, 193, 120, 102]);
+  assert.deepEqual(C.parseColour("#0000"), [0, 0, 0, 0]);
+  assert.deepEqual(C.parseFill("linear-gradient(#0000, #000000e0 55%)"),
+    { kind: "gradient", angle: 180, stops: [[[0, 0, 0, 0], 0], [[0, 0, 0, 224], 0.55]] });
+});
+
+t("a broken layout gives a sentence, unknown keys stay", () => {
+  const ok = { format: "itl-card-layout", version: 1, name: "x", size: { width_mm: 63.5, height_mm: 88.9 }, fields: [] };
+  const lay = C.readLayout(ok).layout;
+  assert.deepEqual([lay.size.dpi, lay.size.corner_mm, lay.size.bleed_mm, lay.size.safe_mm, lay.background], [300, 3, 3, 3, "#ffffff"]);
+  assert.equal(C.readLayout({ ...ok, extra: 7 }).layout.extra, 7);
+  for (const [change, words] of [[{ format: "something" }, /not a card layout/], [{ version: 2 }, /newer/],
+    [{ fields: [{ kind: "hologram", box: [0, 0, 1, 1] }] }, /field 1.*hologram/], [{ fields: [{ kind: "text" }] }, /field 1.*box/], [{ size: {} }, /size/]]) {
+    assert.match(C.readLayout({ ...ok, ...change }).error, words);
+  }
+  assert.match(C.readLayout("{nope").error, /not valid JSON/);
+});
+
+t("a deck is read in four forms", () => {
+  const card = { id: 1, name: "Drake", power: null };
+  const deck = { format: "itl-card-deck", version: 1, name: "d", layout: "creature-duel", cards: [card] };
+  for (const raw of [card, [card], { cards: [card] }, deck]) {
+    assert.deepEqual(C.readDeck(JSON.stringify(raw)).deck.cards, [{ id: "1", name: "Drake", power: "" }]);
+  }
+  assert.deepEqual(C.readDeck("").deck.cards, []);
+  assert.match(C.readDeck(JSON.stringify([3])).error, /card 1/);
+});
+
+t("runs and paragraphs", () => {
+  assert.deepEqual(C.parseRuns("Deal **2** damage {ember} to *all*"),
+    [["text", "Deal "], ["bold", "2"], ["text", " damage "], ["icon", "ember"], ["text", " to "], ["italic", "all"]]);
+  assert.deepEqual(C.parseRuns("a { b {} c { } d"), [["text", "a { b {} c { } d"]]);
+  assert.deepEqual(C.splitParagraphs("**Swift.** Deals 2.\n\n*The sky is not blue.*\n").map((p) => p.flavour), [false, true]);
+});
+
+t("fitting gives what Python gives", () => {
+  for (const c of CASES.fit_line) assert.deepEqual(C.fitLine(c.text, c.width, c.start_px, halfEm), [c.px, c.shrunk], JSON.stringify(c));
+  for (const c of CASES.fit_block) {
+    const r = C.fitBlock(C.splitParagraphs(c.text), c.width, c.height, c.max_px, c.min_px, c.step, halfEm);
+    assert.deepEqual([r.px, r.fits], [c.px, c.fits], JSON.stringify(c));
+    assert.deepEqual(r.lines.map((l) => l.units.map((u) => u[1])), c.lines, JSON.stringify(c));
+  }
+});
+
+t("a layout written and read again is the same, unknown keys kept, number lists on one line", () => {
+  for (const name of ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]) {
+    const text = file(`web/cards/layouts/${name}.json`);
+    assert.deepEqual(JSON.parse(C.writeLayout(C.readLayout(text).layout)), JSON.parse(text), name);
+  }
+  const out = C.writeLayout({ ...C.readLayout(file("web/cards/layouts/oracle-deck.json")).layout, mine: { a: 1 } });
+  assert.equal(JSON.parse(out).mine.a, 1);
+  assert.match(out, /"box": \[0, 0, 1, 1\]/);
+});
+
+t("marks in a paragraph give what Python gives", () => {
+  for (const c of CASES.parse_runs) {
+    assert.deepEqual(C.parseRuns(c.text), c.runs, c.text);
+    assert.deepEqual(C.splitParagraphs(c.text).map((p) => p.flavour), [c.flavour], c.text);
+  }
+});
+
+const layoutWith = (field) => ({ format: "itl-card-layout", size: { width_mm: 63.5, height_mm: 88.9 },
+  fields: [{ kind: "shape", box: [0, 0, 1, 1] }, { kind: "text", takes: "name", box: [0, 0, 1, 0.1], ...field }] });
+
+t("a wrong value in a field names the field and the key", () => {
+  for (const c of CASES.layout_errors) {
+    const r = C.readLayout(layoutWith(c.field));
+    assert.equal(r.ok, false, JSON.stringify(c));
+    for (const word of c.words) assert.ok(r.error.includes(word), `${JSON.stringify(c)}: ${r.error}`);
+  }
+  // whole sentences, as Python gives them
+  assert.equal(C.readLayout(layoutWith({ color: "red" })).error,
+    'The card layout has a problem in field 2 (name): "color": "red" is not a colour - write it as "#rrggbb" or "#rrggbbaa".');
+  assert.equal(C.readLayout(layoutWith({ scale: 62 })).error,
+    'The card layout has a problem in field 2 (name): "scale" must be above 0 and at most 2 - it is the text size as a part of the box height.');
+  assert.equal(C.readLayout(layoutWith({ cols: [0.5, -0.1] })).error,
+    'The card layout has a problem in field 2 (name): every number of "cols" must be 0 or more.');
+  assert.match(C.readLayout({ ...layoutWith({}), background: "white" }).error, /"background": "white" is not a colour/);
+  assert.ok(C.readLayout({ ...layoutWith({ scale: 2, weight: 1000, max: 0.5, min: 0.5, lineW: 0, borderW: 0, radius: 0, cols: [0, 1],
+    fill: "linear-gradient(#fff, #000)", color: "", line: null, border: "", fillBy: { col: "a", map: { x: "linear-gradient(#fff, #000)", y: "" } } }),
+    background: "linear-gradient(#fff, #000)" }).ok);
+});
+
+t("stats, labels, rounding, filled fields", () => {
+  assert.deepEqual(["88", " 12 ", "7,5", "7.5", "0", "150", "-3"].map(C.statPart), [0.88, 0.12, 0.075, 0.075, 0, 1, 0]);
+  assert.deepEqual(["", "strong", "88%", "88/100", "1e3", "nan", "1.2.3"].map(C.statPart), Array(7).fill(null));
+  assert.equal(C.cardLabel({ name: "Two\nLines  here" }, 0), "Two Lines here");
+  assert.equal(C.cardLabel({ id: "014", question: "?" }, 0), "014");
+  assert.equal(C.cardLabel({}, 4), "card 5");
+  assert.deepEqual([0.5, 1.5, 2.5, 412.5, 2.4999].map(C.halfUp), [1, 2, 3, 413, 2]);
+  assert.equal(C.cardPx({ size: { width_mm: 69.85, height_mm: 95.25, dpi: 300 } }, 150)[0], 413);
+  assert.ok(C.fieldFilled({ takes: "[a] / [b]" }, { b: "2" }) && !C.fieldFilled({ takes: "[a] / [b]" }, { a: " " }));
+  assert.equal(C.lineWidth(Array(10).fill(["text", "a"]), 1, () => 0.1), 0.9999999999999999);      // a plain loop, as in Python
+  const paragraphs = C.splitParagraphs("aaaa bbbb cccc\n*dddd*");
+  assert.ok(Math.abs(C.blockHeight(C.fitBlock(paragraphs, 100, 100, 20, 10, 0.25, halfEm).lines, paragraphs, 20) - 97) < 1e-9);
+});
+
+t("names of a plain object are no columns and no colours", () => {
+  assert.equal(C.fieldText({ takes: "constructor" }, {}), "");
+  assert.equal(C.fieldText({ takes: "[toString]!" }, {}), "!");
+  assert.equal(C.pick({ col: "a", map: {} }, { a: "constructor" }, "#111"), "#111");
+  assert.equal(C.cardLabel(C.readDeck('{"__proto__": "x", "name": "Drake"}').deck.cards[0], 0), "Drake");
+  assert.equal(C.fieldText({ takes: "__proto__" }, C.readDeck('{"__proto__": "x"}').deck.cards[0]), "x");
+});
+
+console.log(`\n${n} checks passed`);

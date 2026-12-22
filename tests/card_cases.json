@@ -72,5 +72,23 @@
      "runs": [["italic", "The "], ["icon", "ember"], ["italic", " never sleeps."]]},
     {"text": "{ 3 }{X}", "flavour": false, "runs": [["icon", "3"], ["icon", "X"]]},
     {"text": "a { b {} c { } d", "flavour": false, "runs": [["text", "a { b {} c { } d"]]}
+  ],
+  "layout_errors": [
+    {"field": {"color": "red"}, "words": ["field 2", "\"color\"", "red"]},
+    {"field": {"line": "#12"}, "words": ["field 2", "\"line\""]},
+    {"field": {"border": "black"}, "words": ["field 2", "\"border\"", "black"]},
+    {"field": {"fill": "linear-gradient(90deg, red, #fff)"}, "words": ["field 2", "\"fill\""]},
+    {"field": {"colorBy": {"col": "type", "map": {"fire": "orange"}}}, "words": ["field 2", "\"colorBy\"", "orange"]},
+    {"field": {"fillBy": {"col": "type", "map": {"fire": "orange"}}}, "words": ["field 2", "\"fillBy\"", "orange"]},
+    {"field": {"scale": 62}, "words": ["field 2", "\"scale\""]},
+    {"field": {"scale": 0}, "words": ["field 2", "\"scale\""]},
+    {"field": {"weight": 0}, "words": ["field 2", "\"weight\""]},
+    {"field": {"weight": 1001}, "words": ["field 2", "\"weight\""]},
+    {"field": {"max": -4}, "words": ["field 2", "\"max\""]},
+    {"field": {"min": 0}, "words": ["field 2", "\"min\""]},
+    {"field": {"lineW": -1}, "words": ["field 2", "\"lineW\""]},
+    {"field": {"borderW": -1}, "words": ["field 2", "\"borderW\""]},
+    {"field": {"radius": -1}, "words": ["field 2", "\"radius\""]},
+    {"field": {"cols": [0.5, -0.1]}, "words": ["field 2", "\"cols\""]}
   ]
 }

@@ -264,28 +264,11 @@ def _layout_with(**field):
             "fields": [{"kind": "shape", "box": [0, 0, 1, 1]}, {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.1], **field}]}
 
 
-@pytest.mark.parametrize("field, words", [
-    ({"color": "red"}, ['field 2', '"color"', 'red']),
-    ({"line": "#12"}, ['field 2', '"line"']),
-    ({"border": "black"}, ['field 2', '"border"', 'black']),
-    ({"fill": "linear-gradient(90deg, red, #fff)"}, ['field 2', '"fill"']),
-    ({"colorBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"colorBy"', 'orange']),
-    ({"fillBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"fillBy"', 'orange']),
-    ({"scale": 62}, ['field 2', '"scale"']),
-    ({"scale": 0}, ['field 2', '"scale"']),
-    ({"weight": 0}, ['field 2', '"weight"']),
-    ({"weight": 1001}, ['field 2', '"weight"']),
-    ({"max": -4}, ['field 2', '"max"']),
-    ({"min": 0}, ['field 2', '"min"']),
-    ({"lineW": -1}, ['field 2', '"lineW"']),
-    ({"borderW": -1}, ['field 2', '"borderW"']),
-    ({"radius": -1}, ['field 2', '"radius"']),
-    ({"cols": [0.5, -0.1]}, ['field 2', '"cols"']),
-])
-def test_a_wrong_value_in_a_field_names_the_field_and_the_key(field, words):
+@pytest.mark.parametrize("case", CASES["layout_errors"], ids=lambda case: json.dumps(case["field"]))
+def test_a_wrong_value_in_a_field_names_the_field_and_the_key(case):
     with pytest.raises(ValueError) as e:
-        C.read_layout(_layout_with(**field))
-    assert all(w in str(e.value) for w in words), str(e.value)
+        C.read_layout(_layout_with(**case["field"]))
+    assert all(w in str(e.value) for w in case["words"]), str(e.value)
 
 
 def test_a_wrong_background_is_a_sentence():
