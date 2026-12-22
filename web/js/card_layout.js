@@ -11,8 +11,9 @@
  * saves. On the page, for the other card nodes:
  *   node._cardLayout                   the layout as an object, or null while the text in the widget cannot be read
  *   node._cardLayoutChanged(reason)    call it after a change of that object: writes the widget, keeps a step for undo
- *                                      and draws. The reasons are "typing" (the step is kept after a rest, and the
- *                                      settings are left alone), "setting" (the settings are left alone), and none
+ *                                      and draws. The reasons are "typing" (the step is kept after a rest, or when an
+ *                                      input of the card size is left, and the settings are left alone), "setting" (the
+ *                                      settings are left alone), and none
  *   node._cardSample                   { cards, index }: the cards the draft can show. A column that a card does not
  *                                      have shows its own name
  */
@@ -291,32 +292,42 @@ class LayoutEditor {
   }
 
   buildSizeInputs() {
-    // What is no number, or none that is allowed, turns the input red and changes nothing.
-    const input = (title, use) => {
+    // The card follows what is typed. A text that is no number, or none that is allowed, turns the input red and puts the
+    // size back that the card had when the input got the focus: "500" goes through "50", which is allowed. `sizeWith` gives
+    // the size of the layout with the number, or null.
+    const input = (title, sizeWith) => {
       const box = el("input", "", null, title);
+      let before, typed;                                    // the size that is put back, and the one this input made last
       box.inputMode = "decimal";
+      box.addEventListener("focus", () => {
+        this.endTyping();                                   // what was typed elsewhere is a step of its own
+        before = typed = this.layout?.size;
+      });
       box.addEventListener("input", () => {
-        const value = C.parseNumber(box.value), isGood = value !== null && use(value);
-        box.classList.toggle("bad", !isGood);
-        if (!isGood || !this.layout) return;
+        const value = C.parseNumber(box.value), size = value === null ? null : sizeWith(value);
+        box.classList.toggle("bad", !size);
+        if (this.layout?.size !== typed) before = this.layout?.size;            // something else has changed it meanwhile
+        if (!size && this.layout?.size === before) return;
+        this.edit(() => { this.layout.size = size ?? before; }, "typing");
+        typed = this.layout?.size;
+        if (!this.layout) return;
         this.drawPixels();
         this.drawSettings();                                // its millimetres follow the size of the card
       });
       box.addEventListener("change", () => { if (!box.classList.contains("bad")) this.drawSize(); });
+      box.addEventListener("blur", () => {
+        this.endTyping();                                   // all that was typed here is one step
+        if (box.classList.contains("bad")) this.drawSize();
+      });
       return box;
     };
     const side = (key, title) => input(title, (value) => {
-      const { size } = this.shown(), sides = { width_mm: size.width_mm, height_mm: size.height_mm };
+      const layout = this.shown(), { size } = layout, sides = { width_mm: size.width_mm, height_mm: size.height_mm };
       sides[key] = roundTo(C.toMm(value, this.unit, size.dpi), 3);
-      if (!C.sizeOk(sides[key], sides[key])) return false;                      // each side by itself: a file may hold a larger one
-      this.edit(() => { this.node._cardLayout = C.setCustomSize(this.layout, sides.width_mm, sides.height_mm); }, "typing");
-      return true;
+      // Each side by itself: a file may hold a larger one.
+      return C.sizeOk(sides[key], sides[key]) ? C.setCustomSize(layout, sides.width_mm, sides.height_mm).size : null;
     });
-    const margin = (key, title) => input(title, (value) => {
-      if (value < 0) return false;
-      this.edit(() => { this.layout.size[key] = value; }, "typing");
-      return true;
-    });
+    const margin = (key, title) => input(title, (value) => (value < 0 ? null : { ...this.shown().size, [key]: value }));
     const limits = `From ${C.SIZE_LIMITS_MM.join(" to ")} mm`;
     this.sides = { width_mm: side("width_mm", limits), height_mm: side("height_mm", limits) };
     this.margins = {
@@ -438,7 +449,8 @@ class LayoutEditor {
     this.write(C.writeLayout(this.layout));
     if (reason === "typing") {
       clearTimeout(this.typing);
-      this.typing = setTimeout(() => this.endTyping(), TYPING_REST);
+      // An input of the card size keeps its one step when it is left, not after a rest.
+      this.typing = this.sizeGrid.contains(document.activeElement) ? -1 : setTimeout(() => this.endTyping(), TYPING_REST);
       this.showSteps();
     } else this.keepStep();
     if (reason) { this.drawCard(); this.drawList(); } else this.draw();
