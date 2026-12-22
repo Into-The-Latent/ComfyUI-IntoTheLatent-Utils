@@ -549,3 +549,150 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-layout-editor
 gh pr create --base feature/card-maker --title "ITL Card Layout: draw the layout, keep it as a JSON file" --body-file <a file with the report>
 ```
+
+---
+
+### Task 9: Fixes from the review
+
+Added on 2026-12-22, after Tasks 1 to 8 were built (pull request 33) and reviewed. Same branch, same pull request. Every point is decided; the reason is given in a sentence. Parts A and B change `nodes/card_core.py` too: the planning session decided that, because the twin and Python must refuse and compute the same.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`, `web/js/card_ui.js`, `web/js/card_draw.js`, `web/js/card_layout.js`
+- Modify: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/js/card_core.check.mjs`
+
+Work part by part: write the tests and checks of a part, see them fail, change the code, see everything pass (`python -m pytest -q`, all `node tests/js/*.check.mjs`), commit, push.
+
+#### Part A: a file name cannot leave the layouts folder
+
+Reason: the reviewer overwrote `user/default/victim.json` twice without being asked. Once through a workflow whose `properties.cardFile` named `../../../victim` (the bar trusted it and Save wrote there), once through an imported file named `a%2f..%2fvictim2.json` (ComfyUI decodes a name that holds `%` a second time). `comfy.settings.json` lies in that folder.
+
+- [ ] **A1: Checks in `tests/js/card_core.check.mjs`**
+
+```js
+t("a percent sign cannot stay in a file name", () => {
+  assert.equal(C.safeName("a%2f..%2f..%2fvictim"), "a_2f.._2f.._2fvictim");
+  assert.equal(C.safeName("50% off"), "50_ off");
+  assert.equal(C.safeName("%"), "_");
+});
+
+t("only a name that is safe as it stands is a file's name", () => {
+  for (const name of ["my-duel", "My duel 2", "🐉 drake", "con_"]) assert.equal(C.isSafeName(name), true, name);
+  for (const name of ["../../../victim", "a/b", "a%2fb", "con", "x.json", " x", "", 5, null, { a: 1 }, ["x"]]) assert.equal(C.isSafeName(name), false, JSON.stringify(name));
+});
+```
+
+- [ ] **A2: Change the code**
+  - `safeName` in `web/js/card_core.js`: `%` becomes `_`, with the other characters.
+  - New in `web/js/card_core.js`: `isSafeName(name) -> boolean`: a text for which `safeName(name) === name`.
+  - `web/js/card_ui.js`: what `recall()` gives (it comes with a workflow) is used only when it is an object whose `origin` is one of `"starter"`, `"mine"`, `"import"`, `"new"` and whose `name` passes `isSafeName`. A name that does not pass is replaced by `safeName(String(name))` when it is a text or number, else by `untitled`, and the origin becomes `"import"`, so the next Save asks for a name. An unknown origin becomes `"import"` too.
+  - One function in `card_ui.js` builds the path of a file, `dir + "/" + name + ".json"`, and every read, write and remove of the bar goes through it. It throws an `Error` with a sentence when `!isSafeName(name)`; the bar says that sentence in the status line.
+  - A Save that throws for any reason says so in the status line and changes nothing.
+- [ ] **A3: Run everything, commit, push.** `fix(cards): a file name from a workflow or a file cannot leave the layouts folder`
+
+#### Part B: no value in a file freezes the page, and both languages refuse the same
+
+Reason: a text block with `"max": 1e17` never came back in the browser (above 1e16 a JavaScript number does not change when 1 is added), and opening the Open list was enough, because it draws a preview of every file. A field's `name` that was an object stopped the Open list in the middle.
+
+- [ ] **B1: Cases in `tests/card_cases.json`**
+
+To the list `fit_line`:
+```json
+{"text": "aaaaaaaaaa", "width": 100, "start_px": 1000000, "px": 20.0, "shrunk": true},
+{"text": "aaaaaaaaaa", "width": 101, "start_px": 1000000.25, "px": 19.75, "shrunk": true},
+{"text": "aaaa", "width": 0, "start_px": 1000000, "px": 4.0, "shrunk": true},
+{"text": "", "width": 0, "start_px": 30, "px": 30.0, "shrunk": false},
+{"text": "aaaaaaaaaaaaaaaaaaaaaa", "width": 5.9, "start_px": 3.9, "px": 3.9, "shrunk": false}
+```
+To the list `layout_errors` (rows for field 2 of the two-field layout):
+```json
+{"field": {"max": 1e17}, "words": ["field 2", "\"max\""]},
+{"field": {"min": 4001}, "words": ["field 2", "\"min\""]},
+{"field": {"name": {"toString": 1}}, "words": ["field 2", "\"name\""]},
+{"field": {"takes": 5}, "words": ["field 2", "\"takes\""]},
+{"field": {"weight": true}, "words": ["field 2", "\"weight\""]},
+{"field": {"colorBy": {}}, "words": ["field 2", "\"colorBy\""]},
+{"field": {"box": [0, 0, true, 1]}, "words": ["field 2", "\"box\""]}
+```
+A new list `layout_errors_top`, rows of `{ "change": {...}, "words": [...] }`; `change` is laid over the two-field layout as a whole (`{**layout, **change}`):
+```json
+{"change": {"size": {"width_mm": 1e9, "height_mm": 88.9}}, "words": ["width_mm"]},
+{"change": {"size": {"width_mm": 63.5, "height_mm": 2001}}, "words": ["height_mm"]},
+{"change": {"size": {"width_mm": 63.5, "height_mm": 88.9, "dpi": 2401}}, "words": ["dpi"]},
+{"change": {"size": {"width_mm": 63.5, "height_mm": 88.9, "name": 5}}, "words": ["size", "name"]},
+{"change": {"fonts": []}, "words": ["\"fonts\""]},
+{"change": {"background": "white"}, "words": ["background"]}
+```
+Both languages read all three lists: a parametrised test in `tests/test_card_core.py` for `layout_errors_top` (as the one for `layout_errors`), and the check in `tests/js/card_core.check.mjs`. Also in both:
+  - a size of exactly 2000 mm, a dpi of exactly 2400 and a `max` of exactly 4000 are read;
+  - `read_layout` of a text that holds `NaN` or `Infinity` as a value (`'{"format": "itl-card-layout", "size": {"width_mm": NaN, "height_mm": 88.9}, "fields": []}'`) is refused with a sentence that holds `not valid JSON`;
+  - the line fitting does not walk: with a measure that counts its calls, `fit_line("aaaaaaaaaa", 100, 1000000, counting)` gives `(20.0, True)` with fewer than 100 calls.
+
+- [ ] **B2: Change `nodes/card_core.py` and its twin, the same in both**
+  - Ranges, each with a sentence in the style of the others: `max` and `min` above 0 and at most 4000; `width_mm` and `height_mm` above 0 and at most 2000; `dpi` above 0 and at most 2400.
+  - `name` of a field and `name` of the size must be a text when they are there (`"name" must be a text.`). The part of the sentence that says where (`field 2 (...)`) uses the field's `name`, else its `takes`, only when that is a text; else the kind. So the sentence is the same in both languages whatever the file holds.
+  - `NaN`, `Infinity` and `-Infinity` are no JSON: `read_layout` and `read_deck` refuse a text that holds them (`json.loads(..., parse_constant=...)` raising), with the sentence for text that is no JSON.
+  - `fit_line` goes to the right neighbourhood at once and then steps as before, so its result does not change:
+    ```python
+    px = float(start_px)
+    if px > SMALLEST_LINE_PX:
+        first = measure("text", text, px)
+        if first > width:
+            if width <= 0:
+                px = float(SMALLEST_LINE_PX)
+            else:                       # widths grow with the size: a quarter above the size that would fit
+                skip = math.floor((px - px * width / first * 1.25) / 0.5)
+                if skip > 0:
+                    px = max(float(SMALLEST_LINE_PX), px - skip * 0.5)
+    while px > SMALLEST_LINE_PX and measure("text", text, px) > width:
+        px = max(float(SMALLEST_LINE_PX), px - 0.5)
+    return px, px < start_px * 0.5
+    ```
+    (Run against the old loop on 20,000 random cases with the tests' measure and on 1,500 with a real font: the same result every time.)
+  - `web/js/card_draw.js`: its own search for a size (`search`) is bounded the same way: it never starts above the box height and it ends after a fixed number of steps, whatever the numbers are.
+  - `web/js/card_layout.js` and `web/js/card_ui.js`: what is shown from a file (`describe`, the preview, the names in the lists) is turned into text in one helper and drawn inside a `try`; a file that cannot be described is listed with its file name and the words `cannot be read`, and the list goes on.
+- [ ] **B3: Run everything, commit, push.** `fix(cards): limits for sizes in a layout, line fitting without the walk, names must be texts`
+
+#### Part C: the file bar does not overwrite or fail without a word
+
+- [ ] **C1: Change `web/js/card_ui.js`**
+  - **A save that is still running** when another layout is opened: the bar counts its turns (it has `turn`); what comes back from a write is used only when the turn is still the one that started it. Reason: the reviewer ended with "Oracle deck" in the node under the name `one.json`, and the next Save wrote it there.
+  - **The file changed under the node.** Before a Save over a file of one's own (origin `mine`) the bar reads the file; when it exists and is not the text this node last read or wrote, it asks `<name>.json was changed since you opened it. Overwrite it?` with `Overwrite` and `Cancel`. Reason: two Layout nodes on one file, or a workflow that names a file you have with other content, overwrote without a question.
+  - **The starters cannot be fetched:** the Open list says so in one line and still lists "My layouts"; Save as still works, and refuses a starter's name by the list of names in `card_core.js`. Reason: an empty panel, and a Save as that did nothing and said nothing.
+  - **`claimKey`:** the assignment that wraps ComfyUI's `undoRedo` is inside a `try`. When it cannot be made, the editor's keys still work, and nothing is thrown.
+  - **The `{ } JSON` window** closes when its node is removed.
+- [ ] **C2: Check on screen** (Part E) and by a small stand-in where one can be written without a browser; `card_ui.js` has no check of its own in Node and needs none added for this.
+- [ ] **C3: Run everything, commit, push.** `fix(cards): the file bar asks before it overwrites a changed file, and says when something fails`
+
+#### Part D: the editor
+
+- [ ] **D1: Checks in `tests/js/card_core.check.mjs`**
+
+```js
+t("moving a box keeps its size", () => {
+  assert.deepEqual(C.moveBox([0.1, 0.5, 0.8, 0.004], 0, 0.01), [0.1, 0.51, 0.8, 0.004]);        // a thin line stays thin
+  assert.deepEqual(C.moveBox([0.1, 0.5, 0.8, 0.004], 0.5, 0.9), [0.2, 0.996, 0.8, 0.004]);      // held on the card
+  assert.deepEqual(C.moveBox([-0.05, -0.04, 1.1, 1.08], 0.3, -0.3), [0, -0.08, 1.1, 1.08]);      // bigger than the card: it keeps covering it
+  assert.deepEqual(C.moveBox([0.2, 0.2, 0.3, 0.3], -1, -1), [0, 0, 0.3, 0.3]);
+});
+```
+(`0.5 + 0.01`, `1 - 0.004` and `1 - 1.08` are not exact in floating point: compare with a tolerance of 1e-9.)
+
+- [ ] **D2: Change the code**
+  - New in `web/js/card_core.js`: `moveBox(box, dx, dy) -> box`: width and height stay; x is held between `min(0, 1 - w)` and `max(0, 1 - w)`, y the same with the height. Dragging a box and the arrow keys use it. `holdBox` stays for the handle (resizing by hand). A typed width or height may be anything above 0 and up to 2; a typed X or Y goes through `moveBox`. Reason: an arrow key made a thin line 0.004 high into one 0.015 high, and an art box that reached over the edge was cut to the card.
+  - While a question of the bar is open ("Save, Discard, Cancel", a name, "Overwrite?"), the editor's keys do nothing. Reason: Delete removed a field behind the open question.
+  - `web/js/card_draw.js`: a number disc whose font file is missing gives the warning the other texts give (`missingFont`); in a text block "is too long for its box" comes before a missing icon, as in `render_card`.
+- [ ] **D3: Run everything, commit, push.** `fix(cards): moving a box keeps its size, keys rest while a question is open`
+
+#### Part E: close the task
+
+- [ ] **E1: Check on screen (BenQ)** with the test ComfyUI of the shared file, a screenshot per point:
+  1. A workflow whose Layout node has `properties.cardFile = {"name": "../../../victim", "origin": "mine"}`, with a file `victim.json` put into `<test ComfyUI>\user\default\` beforehand: after loading, Save does not write there (it asks for a name); `victim.json` is unchanged.
+  2. Import a file named `a%2f..%2f..%2fvictim2.json` and Save: the file is written inside `itl\cards\layouts\` under a name without `%`.
+  3. A layout file in `itl\cards\layouts\` that holds a text block with `"max": 1e17`, and one whose field has `"name": {"toString": 1}`: the Open list opens at once and lists every other file; the two are named as files that cannot be read.
+  4. Two Layout nodes on the same file: change and save the first, then save the second: the question comes; Cancel leaves the file as the first wrote it.
+  5. With the starter files made to fail (route them to an error in the test browser): the Open list says so and lists "My layouts"; Save as writes.
+  6. A thin shape (`box` height 0.004) moved with the arrow keys and by dragging keeps its height. With "Save, Discard, Cancel" open, Delete does not remove a field.
+  7. The seven steps of the issue's "Check in the browser" still pass (New, Open, Save, Save as, Import, Export, the Composer run from a wired layout, undo).
+- [ ] **E2: Add a comment to pull request 33** (`gh pr comment 33 --body-file <file>`) that lists what this task changed, with the test output. No new pull request, no merge.
+
+**Not in this task:** fields that reach into the bleed (plan 03 decides how far a box may leave the card); the mark "not saved" when another node changed the file (it compares with what this node last read or wrote; the question before Save covers the loss); numbers beyond 2^53 or below 1e-5 as card values.
