@@ -164,6 +164,10 @@ export function popover(anchor, content, width = 300, onClose = null) {
   return { close };
 }
 
+let questions = 0;                      // how many wait for an answer: there is one pop-over, so none or one
+/** Whether a question is open. The keys of an editor rest until it is answered. */
+export const isAsking = () => questions > 0;
+
 /** A question with a button per answer. Gives the answer, or "" when it was closed without one. */
 export function ask(anchor, question, answers) {
   return new Promise((resolve) => {
@@ -176,7 +180,8 @@ export function ask(anchor, question, answers) {
     });
     row.append(...buttons);
     box.append(el("div", "", question), row);
-    const pop = popover(anchor, box, 300, () => resolve(given));
+    const pop = popover(anchor, box, 300, () => { questions--; resolve(given); });
+    questions++;
     buttons.at(-1)?.focus({ preventScroll: true });         // the harmless one: an Enter still held down does nothing
   });
 }
@@ -194,7 +199,8 @@ export function askName(anchor, question, proposal) {
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done(); } });
     row.append(ok, cancel);
     box.append(el("div", "", question), input, row);
-    const pop = popover(anchor, box, 300, () => resolve(given));
+    const pop = popover(anchor, box, 300, () => { questions--; resolve(given); });
+    questions++;
     input.focus({ preventScroll: true });
     input.select();
   });

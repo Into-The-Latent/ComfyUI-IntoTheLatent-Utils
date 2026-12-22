@@ -18,7 +18,7 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { assetUrl, claimKey, el, fileBar, injectStyle, loadFonts, statusLine } from "./card_ui.js";
+import { assetUrl, claimKey, el, fileBar, injectStyle, isAsking, loadFonts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 const { app } = window.comfyAPI.app;
 
@@ -30,6 +30,7 @@ const SNAP_MM = 0.5;
 const NUDGE_MM = 0.5, BIG_NUDGE_MM = 5;
 const STATES = 51;                      // undo keeps 50 steps back: the layout as it is now is one of the states
 const TYPING_REST = 800;                // ms without a key until typed text counts as a step
+const MOST_TYPED = 2;                   // the largest width and height that can be typed, as parts of the card
 const COPY_STEP = 0.03;                 // how far beside the field its copy lands, as a part of the card
 
 const KIND_LOOK = {
@@ -328,6 +329,7 @@ class LayoutEditor {
     if (ctrl && (name === "z" || name === "y")) {
       if (!inside && !this.isUnderPointer()) return;
       claimKey(e);
+      if (isAsking()) return;                               // what the question is about must not change behind it
       this.travel(name === "y" || e.shiftKey ? "redo" : "undo");
       return;
     }
@@ -337,12 +339,12 @@ class LayoutEditor {
     if (!isRemove && !isCopy && !(way && !ctrl && !e.altKey)) return;
     claimKey(e);                                            // also without a field: Delete must not remove the whole node
     const field = this.layout?.fields[this.chosen];
-    if (!field) return;
+    if (!field || isAsking()) return;
     if (isRemove) this.removeField();
     else if (isCopy) this.copyField();
     else {
       const by = C.mmToBox(way.concat(0, 0).map((v) => v * (e.shiftKey ? BIG_NUDGE_MM : NUDGE_MM)), this.layout);
-      field.box = C.holdBox(field.box.map((v, i) => v + by[i]));
+      field.box = C.moveBox(field.box, by[0], by[1]);
       this.changed(e.repeat ? "typing" : "setting");
       this.showBox(field);
     }
@@ -397,7 +399,7 @@ class LayoutEditor {
     this.edit((field) => {
       if (!field) return;
       const copy = structuredClone(field);
-      copy.box = C.holdBox([copy.box[0] + COPY_STEP, copy.box[1] + COPY_STEP, copy.box[2], copy.box[3]]);
+      copy.box = C.moveBox(copy.box, COPY_STEP, COPY_STEP);
       this.layout.fields.splice(++this.chosen, 0, copy);
     });
   }
@@ -584,9 +586,9 @@ class LayoutEditor {
       row("Font", select("font", roles, used));
     }
     if (is("textblock")) {
-      const most = field.max ?? 30;
-      row("Size", four(numberInput("largest", most, (v) => v > 0, (v) => set("max", v)),
-        numberInput("smallest", field.min ?? Math.min(14, most), (v) => v > 0, (v) => set("min", v))));
+      const most = field.max ?? 30, isSize = (v) => v > 0 && v <= C.MOST_TEXT_PX;
+      row("Size", four(numberInput("largest", most, isSize, (v) => set("max", v)),
+        numberInput("smallest", field.min ?? Math.min(14, most), isSize, (v) => set("min", v))));
     }
     if (is("text", "textblock", "icons")) row("Align", select("align", ["left", "center", "right"].map((a) => [a, a]), field.align || "left"));
     if (is("text", "textblock", "list", "statbar")) {
@@ -605,11 +607,14 @@ class LayoutEditor {
     }
     if (is("statbar")) row("Label", textInput("label", "The word in front of the bar"));
     if (is("picture")) row("Fit", select("fit", Object.entries(FIT_WORDS), field.fit === "fill" ? "fill" : "cover"));
-    this.boxInputs = C.boxToMm(field.box, layout).map((v, i) => numberInput("XYWH"[i], v, () => true, (mm) => {
-      const box = [...field.box];
-      box[i] = C.mmToBox([mm, mm, mm, mm], layout)[i];
-      this.edit(() => { field.box = C.holdBox(box); }, "typing");
-    }));
+    // A typed place is held on the card, a typed size is taken as it is, up to twice the card.
+    const partOf = (mm, i) => C.mmToBox([mm, mm, mm, mm], layout)[i];
+    this.boxInputs = C.boxToMm(field.box, layout).map((v, i) => numberInput("XYWH"[i], v,
+      (mm) => i < 2 || (partOf(mm, i) > 0 && partOf(mm, i) <= MOST_TYPED), (mm) => this.edit(() => {
+        const to = partOf(mm, i), box = [...field.box];
+        if (i < 2) field.box = C.moveBox(box, i ? 0 : to - box[0], i ? to - box[1] : 0);
+        else { box[i] = to; field.box = box; }
+      }, "typing")));
     for (const label of this.boxInputs) {                    // left with a number: show where the card has held it
       label.addEventListener("change", () => { if (!label.querySelector(".bad")) this.showBox(field); });
     }
@@ -640,13 +645,10 @@ class LayoutEditor {
       if (ev.pointerId !== id) return;
       const dx = (ev.clientX - e.clientX) / area.width, dy = (ev.clientY - e.clientY) / area.height;
       if (!dx && !dy) return;
-      let box = resize ? [start[0], start[1], Math.min(start[2] + dx, 1 - start[0]), Math.min(start[3] + dy, 1 - start[1])]
+      const box = resize ? [start[0], start[1], Math.min(start[2] + dx, 1 - start[0]), Math.min(start[3] + dy, 1 - start[1])]
         : [start[0] + dx, start[1] + dy, start[2], start[3]];
-      if (this.snap) {                                      // only what is dragged snaps: moving a box keeps its size
-        const snapped = C.snapBox(box, this.layout, SNAP_MM);
-        box = resize ? [start[0], start[1], snapped[2], snapped[3]] : [snapped[0], snapped[1], start[2], start[3]];
-      }
-      field.box = C.holdBox(box);
+      const [x, y, w, h] = this.snap ? C.snapBox(box, this.layout, SNAP_MM) : box;
+      field.box = resize ? C.holdBox([start[0], start[1], w, h]) : C.moveBox(start, x - start[0], y - start[1]);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => { this.drawCard(); this.showBox(field); });
     };

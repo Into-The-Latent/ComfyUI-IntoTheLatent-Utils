@@ -214,6 +214,14 @@ t("boxes in millimetres, held on the card, snapped", () => {
   assert.deepEqual(snapped, [5.5, 50.5, 53, 4.5]);
 });
 
+t("moving a box keeps its size", () => {
+  const near = (box, want) => box.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${box} is not ${want}`));
+  near(C.moveBox([0.1, 0.5, 0.8, 0.004], 0, 0.01), [0.1, 0.51, 0.8, 0.004]);                    // a thin line stays thin
+  near(C.moveBox([0.1, 0.5, 0.8, 0.004], 0.5, 0.9), [0.2, 0.996, 0.8, 0.004]);                  // held on the card
+  near(C.moveBox([-0.05, -0.04, 1.1, 1.08], 0.3, -0.3), [0, -0.08, 1.1, 1.08]);                  // bigger than the card: it keeps covering it
+  near(C.moveBox([0.2, 0.2, 0.3, 0.3], -1, -1), [0, 0, 0.3, 0.3]);
+});
+
 t("a new field of each kind takes a new column", () => {
   const lay = layout("creature-duel");
   assert.equal(C.newField("text", lay).takes, "new_text");

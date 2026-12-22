@@ -22,7 +22,7 @@ const WORD_KINDS = ["text", "textblock", "icons", "statbar", "list"];
 const DISC_DARK = "#2a1d10", DISC_LIGHT = "#d9ccb0";
 const MAX_FIELD_AREA = 16;
 const BLOCK_STEP = 0.25;                // between two sizes of a text block that are tried
-const MOST_TRIES = 4000 / BLOCK_STEP + 2;                   // every size of the largest `max` a layout can have
+const MOST_TRIES = C.MOST_TEXT_PX / BLOCK_STEP + 2;                   // every size of the largest `max` a layout can have
 const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
 
 const NARROWER = 0.01;                  // of the box width, on each side of a text: the draft's reserve
@@ -176,7 +176,7 @@ class Draft {
   // ----- icons -----
   // A number or X of a cost. The letters stand in the middle by what is seen of them, not by their line.
   disc(label) {
-    const family = fontFamily(this.layout, Object.keys(this.layout.fonts)[0] ?? "body", false, 800);
+    const [family] = this.face(Object.keys(this.layout.fonts)[0] ?? "body", "text", 800);
     pen ??= document.createElement("canvas").getContext("2d");
     pen.font = `800 100px ${family}`;
     const ink = pen.measureText(label), size = Math.min(62, 76 / (widthAt1(family, 800, label) || 1)) / 100;
@@ -255,6 +255,7 @@ class Draft {
     block.style.textAlign = ["center", "right"].includes(f.align) ? f.align : "left";
     block.style.color = css(this.colour());
     this.setFace(block, role, "text", f.weight);
+    const before = this.warnings.length;
     // What stands together is one element that does not wrap; the spaces between are the only places to break a line.
     const groups = paragraphs.map((paragraph, i) => {
       const p = el("div");
@@ -284,7 +285,11 @@ class Draft {
     const px = sizes.get(known) ?? this.fitBlock(block, groups, room, high);
     if (sizes.size > 1000) sizes = new Map();
     if (px !== null && !block.querySelector(".itl-card-torn")) sizes.set(known, px);
-    if (px === null) this.warnText("is too long for its box");
+    if (px === null) {                                      // it comes first, as in Python: what the units miss is found later there
+      const found = this.warnings.splice(before);
+      this.warnText("is too long for its box");
+      this.warnings.push(...found);
+    }
     groups.forEach((group) => this.noLoneWord(group, room));
     const height = block.getBoundingClientRect().height / this.scale;
     block.style.top = this.px(pad + Math.max(0, (high - height) / 2));

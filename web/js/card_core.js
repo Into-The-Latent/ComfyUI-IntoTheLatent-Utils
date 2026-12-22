@@ -27,7 +27,8 @@ const BY_KEYS = ["colorBy", "fillBy"];
 const COLOUR_KEYS = ["color", "line", "border", "colorBy"];     // read by parseColour
 const FILL_KEYS = ["fill", "fillBy"];                           // read by parseFill
 const FROM_0 = ["0 or more", (v) => v >= 0];
-const TEXT_SIZE = ["above 0 and at most 4000", (v) => v > 0 && v <= 4000];     // far more than the largest card can hold
+export const MOST_TEXT_PX = 4000;       // the largest `max` and `min` of a text block
+const TEXT_SIZE = [`above 0 and at most ${MOST_TEXT_PX}`, (v) => v > 0 && v <= MOST_TEXT_PX];
 const RANGES = {
   scale: ["above 0 and at most 2 - it is the text size as a part of the box height", (v) => v > 0 && v <= 2],
   weight: ["from 1 to 1000", (v) => v >= 1 && v <= 1000],
@@ -685,7 +686,13 @@ export const boxToMm = (box, layout) => box.map((v, i) => round2(v * sides(layou
 /** Millimetres as a box, whose numbers are parts of the card. */
 export const mmToBox = (mm, layout) => mm.map((v, i) => tidy(v / sides(layout)[i]));
 
-/** The box on the card: not larger than it, not smaller than 2 % x 1.5 %, and moved until it lies on it. */
+/** The box moved, in its own size. It stays on the card; one that is wider or higher than the card keeps covering it. */
+export function moveBox([x, y, w, h], dx, dy) {
+  const held = (at, size) => tidy(Math.min(Math.max(0, 1 - size), Math.max(Math.min(0, 1 - size), at)));
+  return [held(x + dx, w), held(y + dy, h), w, h];
+}
+
+/** The box of a resizing by hand: not larger than the card, not smaller than 2 % x 1.5 %, and moved until it lies on it. */
 export function holdBox([x, y, w, h]) {
   const size = [w, h].map((v, i) => tidy(Math.min(1, Math.max(SMALLEST_BOX[i], v))));
   return [...[x, y].map((v, i) => tidy(Math.min(1 - size[i], Math.max(0, v)))), ...size];

@@ -29,7 +29,8 @@ _BY_KEYS = ("colorBy", "fillBy")
 _COLOUR_KEYS = ("color", "line", "border", "colorBy")       # read by parse_colour
 _FILL_KEYS = ("fill", "fillBy")                             # read by parse_fill
 _FROM_0 = ("0 or more", lambda v: v >= 0)
-_TEXT_SIZE = ("above 0 and at most 4000", lambda v: 0 < v <= 4000)     # far more than the largest card can hold
+_MOST_TEXT_PX = 4000        # the largest "max" and "min" of a text block
+_TEXT_SIZE = (f"above 0 and at most {_MOST_TEXT_PX}", lambda v: 0 < v <= _MOST_TEXT_PX)
 _RANGES = {
     "scale": ("above 0 and at most 2 - it is the text size as a part of the box height", lambda v: 0 < v <= 2),
     "weight": ("from 1 to 1000", lambda v: 1 <= v <= 1000),
