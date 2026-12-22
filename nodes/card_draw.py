@@ -272,6 +272,13 @@ class _Card:
         field = self.field
         self.warn("text", f'"{field.get("name") or field.get("label") or field.get("takes")}" {words}')
 
+    def shown_text(self):
+        """What the field says for this card, without what lies behind the most characters a field shows."""
+        text = core.field_text(self.field, self.card)
+        if len(text) > core.MOST_SHOWN:
+            self.warn_text(f"is longer than {core.MOST_SHOWN} characters - the rest is left out")
+        return text[:core.MOST_SHOWN]
+
     def warn_no_room(self):
         """For a field whose box has no width or height: what the card says there is missing on it."""
         if self.field["kind"] in WORD_KINDS and core.field_filled(self.field, self.card):
@@ -382,7 +389,7 @@ class _Card:
         align = field.get("align") or "left"
         pad = 0 if align == "center" else min(h * LINE_PAD, w * LINE_PAD_MOST)
         layer, draw = self.text_layer(w, h, colour)
-        self.cell(layer, draw, core.field_text(field, self.card), pad, w - 2 * pad, h, 0,
+        self.cell(layer, draw, self.shown_text(), pad, w - 2 * pad, h, 0,
                   h * _number(field, "scale", 0.62), self.role("body"), colour, kind="italic" if field.get("italic") else "text",
                   weight=field.get("weight"), align=align)
         return layer, 0
@@ -391,10 +398,11 @@ class _Card:
         field, colour = self.field, self.colour()
         role, weight = self.role("body"), field.get("weight")
         layer, draw = self.text_layer(w, h, colour)
-        paragraphs = core.split_paragraphs(core.field_text(field, self.card))
+        text = self.shown_text()
+        paragraphs = core.split_paragraphs(text)
         pad = BLOCK_PAD * self.size[0]
         inner_w, inner_h = w - 2 * pad, h - 2 * pad
-        if not paragraphs or not core.field_text(field, self.card).strip():     # also a lone non-breaking space
+        if not paragraphs or not text.strip():                          # also a lone non-breaking space
             return layer, 0
         if inner_w <= 0 or inner_h <= 0:
             self.warn_text("is too long for its box")
@@ -457,7 +465,7 @@ class _Card:
 
     def draw_icons(self, w, h):
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        runs = core.parse_runs(core.field_text(self.field, self.card))
+        runs = core.parse_runs(self.shown_text())
         names = [text for kind, text in runs if kind == "icon"]
         # What is not an icon, as it stands apart ("3{ember}4" -> "3 4"). Braces alone are no mistake: a layout
         # may put them around a column, "{[cost]}", and the column may be empty or bring braces of its own.
@@ -481,7 +489,7 @@ class _Card:
 
     def draw_statbar(self, w, h):
         field, grey = self.field, core.parse_colour("#333333")
-        value = core.field_text(field, self.card).strip()
+        value = self.shown_text().strip()
         part = core.stat_part(value)
         if part is None:
             part = 0.0
@@ -508,7 +516,7 @@ class _Card:
         field, colour = self.field, self.colour()
         role, weight = self.role("body"), field.get("weight")
         layer, draw = self.text_layer(w, h, colour)
-        rows = [row for row in core.field_text(field, self.card).splitlines() if row.strip()]
+        rows = [row for row in self.shown_text().splitlines() if row.strip()]
         if not rows:
             return layer, 0
         cols = _list_cols(field)
@@ -522,12 +530,10 @@ class _Card:
                 self.warn_text("has a row with more than three cells")
             cells = (cells + ["", "", ""])[:3]
             units = core.parse_runs(cells[0])
-            size = px
-            while size > core.SMALLEST_LINE_PX and core.line_width(units, size, measure) > cols[0] * w:
-                size -= 0.5
+            size, shrunk = core.fit_line(cells[0], cols[0] * w, px, lambda _, t, p: core.line_width(units, p, measure))
             if core.line_width(units, size, measure) > cols[0] * w:
                 self.warn_text("is too long for its box")
-            elif size < px * 0.5:
+            elif shrunk:
                 self.warn_text("had to shrink a lot")
             self.draw_units(layer, draw, units, 0, self.baseline(role, size, weight, top, row_h), size, role, weight, colour)
             self.cell(layer, draw, cells[1], cols[0] * w, cols[1] * w, row_h, top, px, role, colour, weight=BOLD_WEIGHT)

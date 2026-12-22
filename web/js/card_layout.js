@@ -375,7 +375,15 @@ class LayoutEditor {
     this.drawSettings();
   }
 
+  // Whether there is room for one more field: a layout with too many could not be read again.
+  hasRoom() {
+    const isFull = this.layout?.fields.length >= C.MOST_FIELDS;
+    if (isFull) this.status.say(`A layout can have at most ${C.MOST_FIELDS} fields.`, "warn");
+    return !isFull;
+  }
+
   addField(kind) {
+    if (!this.hasRoom()) return;
     this.edit(() => {
       const { layout } = this;
       if (!Object.keys(layout.fonts).length) {              // a text cannot be set without one, nor a number of a cost
@@ -396,6 +404,7 @@ class LayoutEditor {
   }
 
   copyField() {
+    if (!this.hasRoom()) return;
     this.edit((field) => {
       if (!field) return;
       const copy = structuredClone(field);
@@ -542,6 +551,7 @@ class LayoutEditor {
     const textInput = (key, title) => {
       const input = el("input", "", null, title);
       input.value = field[key] ?? "";
+      input.maxLength = C.MOST_CHARS;
       input.addEventListener("input", () => set(key, input.value));
       return input;
     };

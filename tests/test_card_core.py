@@ -290,7 +290,7 @@ def _layout_with(**field):
             "fields": [{"kind": "shape", "box": [0, 0, 1, 1]}, {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.1], **field}]}
 
 
-@pytest.mark.parametrize("case", CASES["layout_errors"], ids=lambda case: json.dumps(case["field"]))
+@pytest.mark.parametrize("case", CASES["layout_errors"], ids=lambda case: json.dumps(case["field"])[:80])
 def test_a_wrong_value_in_a_field_names_the_field_and_the_key(case):
     with pytest.raises(ValueError) as e:
         C.read_layout(_layout_with(**case["field"]))
@@ -309,7 +309,7 @@ def test_where_a_problem_is_uses_texts_only():
     for field, words in [({"name": {"toString": 1}}, 'field 2 (name): "name" must be a text.'),
                          ({"name": 5, "takes": None}, 'field 2 (text): "name" must be a text.'),
                          ({"takes": 5}, 'field 2 (text): "takes" must be a text.'),
-                         ({"name": "Rules", "max": 4001}, 'field 2 (Rules): "max" must be above 0 and at most 4000.')]:
+                         ({"name": "Rules", "max": 501}, 'field 2 (Rules): "max" must be above 0 and at most 500.')]:
         with pytest.raises(ValueError) as e:
             C.read_layout(_layout_with(**field))
         assert str(e.value) == f"The card layout has a problem in {words}"
@@ -317,8 +317,41 @@ def test_where_a_problem_is_uses_texts_only():
 
 def test_the_largest_sizes_are_read():
     size = {"width_mm": 2000, "height_mm": 2000, "dpi": 2400, "name": None}
-    layout = C.read_layout({**_layout_with(max=4000, min=4000), "size": size})
+    layout = C.read_layout({**_layout_with(max=500, min=500, lineW=200, borderW=200, radius=100, box=[-4, -4, 4, 4]), "size": size})
     assert (layout["size"]["width_mm"], layout["size"]["height_mm"], layout["size"]["dpi"]) == (2000, 2000, 2400)
+    with pytest.raises(ValueError, match='"max"'):
+        C.read_layout(_layout_with(max=4000))
+
+
+def test_a_layout_has_at_most_200_fields():
+    field = {"kind": "shape", "box": [0, 0, 1, 1]}
+    assert len(C.read_layout({**_layout_with(), "fields": [field] * 200})["fields"]) == 200
+    with pytest.raises(ValueError, match="200"):
+        C.read_layout({**_layout_with(), "fields": [field] * 201})
+
+
+@pytest.mark.parametrize("key", ["takes", "showIf", "label", "name"])
+def test_the_texts_of_a_field_have_at_most_2000_characters(key):
+    for letter in "a\U0001F409":                                        # an emoji is one character in both languages
+        assert C.read_layout(_layout_with(**{key: letter * 2000}))["fields"][1][key] == letter * 2000
+        with pytest.raises(ValueError, match=f'field 2.*"{key}".*2000') as e:
+            C.read_layout(_layout_with(**{key: letter * 2001}))
+        assert len(str(e.value)) < 300                                  # a sentence, not the whole text
+
+
+@pytest.mark.parametrize("value", ["9" * 5000, "[" * 100000 + "]" * 100000], ids=["5000 digits", "100000 lists"])
+def test_json_python_cannot_hold_is_a_sentence(value):
+    with pytest.raises(ValueError, match="^The card layout is not valid JSON: [^:]*[.]$"):
+        C.read_layout('{"format": "itl-card-layout", "size": {"width_mm": %s, "height_mm": 88.9}, "fields": []}' % value)
+    with pytest.raises(ValueError, match="^The deck is not valid JSON: [^:]*[.]$"):
+        C.read_deck('[{"power": %s}]' % value)
+
+
+def test_a_whole_number_too_large_for_a_float_is_no_number():
+    layout = {**_layout_with(), "version": 10 ** 400}
+    assert C.read_layout(layout)["version"] == 10 ** 400                # as in the browser, which reads it as infinite
+    with pytest.raises(ValueError, match="width_mm"):
+        C.read_layout({**_layout_with(), "size": {"width_mm": 10 ** 400, "height_mm": 88.9}})
 
 
 @pytest.mark.parametrize("word", ["NaN", "Infinity", "-Infinity"])

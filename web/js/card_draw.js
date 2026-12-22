@@ -134,6 +134,13 @@ class Draft {
     this.warn("text", `"${f.name || f.label || f.takes || "None"}" ${words}`);
   }
 
+  // What the field says for this card, without what lies behind the most characters a field shows.
+  shownText() {
+    const [text, isCut] = C.cutText(C.fieldText(this.field, this.card), C.MOST_SHOWN);
+    if (isCut) this.warnText(`is longer than ${C.MOST_SHOWN} characters - the rest is left out`);
+    return text;
+  }
+
   // For a field that is nowhere on the card: what the card says there is missing on it.
   warnMissing(words) {
     if (WORD_KINDS.includes(this.field.kind) && C.fieldFilled(this.field, this.card)) this.warnText(words);
@@ -240,12 +247,12 @@ class Draft {
   text(root, w, h) {
     const f = this.field, align = f.align || "left";
     const pad = align === "center" ? 0 : Math.min(h * LINE_PAD, w * LINE_PAD_MOST);
-    this.cell(root, C.fieldText(f, this.card), pad, w - 2 * pad, h, 0, h * (f.scale ?? 0.62), this.role("body"), this.colour(),
+    this.cell(root, this.shownText(), pad, w - 2 * pad, h, 0, h * (f.scale ?? 0.62), this.role("body"), this.colour(),
       { kind: f.italic ? "italic" : "text", weight: f.weight, align });
   }
 
   textblock(root, w, h) {
-    const f = this.field, text = C.fieldText(f, this.card), paragraphs = C.splitParagraphs(text);
+    const f = this.field, text = this.shownText(), paragraphs = C.splitParagraphs(text);
     if (!paragraphs.length || !C.strip(text)) return;
     const role = this.role("body"), pad = BLOCK_PAD * this.size[0], side = pad + w * NARROWER;
     const room = w - 2 * side, high = h - 2 * pad;
@@ -364,7 +371,7 @@ class Draft {
   }
 
   icons(root, w, h) {
-    const runs = C.parseRuns(C.fieldText(this.field, this.card));
+    const runs = C.parseRuns(this.shownText());
     const names = runs.filter(([kind]) => kind === "icon").map(([, name]) => name);
     const loose = splitWords(runs.filter(([kind]) => kind !== "icon")
       .map(([, text]) => text.replace(/\{[ \t\u00a0]*\}/g, " ").replace(/[{}]/g, " ")).join(" ")).join(" ");
@@ -381,7 +388,7 @@ class Draft {
   }
 
   statbar(root, w, h) {
-    const f = this.field, grey = [51, 51, 51, 255], value = C.strip(C.fieldText(f, this.card)), part = C.statPart(value);
+    const f = this.field, grey = [51, 51, 51, 255], value = C.strip(this.shownText()), part = C.statPart(value);
     if (part === null && value) this.warnText("is not a number from 0 to 100");
     const role = this.role("sans", "body"), labelW = w * 0.34, numberW = w * 0.14, gap = w * 0.03;
     this.cell(root, f.label || "", 0, labelW, h, 0, h * 0.5, role, grey, { weight: BOLD_WEIGHT });
@@ -397,7 +404,7 @@ class Draft {
   }
 
   list(root, w, h) {
-    const f = this.field, rows = splitLines(C.fieldText(f, this.card)).filter((row) => C.strip(row));
+    const f = this.field, rows = splitLines(this.shownText()).filter((row) => C.strip(row));
     if (!rows.length) return;
     const colour = this.colour(), role = this.role("body"), cols = listCols(f), measure = this.measure(role, f.weight);
     const rowH = h / rows.length, px = h / Math.max(2, rows.length) * 0.3;
@@ -405,15 +412,9 @@ class Draft {
       const top = i * rowH, cells = row.split("|").map(C.strip);
       if (cells.slice(3).some(Boolean)) this.warnText("has a row with more than three cells");
       const units = C.wordGroups(C.parseRuns(cells[0])).flat(), room = cols[0] * w * (1 - 2 * NARROWER);
-      let size = px;
-      const wide = C.lineWidth(units, px, measure);
-      if (wide > room) {                                    // widths grow with the size: go to just above the one that fits
-        const fits = Math.max(C.SMALLEST_LINE_PX, px * room / wide);
-        size -= Math.max(0, Math.floor((px - fits) / 0.5) - 1) * 0.5;
-      }
-      while (size > C.SMALLEST_LINE_PX && C.lineWidth(units, size, measure) > room) size -= 0.5;
+      const [size, shrunk] = C.fitLine(cells[0], room, px, (_, t, p) => C.lineWidth(units, p, measure));
       if (C.lineWidth(units, size, measure) > room) this.warnText("is too long for its box");
-      else if (size < px * 0.5) this.warnText("had to shrink a lot");
+      else if (shrunk) this.warnText("had to shrink a lot");
       const line = this.place(this.setFace(el("div", "itl-card-line"), role, "text", f.weight), 0, top, w, rowH);
       Object.assign(line.style, { fontSize: this.px(size), lineHeight: this.px(rowH), color: css(colour) });
       line.append(...units.map((unit) => this.unit(unit, role, f.weight)));

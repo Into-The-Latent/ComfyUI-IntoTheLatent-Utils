@@ -130,14 +130,51 @@ t("a wrong value outside the fields is named", () => {
 t("where a problem is uses texts only", () => {
   for (const [field, words] of [[{ name: { toString: 1 } }, 'field 2 (name): "name" must be a text.'],
     [{ name: 5, takes: null }, 'field 2 (text): "name" must be a text.'], [{ takes: 5 }, 'field 2 (text): "takes" must be a text.'],
-    [{ name: "Rules", max: 4001 }, 'field 2 (Rules): "max" must be above 0 and at most 4000.']]) {
+    [{ name: "Rules", max: 501 }, 'field 2 (Rules): "max" must be above 0 and at most 500.']]) {
     assert.equal(C.readLayout(layoutWith(field)).error, `The card layout has a problem in ${words}`);
   }
 });
 
 t("the largest sizes are read", () => {
-  const { size } = C.readLayout({ ...layoutWith({ max: 4000, min: 4000 }), size: { width_mm: 2000, height_mm: 2000, dpi: 2400, name: null } }).layout;
+  const { size } = C.readLayout({ ...layoutWith({ max: 500, min: 500, lineW: 200, borderW: 200, radius: 100, box: [-4, -4, 4, 4] }),
+    size: { width_mm: 2000, height_mm: 2000, dpi: 2400, name: null } }).layout;
   assert.deepEqual([size.width_mm, size.height_mm, size.dpi], [2000, 2000, 2400]);
+  assert.match(C.readLayout(layoutWith({ max: 4000 })).error, /"max"/);
+});
+
+t("a layout has at most 200 fields", () => {
+  const fields = (count) => ({ ...layoutWith({}), fields: Array(count).fill({ kind: "shape", box: [0, 0, 1, 1] }) });
+  assert.equal(C.readLayout(fields(200)).layout.fields.length, 200);
+  assert.match(C.readLayout(fields(201)).error, /200/);
+});
+
+t("the texts of a field have at most 2000 characters", () => {
+  for (const key of ["takes", "showIf", "label", "name"]) {
+    for (const letter of ["a", "\u{1F409}"]) {                          // an emoji is one character in both languages
+      assert.equal(C.readLayout(layoutWith({ [key]: letter.repeat(2000) })).layout.fields[1][key], letter.repeat(2000));
+      const { error } = C.readLayout(layoutWith({ [key]: letter.repeat(2001) }));
+      assert.match(error, new RegExp(`field 2.*"${key}".*2000`));
+      assert.ok([...error].length < 300, error);                        // a sentence, not the whole text
+    }
+  }
+});
+
+t("JSON that Python cannot hold is refused with a sentence too", () => {
+  const withWidth = (value) => `{"format": "itl-card-layout", "size": {"width_mm": ${value}, "height_mm": 88.9}, "fields": []}`;
+  const lists = "[".repeat(100000) + "]".repeat(100000);
+  for (const read of [C.readLayout(withWidth("9".repeat(5000))), C.readLayout(withWidth(lists)), C.readLayout(lists)]) {
+    assert.equal(read.ok, false);
+    assert.match(read.error, /^The |^This /);
+  }
+  assert.equal(C.readLayout(`{"name": ${lists}, ${withWidth(63.5).slice(1)}`).error, "The card layout is not valid JSON: it is nested too deeply.");
+  assert.equal(C.readDeck(`[{"power": ${lists}}]`).error, "The deck is not valid JSON: it is nested too deeply.");
+});
+
+t("a text is cut to a number of characters", () => {
+  assert.deepEqual(C.cutText("abcd", 4), ["abcd", false]);
+  assert.deepEqual(C.cutText("abcde", 4), ["abcd", true]);
+  assert.deepEqual(C.cutText("ab\u{1F409}\u{1F409}", 4), ["ab\u{1F409}\u{1F409}", false]);       // characters, as Python counts them
+  assert.deepEqual(C.cutText("ab\u{1F409}\u{1F409}c", 3), ["ab\u{1F409}", true]);
 });
 
 t("NaN and Infinity are no JSON", () => {

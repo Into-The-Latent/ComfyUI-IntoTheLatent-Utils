@@ -27,17 +27,23 @@ const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label",
 const BY_KEYS = ["colorBy", "fillBy"];
 const COLOUR_KEYS = ["color", "line", "border", "colorBy"];     // read by parseColour
 const FILL_KEYS = ["fill", "fillBy"];                           // read by parseFill
-const FROM_0 = ["0 or more", (v) => v >= 0];
-export const MOST_TEXT_PX = 4000;       // the largest `max` and `min` of a text block
+export const MOST_TEXT_PX = 500;        // the largest `max` and `min` of a text block
 const TEXT_SIZE = [`above 0 and at most ${MOST_TEXT_PX}`, (v) => v > 0 && v <= MOST_TEXT_PX];
+const LINE_SIZE = ["from 0 to 200", (v) => v >= 0 && v <= 200];
 const RANGES = {
   scale: ["above 0 and at most 2 - it is the text size as a part of the box height", (v) => v > 0 && v <= 2],
   weight: ["from 1 to 1000", (v) => v >= 1 && v <= 1000],
-  max: TEXT_SIZE, min: TEXT_SIZE, lineW: FROM_0, borderW: FROM_0, radius: FROM_0,
+  max: TEXT_SIZE, min: TEXT_SIZE, lineW: LINE_SIZE, borderW: LINE_SIZE,
+  radius: ["from 0 to 100", (v) => v >= 0 && v <= 100],
 };
 
 const MOST_MM = 2000;                   // the longest side of a card
 const MOST_DPI = 2400;
+const MOST_BOX = 4;                     // how far the numbers of a box go, up and down: they are parts of the card
+export const MOST_FIELDS = 200;
+const LONG_KEYS = ["takes", "showIf", "label", "name"];
+export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
+export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
 
 // What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
 const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
@@ -78,10 +84,20 @@ export const strip = (text) => text.replace(STRIP, "");
 
 class Refused extends Error {}          // carries the sentence out to the reader that was called
 
-// Runs a reader: its result, or { ok: false, error } where Python would raise.
-function guarded(read) {
+/** [text, false], or [its first `most` characters, true] when it has more. Characters as Python counts them: an emoji is one. */
+export function cutText(text, most) {
+  if (text.length <= most) return [text, false];
+  let end = 0;
+  for (let count = 0; count < most && end < text.length; count++) end += text.codePointAt(end) > 0xffff ? 2 : 1;
+  return [text.slice(0, end), end < text.length];
+}
+
+// Runs a reader: its result, or { ok: false, error } where Python would raise. A RangeError comes from lists
+// that are nested too deeply: Python stops at those as well.
+function guarded(read, what = "The text") {
   try { return read(); } catch (e) {
     if (e instanceof Refused) return { ok: false, error: e.message };
+    if (e instanceof RangeError) return { ok: false, error: `${what} is not valid JSON: it is nested too deeply.` };
     throw e;
   }
 }
@@ -186,10 +202,14 @@ function checkField(field, index) {
   if (!isDict(field)) refuse("a field must be an object.");
   const kind = own(field, "kind");
   if (!KINDS.includes(kind)) refuse(`the kind "${shownValue(kind)}" is not known (known: ${KINDS.join(", ")}).`);
-  where = `${where} (${[own(field, "name"), own(field, "takes")].find((v) => v && typeof v === "string") ?? kind})`;
+  const [named, isCut] = cutText([own(field, "name"), own(field, "takes")].find((v) => v && typeof v === "string") ?? kind, 60);
+  where = `${where} (${named}${isCut ? "..." : ""})`;
   const box = own(field, "box");
   if (!Array.isArray(box) || box.length !== 4 || !box.every(isNumber)) {
     refuse('"box" must be four numbers, x, y, width and height as parts of the card.');
+  }
+  if (!box.every((v) => v >= -MOST_BOX && v <= MOST_BOX)) {
+    refuse(`every number of "box" must be from -${MOST_BOX} to ${MOST_BOX} - they are parts of the card, 0 to 1.`);
   }
   for (const key of NUMBER_KEYS) {
     if (own(field, key) != null && !isNumber(field[key])) refuse(`"${key}" must be a number.`);
@@ -199,6 +219,9 @@ function checkField(field, index) {
   }
   for (const key of TEXT_KEYS) {
     if (own(field, key) != null && typeof field[key] !== "string") refuse(`"${key}" must be a text.`);
+  }
+  for (const key of LONG_KEYS) {
+    if (cutText(own(field, key) ?? "", MOST_CHARS)[1]) refuse(`"${key}" must have at most ${MOST_CHARS} characters.`);
   }
   for (const key of BY_KEYS) {
     const by = own(field, key);
@@ -230,6 +253,7 @@ export function readLayout(raw) {
     checkVersion(data, "The card layout");
     const fields = own(data, "fields");
     if (!Array.isArray(fields)) throw new Refused('The card layout needs "fields", a list of fields.');
+    if (fields.length > MOST_FIELDS) throw new Refused(`The card layout has ${fields.length} fields; it can have at most ${MOST_FIELDS}.`);
     const background = own(data, "background");
     if (background != null && typeof background !== "string") {
       throw new Refused('"background" of the card layout must be a colour, e.g. "#ffffff".');
@@ -244,7 +268,7 @@ export function readLayout(raw) {
       fields: fields.map(checkField),
     };
     return { ok: true, layout };
-  });
+  }, "The card layout");
 }
 
 /** The text of a layout file: readable JSON with every list of plain numbers on one line. */
@@ -356,13 +380,13 @@ function fillOf(fill) {
   const parts = m ? m[1].split(",").map(strip) : [];
   const turned = parts.length ? ANGLE.exec(parts[0]) : null;
   if (turned) parts.shift();
-  const found = parts.map((p) => STOP.exec(p));
-  if (found.length < 2 || !found.every(Boolean)) {
+  const angle = turned ? numberOf(turned[1]) : 180, found = parts.map((p) => STOP.exec(p));
+  if (found.length < 2 || !found.every(Boolean) || !Number.isFinite(angle)) {
     throw new Refused(`"${shownValue(fill)}" is not a gradient this pack reads - write it as `
       + '"linear-gradient(160deg, #f3b26a, #a8341c 80%)" with two or more colours.');
   }
   const stops = found.map((s) => [colourOf(s[1]), s[2] === undefined ? null : numberOf(s[2]) / 100]);
-  return { kind: "gradient", angle: turned ? numberOf(turned[1]) : 180, stops: spreadStops(stops) };
+  return { kind: "gradient", angle, stops: spreadStops(stops) };
 }
 
 /**
@@ -396,7 +420,7 @@ export function readDeck(raw) {
     const deck = { ...data, name: asText(own(data, "name")), layout: asText(own(data, "layout")),
       pictures: isDict(pictures) ? pictures : {}, cards };
     return { ok: true, deck };
-  });
+  }, "The deck");
 }
 
 /** The name a report uses for a card, on one line: its name, title or id, else its number in the deck. */

@@ -29,17 +29,23 @@ _TEXT_KEYS = ("name", "takes", "showIf", "font", "align", "color", "label", "fit
 _BY_KEYS = ("colorBy", "fillBy")
 _COLOUR_KEYS = ("color", "line", "border", "colorBy")       # read by parse_colour
 _FILL_KEYS = ("fill", "fillBy")                             # read by parse_fill
-_FROM_0 = ("0 or more", lambda v: v >= 0)
-_MOST_TEXT_PX = 4000        # the largest "max" and "min" of a text block
+_MOST_TEXT_PX = 500         # the largest "max" and "min" of a text block
 _TEXT_SIZE = (f"above 0 and at most {_MOST_TEXT_PX}", lambda v: 0 < v <= _MOST_TEXT_PX)
+_LINE_SIZE = ("from 0 to 200", lambda v: 0 <= v <= 200)
 _RANGES = {
     "scale": ("above 0 and at most 2 - it is the text size as a part of the box height", lambda v: 0 < v <= 2),
     "weight": ("from 1 to 1000", lambda v: 1 <= v <= 1000),
-    "max": _TEXT_SIZE, "min": _TEXT_SIZE, "lineW": _FROM_0, "borderW": _FROM_0, "radius": _FROM_0,
+    "max": _TEXT_SIZE, "min": _TEXT_SIZE, "lineW": _LINE_SIZE, "borderW": _LINE_SIZE,
+    "radius": ("from 0 to 100", lambda v: 0 <= v <= 100),
 }
 
 _MOST_MM = 2000             # the longest side of a card
 _MOST_DPI = 2400
+_MOST_BOX = 4               # how far the numbers of a box go, up and down: they are parts of the card
+_MOST_FIELDS = 200
+_LONG_KEYS = ("takes", "showIf", "label", "name")
+_MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
+MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
 
 _COLUMN = re.compile(r"\[([^\[\]]+)\]")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
@@ -81,17 +87,28 @@ def half_up(x):
 
 
 def _load_json(raw, what):
+    refused = []
+
     def refuse(word):           # json.loads reads these three words as numbers; they are no JSON, and a browser stops there
-        raise ValueError(f"{what} is not valid JSON: {word} is not a number a file can hold.")
+        refused.append(word)
+        raise ValueError
 
     try:
         return json.loads(raw.lstrip("\ufeff"), parse_constant=refuse)
     except json.JSONDecodeError as e:
         raise ValueError(f"{what} is not valid JSON: {e.msg} (line {e.lineno}, column {e.colno}).") from e
+    except RecursionError as e:
+        raise ValueError(f"{what} is not valid JSON: it is nested too deeply.") from e
+    except ValueError as e:     # one of the three words, or Python's own limit for the digits of a whole number
+        why = f"{refused[0]} is not a number a file can hold" if refused else "a number in it has too many digits"
+        raise ValueError(f"{what} is not valid JSON: {why}.") from e
 
 
 def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:       # a whole number too large for a float; a browser reads it as infinite
+        return False
 
 
 def _as_text(value):
@@ -170,11 +187,14 @@ def _read_field(field, index):
         raise ValueError(f'The card layout has a problem in {where}: the kind "{kind}" is not known '
                          f"(known: {', '.join(KINDS)}).")
     named = next((v for v in (field.get("name"), field.get("takes")) if v and isinstance(v, str)), kind)
-    where = f"{where} ({named})"
+    where = f"{where} ({named if len(named) <= 60 else named[:60] + '...'})"
     box = field.get("box")
     if not isinstance(box, list) or len(box) != 4 or not all(_is_number(v) for v in box):
         raise ValueError(f'The card layout has a problem in {where}: "box" must be four numbers, '
                          "x, y, width and height as parts of the card.")
+    if not all(-_MOST_BOX <= v <= _MOST_BOX for v in box):
+        raise ValueError(f'The card layout has a problem in {where}: every number of "box" must be from -{_MOST_BOX} '
+                         f"to {_MOST_BOX} - they are parts of the card, 0 to 1.")
     for key in _NUMBER_KEYS:
         if field.get(key) is not None and not _is_number(field[key]):
             raise ValueError(f'The card layout has a problem in {where}: "{key}" must be a number.')
@@ -184,6 +204,9 @@ def _read_field(field, index):
     for key in _TEXT_KEYS:
         if field.get(key) is not None and not isinstance(field[key], str):
             raise ValueError(f'The card layout has a problem in {where}: "{key}" must be a text.')
+    for key in _LONG_KEYS:
+        if len(field.get(key) or "") > _MOST_CHARS:
+            raise ValueError(f'The card layout has a problem in {where}: "{key}" must have at most {_MOST_CHARS} characters.')
     for key in _BY_KEYS:
         by = field.get(key)
         if by is not None and not (isinstance(by, dict) and isinstance(by.get("col"), str)
@@ -214,6 +237,8 @@ def read_layout(raw):
     fields = data.get("fields")
     if not isinstance(fields, list):
         raise ValueError('The card layout needs "fields", a list of fields.')
+    if len(fields) > _MOST_FIELDS:
+        raise ValueError(f"The card layout has {len(fields)} fields; it can have at most {_MOST_FIELDS}.")
     background = data.get("background")
     if background is not None and not isinstance(background, str):
         raise ValueError('"background" of the card layout must be a colour, e.g. "#ffffff".')
@@ -331,7 +356,7 @@ def parse_fill(fill):
     if parts and _ANGLE.fullmatch(parts[0]):
         angle = float(_ANGLE.fullmatch(parts.pop(0)).group(1))
     found = [_STOP.fullmatch(p) for p in parts]
-    if len(found) < 2 or not all(found):
+    if len(found) < 2 or not all(found) or not math.isfinite(angle):
         raise ValueError(f'"{fill}" is not a gradient this pack reads - write it as '
                          '"linear-gradient(160deg, #f3b26a, #a8341c 80%)" with two or more colours.')
     stops = [(parse_colour(s.group(1)), None if s.group(2) is None else float(s.group(2)) / 100) for s in found]
