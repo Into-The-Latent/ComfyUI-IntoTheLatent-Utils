@@ -25,6 +25,17 @@ def test_the_weight_axis_works():
     assert m("text", "Cinderwing", 80) == pytest.approx(2 * m("text", "Cinderwing", 40), rel=0.05)
 
 
+def test_a_small_line_gets_the_size_the_plain_loop_finds():
+    # Pillow sets small letters in whole pixels, so their width does not follow the size in proportion
+    text, width, start_px = "i" * 53, 55.678, 9.0
+    measure = D.Fonts(layout("creature-duel"), [FONT_DIR]).measure("body")
+    px = start_px
+    while px > C.SMALLEST_LINE_PX and measure("text", text, px) > width:
+        px = max(float(C.SMALLEST_LINE_PX), px - 0.5)
+    assert C.fit_line(text, width, start_px, measure) == (px, px < start_px * 0.5)
+    assert px > C.SMALLEST_LINE_PX                                      # else the case shows nothing
+
+
 def test_italic_takes_the_italic_file():
     fonts = D.Fonts(layout("creature-duel"), [FONT_DIR])
     assert "Italic" in fonts.get("body", 30, italic=True).path

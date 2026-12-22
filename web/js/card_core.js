@@ -19,6 +19,7 @@ export const LINE_HEIGHT = 1.2;         // of a text block, in em
 export const PARAGRAPH_GAP = 0.45;      // between two paragraphs, in em
 export const FLAVOUR_GAP = 0.8;         // on top of that before a flavour paragraph, in em: room for the rule above it
 export const SMALLEST_LINE_PX = 4;      // a single line is never set smaller
+const JUMP_TO_PX = 64;                  // fitLine skips no size below this one
 
 // The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 const NUMBER_KEYS = ["weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate"];
@@ -459,8 +460,10 @@ export function fitLine(text, width, startPx, measure) {
     const first = measure("text", text, px);
     if (first > width) {
       if (width <= 0) px = SMALLEST_LINE_PX;
-      else {                            // widths grow with the size: a quarter above the size that would fit
-        const skip = Math.floor((px - px * width / first * 1.25) / 0.5);
+      else {
+        // Widths grow with the size: go to a quarter above the size that would fit. Not below 64 px, where Python's
+        // letters are whole pixels wide and the width no longer follows the size.
+        const skip = Math.min(Math.floor((px - px * width / first * 1.25) / 0.5), Math.floor((px - JUMP_TO_PX) / 0.5));
         if (skip > 0) px = Math.max(SMALLEST_LINE_PX, px - skip * 0.5);
       }
     }

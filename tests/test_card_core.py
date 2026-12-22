@@ -1,5 +1,6 @@
 # tests/test_card_core.py
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -140,6 +141,11 @@ def half_em(kind, text, px):
     return len(text) * px * 0.5
 
 
+def stepped(kind, text, px):
+    """Letters of whole pixels, as Pillow sets small text: a size can grow without the width growing."""
+    return len(text) * C.half_up(px * 0.25)
+
+
 def test_parse_runs():
     assert C.parse_runs("Deal **2** damage {ember} to *all*") == [
         ("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember"), ("text", " to "), ("italic", "all")]
@@ -159,6 +165,26 @@ def test_split_paragraphs_marks_flavour_text():
 @pytest.mark.parametrize("case", CASES["fit_line"])
 def test_fit_line(case):
     assert C.fit_line(case["text"], case["width"], case["start_px"], half_em) == (case["px"], case["shrunk"])
+
+
+@pytest.mark.parametrize("case", CASES["fit_line_stepped"], ids=lambda case: str(case["start_px"]))
+def test_fit_line_with_letters_of_whole_pixels(case):
+    assert C.fit_line(case["text"], case["width"], case["start_px"], stepped) == (case["px"], case["shrunk"])
+
+
+@pytest.mark.parametrize("measure", [half_em, stepped])
+def test_fit_line_gives_what_the_plain_loop_gives(measure):
+    def plain_loop(text, width, start_px):
+        px = float(start_px)
+        while px > C.SMALLEST_LINE_PX and measure("text", text, px) > width:
+            px = max(float(C.SMALLEST_LINE_PX), px - 0.5)
+        return px, px < start_px * 0.5
+
+    rnd = random.Random(20261222)
+    for _ in range(5000):
+        text, start_px = "i" * rnd.randint(0, 60), rnd.uniform(1, 400)
+        width = rnd.choice([0, -3, *[rnd.uniform(0.1, 900)] * 8])
+        assert C.fit_line(text, width, start_px, measure) == plain_loop(text, width, start_px), (text, width, start_px)
 
 
 @pytest.mark.parametrize("case", CASES["fit_block"])

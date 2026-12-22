@@ -21,6 +21,7 @@ LINE_HEIGHT = 1.2           # of a text block, in em
 PARAGRAPH_GAP = 0.45        # between two paragraphs, in em
 FLAVOUR_GAP = 0.8           # on top of that before a flavour paragraph, in em: room for the rule above it
 SMALLEST_LINE_PX = 4        # a single line is never set smaller
+_JUMP_TO_PX = 64            # fit_line skips no size below this one
 
 # The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 _NUMBER_KEYS = ("weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate")
@@ -439,8 +440,10 @@ def fit_line(text, width, start_px, measure):
         if first > width:
             if width <= 0:
                 px = float(SMALLEST_LINE_PX)
-            else:                       # widths grow with the size: a quarter above the size that would fit
-                skip = math.floor((px - px * width / first * 1.25) / 0.5)
+            else:
+                # Widths grow with the size: go to a quarter above the size that would fit. Not below 64 px, where
+                # letters are whole pixels wide and the width no longer follows the size.
+                skip = min(math.floor((px - px * width / first * 1.25) / 0.5), math.floor((px - _JUMP_TO_PX) / 0.5))
                 if skip > 0:
                     px = max(float(SMALLEST_LINE_PX), px - skip * 0.5)
     while px > SMALLEST_LINE_PX and measure("text", text, px) > width:

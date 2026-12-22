@@ -9,6 +9,7 @@ const file = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "ut
 const CASES = JSON.parse(file("tests/card_cases.json"));
 const layout = (name) => C.readLayout(file(`web/cards/layouts/${name}.json`)).layout;
 const halfEm = (kind, text, px) => text.length * px * 0.5;
+const stepped = (kind, text, px) => text.length * C.halfUp(px * 0.25);         // letters of whole pixels, as Pillow sets small text
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok  " + name); };
 
@@ -71,6 +72,7 @@ t("runs and paragraphs", () => {
 
 t("fitting gives what Python gives", () => {
   for (const c of CASES.fit_line) assert.deepEqual(C.fitLine(c.text, c.width, c.start_px, halfEm), [c.px, c.shrunk], JSON.stringify(c));
+  for (const c of CASES.fit_line_stepped) assert.deepEqual(C.fitLine(c.text, c.width, c.start_px, stepped), [c.px, c.shrunk], JSON.stringify(c));
   for (const c of CASES.fit_block) {
     const r = C.fitBlock(C.splitParagraphs(c.text), c.width, c.height, c.max_px, c.min_px, c.step, halfEm);
     assert.deepEqual([r.px, r.fits], [c.px, c.fits], JSON.stringify(c));
