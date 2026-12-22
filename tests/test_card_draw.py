@@ -25,6 +25,17 @@ def test_the_weight_axis_works():
     assert m("text", "Cinderwing", 80) == pytest.approx(2 * m("text", "Cinderwing", 40), rel=0.05)
 
 
+def test_a_small_line_gets_the_size_the_plain_loop_finds():
+    # Pillow sets small letters in whole pixels, so their width does not follow the size in proportion
+    text, width, start_px = "i" * 53, 55.678, 9.0
+    measure = D.Fonts(layout("creature-duel"), [FONT_DIR]).measure("body")
+    px = start_px
+    while px > C.SMALLEST_LINE_PX and measure("text", text, px) > width:
+        px = max(float(C.SMALLEST_LINE_PX), px - 0.5)
+    assert C.fit_line(text, width, start_px, measure) == (px, px < start_px * 0.5)
+    assert px > C.SMALLEST_LINE_PX                                      # else the case shows nothing
+
+
 def test_italic_takes_the_italic_file():
     fonts = D.Fonts(layout("creature-duel"), [FONT_DIR])
     assert "Italic" in fonts.get("body", 30, italic=True).path
@@ -179,8 +190,12 @@ def test_italic_words_without_an_italic_file_are_reported_once():
 
 
 def test_a_box_far_bigger_than_the_card_is_a_sentence():
+    with pytest.raises(ValueError, match='field 1.*"box"'):             # stopped when the layout is read ...
+        tiny([{"kind": "shape", "box": [0, 0, 750, 1050], "fill": "#ff0000"}])
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ff0000"}])
+    lay["fields"][0]["box"] = [0, 0, 750, 1050]                         # ... and one that came another way when it is drawn
     with pytest.raises(ValueError, match="far bigger than the card"):
-        draw(tiny([{"kind": "shape", "box": [0, 0, 750, 1050], "fill": "#ff0000"}]))
+        draw(lay)
 
 
 def test_a_picture_file_that_cannot_be_read_is_a_sentence(tmp_path):
@@ -311,6 +326,34 @@ def test_a_text_block_that_holds_only_spaces_is_empty():
     assert too_long(draw(lay, {"rules": "x"})[1]) == ["text"]
 
 
+CUT = "is longer than 4000 characters - the rest is left out"
+
+
+@pytest.mark.parametrize("kind", ["textblock", "text", "list", "icons", "statbar"])
+def test_a_text_of_more_than_4000_characters_is_cut_with_a_warning(kind):
+    lay = tiny([{"kind": kind, "takes": "rules", "box": [0, 0, 1, 1]}])
+    words = ("word " * 800)[:3999]
+    long, warnings = draw(lay, {"rules": words + "zQ"})
+    cut = [w for w in warnings if w["message"].endswith(CUT)]
+    assert [(w["kind"], w["field"]) for w in cut] == [("text", "rules")] and '"rules"' in cut[0]["message"]
+    short, warnings = draw(lay, {"rules": words + "z"})
+    assert not [w for w in warnings if w["message"].endswith(CUT)]
+    assert long.tobytes() == short.tobytes()                            # drawn from the first 4000
+
+
+def test_the_first_cell_of_a_list_does_not_walk_down_from_a_large_size(monkeypatch):
+    sizes, real = set(), C.line_width
+
+    def line_width(units, px, measure):
+        sizes.add(px)
+        return real(units, px, measure)
+
+    monkeypatch.setattr(D.core, "line_width", line_width)
+    lay = tiny([{"kind": "list", "takes": "moves", "box": [0, 0, 0.5, 4]}], **PLAYING_CARD)    # starts at 630 px
+    warnings = draw(lay, {"moves": "some words **here** that are long enough {ember} | a | b"})[1]
+    assert len(sizes) < 150 and any("shrink a lot" in w["message"] for w in warnings)
+
+
 def test_a_fourth_cell_in_a_list_row_is_reported():
     lay = tiny([{"kind": "list", "takes": "moves", "box": [0.1, 0.1, 0.8, 0.4]}], **PLAYING_CARD)
     warnings = draw(lay, {"moves": "A | Fire | 30 | extra"})[1]
@@ -330,7 +373,7 @@ def test_words_outside_the_card_are_reported():
         assert draw(off, {"name": ""})[1] == []
     partly = tiny([{"kind": "text", "takes": "name", "box": [0.9, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
     assert draw(partly, {"name": "7"})[1] == []                             # the part on the card is drawn
-    turned = tiny([{"kind": "text", "takes": "name", "box": [5, 5, 0.3, 0.1], "rotate": 180}], **PLAYING_CARD)
+    turned = tiny([{"kind": "text", "takes": "name", "box": [4, 4, 0.3, 0.1], "rotate": 180}], **PLAYING_CARD)
     assert outside(draw(turned, {"name": "7"})[1]) == ["text"]              # a turned field far away as well
     # a narrow box beside the card that reaches onto it once it is turned: 15 x 630 pixels become 630 x 15
     reaches = tiny([{"kind": "text", "takes": "name", "box": [1.01, 0.2, 0.02, 0.6], "rotate": 90}], **PLAYING_CARD)

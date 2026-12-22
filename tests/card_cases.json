@@ -4,7 +4,16 @@
     {"text": "aaaaaaaaaa", "width": 200, "start_px": 50, "px": 40.0, "shrunk": false},
     {"text": "aaaaaaaaaa", "width": 100, "start_px": 50, "px": 20.0, "shrunk": true},
     {"text": "aaaaaaaaaa", "width": 5, "start_px": 50, "px": 4.0, "shrunk": true},
-    {"text": "", "width": 100, "start_px": 30, "px": 30.0, "shrunk": false}
+    {"text": "", "width": 100, "start_px": 30, "px": 30.0, "shrunk": false},
+    {"text": "aaaaaaaaaa", "width": 100, "start_px": 1000000, "px": 20.0, "shrunk": true},
+    {"text": "aaaaaaaaaa", "width": 101, "start_px": 1000000.25, "px": 19.75, "shrunk": true},
+    {"text": "aaaa", "width": 0, "start_px": 1000000, "px": 4.0, "shrunk": true},
+    {"text": "", "width": 0, "start_px": 30, "px": 30.0, "shrunk": false},
+    {"text": "aaaaaaaaaaaaaaaaaaaaaa", "width": 5.9, "start_px": 3.9, "px": 3.9, "shrunk": false}
+  ],
+  "fit_line_stepped": [
+    {"text": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "width": 100, "start_px": 10, "px": 9.5, "shrunk": false},
+    {"text": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "width": 100, "start_px": 100000, "px": 9.5, "shrunk": true}
   ],
   "fit_block": [
     {"text": "aaaa bbbb cccc\n*dddd*", "width": 100, "height": 100, "max_px": 20, "min_px": 10, "step": 0.25,
@@ -72,5 +81,47 @@
      "runs": [["italic", "The "], ["icon", "ember"], ["italic", " never sleeps."]]},
     {"text": "{ 3 }{X}", "flavour": false, "runs": [["icon", "3"], ["icon", "X"]]},
     {"text": "a { b {} c { } d", "flavour": false, "runs": [["text", "a { b {} c { } d"]]}
+  ],
+  "layout_errors": [
+    {"field": {"color": "red"}, "words": ["field 2", "\"color\"", "red"]},
+    {"field": {"line": "#12"}, "words": ["field 2", "\"line\""]},
+    {"field": {"border": "black"}, "words": ["field 2", "\"border\"", "black"]},
+    {"field": {"fill": "linear-gradient(90deg, red, #fff)"}, "words": ["field 2", "\"fill\""]},
+    {"field": {"colorBy": {"col": "type", "map": {"fire": "orange"}}}, "words": ["field 2", "\"colorBy\"", "orange"]},
+    {"field": {"fillBy": {"col": "type", "map": {"fire": "orange"}}}, "words": ["field 2", "\"fillBy\"", "orange"]},
+    {"field": {"scale": 62}, "words": ["field 2", "\"scale\""]},
+    {"field": {"scale": 0}, "words": ["field 2", "\"scale\""]},
+    {"field": {"weight": 0}, "words": ["field 2", "\"weight\""]},
+    {"field": {"weight": 1001}, "words": ["field 2", "\"weight\""]},
+    {"field": {"max": -4}, "words": ["field 2", "\"max\""]},
+    {"field": {"min": 0}, "words": ["field 2", "\"min\""]},
+    {"field": {"lineW": -1}, "words": ["field 2", "\"lineW\""]},
+    {"field": {"borderW": -1}, "words": ["field 2", "\"borderW\""]},
+    {"field": {"radius": -1}, "words": ["field 2", "\"radius\""]},
+    {"field": {"cols": [0.5, -0.1]}, "words": ["field 2", "\"cols\""]},
+    {"field": {"max": 1e17}, "words": ["field 2", "\"max\""]},
+    {"field": {"min": 4001}, "words": ["field 2", "\"min\""]},
+    {"field": {"name": {"toString": 1}}, "words": ["field 2", "\"name\""]},
+    {"field": {"takes": 5}, "words": ["field 2", "\"takes\""]},
+    {"field": {"weight": true}, "words": ["field 2", "\"weight\""]},
+    {"field": {"colorBy": {}}, "words": ["field 2", "\"colorBy\""]},
+    {"field": {"box": [0, 0, true, 1]}, "words": ["field 2", "\"box\""]},
+    {"field": {"max": 501}, "words": ["field 2", "\"max\""]},
+    {"field": {"min": 501}, "words": ["field 2", "\"min\""]},
+    {"field": {"lineW": 201}, "words": ["field 2", "\"lineW\""]},
+    {"field": {"borderW": 201}, "words": ["field 2", "\"borderW\""]},
+    {"field": {"radius": 101}, "words": ["field 2", "\"radius\""]},
+    {"field": {"box": [0, 0, 4.5, 1]}, "words": ["field 2", "\"box\""]},
+    {"field": {"box": [-4.5, 0, 1, 1]}, "words": ["field 2", "\"box\""]},
+    {"field": {"weight": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}, "words": ["field 2", "\"weight\""]},
+    {"field": {"fill": "linear-gradient(9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999deg, #000, #fff)"}, "words": ["field 2", "\"fill\""]}
+  ],
+  "layout_errors_top": [
+    {"change": {"size": {"width_mm": 1e9, "height_mm": 88.9}}, "words": ["width_mm"]},
+    {"change": {"size": {"width_mm": 63.5, "height_mm": 2001}}, "words": ["height_mm"]},
+    {"change": {"size": {"width_mm": 63.5, "height_mm": 88.9, "dpi": 2401}}, "words": ["dpi"]},
+    {"change": {"size": {"width_mm": 63.5, "height_mm": 88.9, "name": 5}}, "words": ["size", "name"]},
+    {"change": {"fonts": []}, "words": ["\"fonts\""]},
+    {"change": {"background": "white"}, "words": ["background"]}
   ]
 }

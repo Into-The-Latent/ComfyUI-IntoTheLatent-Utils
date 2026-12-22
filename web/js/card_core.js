@@ -1,0 +1,777 @@
+/*
+ * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
+ *
+ * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, colours and
+ * fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
+ * tuples are arrays) - keep the two in sync. Where Python raises a ValueError, a reader here gives
+ * { ok: false, error } with the same sentence.
+ *
+ * No DOM and no ComfyUI import, so the functions can be checked outside the browser
+ * (tests/js/card_core.check.mjs, which shares tests/card_cases.json with tests/test_card_core.py).
+ */
+const LAYOUT_FORMAT = "itl-card-layout";
+const FORMAT_VERSION = 1;
+
+export const KINDS = ["text", "textblock", "picture", "icons", "statbar", "list", "shape"];
+export const ICON_ADVANCE = 1.07;       // an icon in a text is this many em wide, the space around it included
+
+export const LINE_HEIGHT = 1.2;         // of a text block, in em
+export const PARAGRAPH_GAP = 0.45;      // between two paragraphs, in em
+export const FLAVOUR_GAP = 0.8;         // on top of that before a flavour paragraph, in em: room for the rule above it
+export const SMALLEST_LINE_PX = 4;      // a single line is never set smaller
+const JUMP_TO_PX = 64;                  // fitLine skips no size below this one
+
+// The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
+const NUMBER_KEYS = ["weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate"];
+const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border"];
+const BY_KEYS = ["colorBy", "fillBy"];
+const COLOUR_KEYS = ["color", "line", "border", "colorBy"];     // read by parseColour
+const FILL_KEYS = ["fill", "fillBy"];                           // read by parseFill
+export const MOST_TEXT_PX = 500;        // the largest `max` and `min` of a text block
+const TEXT_SIZE = [`above 0 and at most ${MOST_TEXT_PX}`, (v) => v > 0 && v <= MOST_TEXT_PX];
+const LINE_SIZE = ["from 0 to 200", (v) => v >= 0 && v <= 200];
+const RANGES = {
+  scale: ["above 0 and at most 2 - it is the text size as a part of the box height", (v) => v > 0 && v <= 2],
+  weight: ["from 1 to 1000", (v) => v >= 1 && v <= 1000],
+  max: TEXT_SIZE, min: TEXT_SIZE, lineW: LINE_SIZE, borderW: LINE_SIZE,
+  radius: ["from 0 to 100", (v) => v >= 0 && v <= 100],
+};
+
+const MOST_MM = 2000;                   // the longest side of a card
+const MOST_DPI = 2400;
+const MOST_BOX = 4;                     // how far the numbers of a box go, up and down: they are parts of the card
+export const MOST_FIELDS = 200;
+const LONG_KEYS = ["takes", "showIf", "label", "name"];
+export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
+export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
+
+// What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
+const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
+const STRIP = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
+
+const COLUMN = /\[([^\[\]]+)\]/g;
+const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const GRADIENT = /^linear-gradient\(([\s\S]*)\)$/;
+const NUMBER = String.raw`-?\p{Nd}+(?:\.\p{Nd}+)?`;             // Python's "\d" is every decimal digit there is
+const ANGLE = new RegExp(`^(${NUMBER})deg$`, "u");
+const STOP = new RegExp(`^(#[0-9a-fA-F]+)(?:${SPACE}+(${NUMBER})%)?$`, "u");
+
+// The marks. These patterns are the ones of card_core.py, character for character; the reasons are given there.
+const EDGE = String.raw`[^ \t\u00a0*]`;
+const BOLD3_SRC = String.raw`\*\*\*(${EDGE}(?:[^\n]*?${EDGE})??)\*\*\*`;
+const BOLD_SRC = String.raw`\*\*(${EDGE}(?:[^\n]*?${EDGE})??)\*\*`;
+const ITALIC_SRC = String.raw`\*(${EDGE}(?:(?:\*\*|[^*\n])*?${EDGE})??)\*(?!\*)`;
+const ICON_SRC = String.raw`\{([^{}]*[^{} \t\u00a0][^{}]*)\}`;
+const OUTER_BOLD_SRC = String.raw`\*\*((?:\*(?=[^*\n]*${EDGE}\*(?!\*)))?${EDGE}`
+  + String.raw`(?:(?:\*(?!\*)|[^*\n])*?(?:\*${EDGE}(?:[^*\n]*?${EDGE})??\*|${EDGE}))??)\*\*`;
+const OUTER_ITALIC_SRC = String.raw`\*((?:\*\*(?=[^*\n]*${EDGE}\*\*))?${EDGE}`
+  + String.raw`(?:(?:\*\*|[^*\n])*?(?:\*\*${EDGE}(?:[^*\n]*?${EDGE})??\*\*|${EDGE}))??)\*(?!\*)`;
+const MARK = new RegExp([BOLD3_SRC, OUTER_ITALIC_SRC, OUTER_BOLD_SRC, ICON_SRC].join("|"), "g");
+const ICON = new RegExp(ICON_SRC, "g");
+const BOLD_IN = new RegExp(BOLD3_SRC + "|" + BOLD_SRC, "g");
+const ITALIC_IN = new RegExp(ITALIC_SRC, "g");
+const NAME_EDGE = /^[ \t\u00a0]+|[ \t\u00a0]+$/g;               // what is stripped from an icon's name
+const BLANK_EDGE = /^[ \t]+|[ \t]+$/g;                          // a line can be broken at these two only
+const WORD = /[^ \t]+[ \t]*|[ \t]+/g;
+const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
+
+// ---------- small helpers ----------
+/** The nearest whole number, exact halves up (half_up in Python). */
+export const halfUp = (x) => Math.round(x);
+
+/** `strip()` as Python does it. */
+export const strip = (text) => text.replace(STRIP, "");
+
+class Refused extends Error {}          // carries the sentence out to the reader that was called
+
+/** [text, false], or [its first `most` characters, true] when it has more. Characters as Python counts them: an emoji is one. */
+export function cutText(text, most) {
+  if (text.length <= most) return [text, false];
+  let end = 0;
+  for (let count = 0; count < most && end < text.length; count++) end += text.codePointAt(end) > 0xffff ? 2 : 1;
+  return [text.slice(0, end), end < text.length];
+}
+
+// Runs a reader: its result, or { ok: false, error } where Python would raise. A RangeError comes from lists
+// that are nested too deeply: Python stops at those as well.
+function guarded(read, what = "The text") {
+  try { return read(); } catch (e) {
+    if (e instanceof Refused) return { ok: false, error: e.message };
+    if (e instanceof RangeError) return { ok: false, error: `${what} is not valid JSON: it is nested too deeply.` };
+    throw e;
+  }
+}
+
+const isDict = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
+// A key of the object itself: a plain lookup would also find "constructor" and the like.
+const own = (object, key) => (object != null && Object.hasOwn(object, key) ? object[key] : undefined);
+// Whether Python takes a value for true: an empty list or object is not.
+const isSet = (v) => (Array.isArray(v) ? v.length > 0 : isDict(v) ? Object.keys(v).length > 0 : Boolean(v));
+
+// A value as Python writes it into a sentence; a text inside a list or an object stands in quotes there.
+function shownValue(v, inside = false) {
+  if (v == null) return "None";
+  if (typeof v === "boolean") return v ? "True" : "False";
+  if (Array.isArray(v)) return "[" + v.map((x) => shownValue(x, true)).join(", ") + "]";
+  if (isDict(v)) return "{" + Object.entries(v).map(([k, x]) => `'${k}': ${shownValue(x, true)}`).join(", ") + "}";
+  return inside && typeof v === "string" ? `'${v}'` : String(v);
+}
+
+// json.dumps(value, ensure_ascii=False): with a space behind each comma and colon.
+function dumps(v) {
+  if (Array.isArray(v)) return "[" + v.map(dumps).join(", ") + "]";
+  if (isDict(v)) return "{" + Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${dumps(x)}`).join(", ") + "}";
+  return JSON.stringify(v ?? null);
+}
+
+// A card's value as text: null is empty, 5 and 5.0 are "5".
+function asText(value) {
+  if (value == null) return "";
+  return typeof value === "object" ? dumps(value) : String(value);
+}
+
+function loadJson(raw, what) {
+  try { return JSON.parse(raw.replace(/^\ufeff+/, "")); } catch (e) {
+    throw new Refused(`${what} is not valid JSON: ${e.message}.`);
+  }
+}
+
+function checkVersion(data, what) {
+  const version = own(data, "version");
+  if (isNumber(version) && version > FORMAT_VERSION) {
+    throw new Refused(`${what} is of version ${version}, newer than this pack can read `
+      + `(version ${FORMAT_VERSION}) - update ComfyUI-IntoTheLatent-Utils.`);
+  }
+}
+
+// ---------- layout ----------
+function readSize(raw) {
+  const size = isDict(raw) ? raw : {};
+  const out = { ...size };
+  for (const key of ["width_mm", "height_mm"]) {
+    if (!isNumber(own(size, key)) || size[key] <= 0 || size[key] > MOST_MM) {
+      throw new Refused(`The size of the card layout needs "${key}", a number above 0 and at most ${MOST_MM}.`);
+    }
+  }
+  for (const [key, standard] of [["dpi", 300], ["corner_mm", 3], ["bleed_mm", 3], ["safe_mm", 3]]) {
+    const value = own(size, key) ?? standard;
+    if (!isNumber(value) || value < 0) {
+      throw new Refused(`The size of the card layout has a "${key}" that is not a usable number.`);
+    }
+    if (key === "dpi" && (value === 0 || value > MOST_DPI)) {
+      throw new Refused(`The "dpi" in the size of the card layout must be above 0 and at most ${MOST_DPI}.`);
+    }
+    out[key] = value;
+  }
+  const name = own(size, "name");
+  if (name != null && typeof name !== "string") {
+    throw new Refused('The card layout has a problem in its size: "name" must be a text.');
+  }
+  return out;
+}
+
+function readFonts(fonts) {
+  if (fonts == null) return {};
+  if (!isDict(fonts)) throw new Refused('"fonts" of the card layout must be an object of font roles.');
+  for (const [role, files] of Object.entries(fonts)) {
+    if (!isDict(files) || !Object.values(files).every((f) => typeof f === "string")) {
+      throw new Refused(`The font role "${role}" of the card layout must name its files, `
+        + 'e.g. {"regular": "Cinzel[wght].ttf"}.');
+    }
+  }
+  return fonts;
+}
+
+// Parse colours or fills while the layout is read, so a wrong one stops with its place. An empty one is not set.
+function checkColours(where, key, texts) {
+  const parse = FILL_KEYS.includes(key) || key === "background" ? fillOf : colourOf;
+  for (const text of texts) {
+    try {
+      if (text) parse(text);
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      throw new Refused(`The card layout has a problem in ${where}"${key}": ${e.message}`);
+    }
+  }
+}
+
+function checkField(field, index) {
+  let where = `field ${index + 1}`;
+  const refuse = (words) => { throw new Refused(`The card layout has a problem in ${where}: ${words}`); };
+  if (!isDict(field)) refuse("a field must be an object.");
+  const kind = own(field, "kind");
+  if (!KINDS.includes(kind)) refuse(`the kind "${shownValue(kind)}" is not known (known: ${KINDS.join(", ")}).`);
+  const [named, isCut] = cutText([own(field, "name"), own(field, "takes")].find((v) => v && typeof v === "string") ?? kind, 60);
+  where = `${where} (${named}${isCut ? "..." : ""})`;
+  const box = own(field, "box");
+  if (!Array.isArray(box) || box.length !== 4 || !box.every(isNumber)) {
+    refuse('"box" must be four numbers, x, y, width and height as parts of the card.');
+  }
+  if (!box.every((v) => v >= -MOST_BOX && v <= MOST_BOX)) {
+    refuse(`every number of "box" must be from -${MOST_BOX} to ${MOST_BOX} - they are parts of the card, 0 to 1.`);
+  }
+  for (const key of NUMBER_KEYS) {
+    if (own(field, key) != null && !isNumber(field[key])) refuse(`"${key}" must be a number.`);
+  }
+  for (const [key, [allowed, isAllowed]] of Object.entries(RANGES)) {
+    if (own(field, key) != null && !isAllowed(field[key])) refuse(`"${key}" must be ${allowed}.`);
+  }
+  for (const key of TEXT_KEYS) {
+    if (own(field, key) != null && typeof field[key] !== "string") refuse(`"${key}" must be a text.`);
+  }
+  for (const key of LONG_KEYS) {
+    if (cutText(own(field, key) ?? "", MOST_CHARS)[1]) refuse(`"${key}" must have at most ${MOST_CHARS} characters.`);
+  }
+  for (const key of BY_KEYS) {
+    const by = own(field, key);
+    if (by != null && !(isDict(by) && typeof own(by, "col") === "string" && isDict(own(by, "map"))
+        && Object.values(by.map).every((v) => typeof v === "string"))) {
+      refuse(`"${key}" must be {"col": a column, "map": {value: colour}}.`);
+    }
+  }
+  const cols = own(field, "cols");
+  if (cols != null && !(Array.isArray(cols) && cols.every(isNumber))) refuse('"cols" must be a list of numbers.');
+  if (cols?.some((v) => v < 0)) refuse('every number of "cols" must be 0 or more.');
+  for (const key of [...COLOUR_KEYS, ...FILL_KEYS]) {
+    const value = own(field, key);
+    checkColours(`${where}: `, key, isDict(value) ? Object.values(value.map) : [value]);
+  }
+  return field;
+}
+
+/**
+ * A layout file (JSON text or its parsed object), checked and with its defaults filled in: { ok: true, layout }.
+ * Keys keep their order and unknown keys stay.
+ */
+export function readLayout(raw) {
+  return guarded(() => {
+    const data = typeof raw === "string" ? loadJson(raw, "The card layout") : structuredClone(raw);
+    if (!isDict(data) || own(data, "format") !== LAYOUT_FORMAT) {
+      throw new Refused(`This is not a card layout: a layout file says "format": "${LAYOUT_FORMAT}".`);
+    }
+    checkVersion(data, "The card layout");
+    const fields = own(data, "fields");
+    if (!Array.isArray(fields)) throw new Refused('The card layout needs "fields", a list of fields.');
+    if (fields.length > MOST_FIELDS) throw new Refused(`The card layout has ${fields.length} fields; it can have at most ${MOST_FIELDS}.`);
+    const background = own(data, "background");
+    if (background != null && typeof background !== "string") {
+      throw new Refused('"background" of the card layout must be a colour, e.g. "#ffffff".');
+    }
+    checkColours("", "background", [background]);
+    const layout = {
+      ...data,
+      name: asText(own(data, "name")),
+      size: readSize(own(data, "size")),
+      background: background || "#ffffff",
+      fonts: readFonts(own(data, "fonts")),
+      fields: fields.map(checkField),
+    };
+    return { ok: true, layout };
+  }, "The card layout");
+}
+
+/** The text of a layout file: readable JSON with every list of plain numbers on one line. */
+export function writeLayout(layout) {
+  return JSON.stringify(layout, null, 2)
+    .replace(/\[\n\s+([^\[\]{}"]*?)\n\s+\]/g, (_, items) => `[${items.split(/,\n\s+/).join(", ")}]`) + "\n";
+}
+
+function takesColumns(field) {
+  const takes = own(field, "takes") || "";
+  if (takes.includes("[")) return [...takes.matchAll(COLUMN)].map((m) => m[1]);
+  return takes ? [takes] : [];
+}
+
+/** The deck columns a layout reads, in the order of their first use. */
+export function layoutColumns(layout) {
+  const columns = new Set();
+  for (const field of layout.fields) {
+    const found = [...takesColumns(field), own(field, "showIf"), ...BY_KEYS.map((key) => own(own(field, key), "col"))];
+    for (const column of found) if (column) columns.add(column);
+  }
+  return [...columns];
+}
+
+/** What a field shows for a card: the column named by `takes`, or a pattern such as `[power] / [guard]`. */
+export function fieldText(field, card) {
+  const takes = own(field, "takes") || "";
+  if (takes.includes("[")) return takes.replace(COLUMN, (_, column) => asText(own(card, column)));
+  return takes ? asText(own(card, takes)) : "";
+}
+
+/** Whether a card has something for a field: a column the field takes holds more than spaces. */
+export function fieldFilled(field, card) {
+  return takesColumns(field).some((column) => strip(asText(own(card, column))) !== "");
+}
+
+/** Whether a field is drawn for a card: not hidden, and its `showIf` column has a value. */
+export function fieldShown(field, card) {
+  if (isSet(own(field, "hide"))) return false;
+  const column = own(field, "showIf");
+  return !column || strip(asText(own(card, column))) !== "";
+}
+
+/** The colour `by.map` gives for the card's value in the column `by.col`, else `standard`. */
+export function pick(by, card, standard) {
+  if (!isSet(by)) return standard;
+  return own(own(by, "map"), asText(own(card, own(by, "col")))) || standard;
+}
+
+/** A stat as a part of its bar, 0 to 1 (a decimal comma counts), or null when it is not a number. */
+export function statPart(text) {
+  const m = STAT.exec(text);
+  return m ? Math.min(100, Math.max(0, Number(m[1].replace(",", ".")))) / 100 : null;
+}
+
+/** [width, height] of a card in pixels, at the layout's DPI or the one given. */
+export function cardPx(layout, dpi = null) {
+  const { size } = layout;
+  const at = dpi || size.dpi;
+  return [size.width_mm, size.height_mm].map((mm) => Math.max(1, halfUp(mm / 25.4 * at)));
+}
+
+// ---------- colours ----------
+function colourOf(text) {
+  const value = strip(text || "");
+  if (!HEX.test(value)) {
+    throw new Refused(`"${shownValue(text)}" is not a colour - write it as "#rrggbb" or "#rrggbbaa".`);
+  }
+  let digits = value.slice(1);
+  if (digits.length < 6) digits = [...digits].map((c) => c + c).join("");
+  if (digits.length === 6) digits += "ff";
+  return [0, 2, 4, 6].map((i) => parseInt(digits.slice(i, i + 2), 16));
+}
+
+/** `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` as [r, g, b, a], each 0 to 255; { ok: false, error } when it is none. */
+export const parseColour = (text) => guarded(() => colourOf(text));
+
+// Fill in the missing places of gradient stops, as CSS does.
+function spreadStops(stops) {
+  const places = stops.map(([, place]) => place);
+  places[0] ??= 0;
+  places[places.length - 1] ??= 1;
+  let known = 0;
+  for (let i = 1; i < places.length; i++) {
+    if (places[i] === null) continue;
+    places[i] = Math.max(places[i], places[known]);         // a stop never lies before the one in front of it
+    for (let k = known + 1; k < i; k++) {
+      places[k] = places[known] + (places[i] - places[known]) * (k - known) / (i - known);
+    }
+    known = i;
+  }
+  return stops.map(([colour], i) => [colour, places[i]]);
+}
+
+// A number in the digits of any script, as Python's float() reads them. Such digits come in runs of ten.
+function numberOf(text) {
+  const isDigit = (code) => /^\p{Nd}$/u.test(String.fromCodePoint(code));
+  return Number(text.replace(/\p{Nd}/gu, (digit) => {
+    let before = 0;
+    while (isDigit(digit.codePointAt(0) - before - 1)) before++;
+    return String(before % 10);
+  }));
+}
+
+function fillOf(fill) {
+  const text = strip(fill || "");
+  if (!text.startsWith("linear-gradient")) return { kind: "solid", colour: colourOf(text) };
+  const m = GRADIENT.exec(text);
+  const parts = m ? m[1].split(",").map(strip) : [];
+  const turned = parts.length ? ANGLE.exec(parts[0]) : null;
+  if (turned) parts.shift();
+  const angle = turned ? numberOf(turned[1]) : 180, found = parts.map((p) => STOP.exec(p));
+  if (found.length < 2 || !found.every(Boolean) || !Number.isFinite(angle)) {
+    throw new Refused(`"${shownValue(fill)}" is not a gradient this pack reads - write it as `
+      + '"linear-gradient(160deg, #f3b26a, #a8341c 80%)" with two or more colours.');
+  }
+  const stops = found.map((s) => [colourOf(s[1]), s[2] === undefined ? null : numberOf(s[2]) / 100]);
+  return { kind: "gradient", angle, stops: spreadStops(stops) };
+}
+
+/**
+ * A fill: a colour, or `linear-gradient([<angle>deg,] <colour> [<percent>%], ...)`. Gives { kind: "solid", colour } or
+ * { kind: "gradient", angle, stops: [[colour, 0..1], ...] }; { ok: false, error } when it is neither.
+ */
+export const parseFill = (fill) => guarded(() => fillOf(fill));
+
+// ---------- deck ----------
+/**
+ * A deck: a deck file, a list of cards, or one card, as { ok: true, deck }. Every value of a card becomes text. The
+ * deck is { name, layout, pictures, cards } plus the unknown keys of a deck file; an empty text has no cards.
+ */
+export function readDeck(raw) {
+  return guarded(() => {
+    const given = raw == null || (typeof raw === "string" && !strip(raw)) ? [] : raw;
+    let data = typeof given === "string" ? loadJson(given, "The deck") : given;
+    if (Array.isArray(data)) data = { cards: data };
+    else if (!isDict(data)) {
+      throw new Refused("This is not a deck: write one card as an object, a list of cards, or a deck file.");
+    } else if (Array.isArray(own(data, "cards"))) checkVersion(data, "The deck");
+    else data = { cards: [data] };
+    const cards = data.cards.map((card, i) => {
+      if (!isDict(card)) {
+        throw new Refused(`The deck has a problem in card ${i + 1}: a card must be an object of `
+          + 'columns, e.g. {"name": "Drake"}.');
+      }
+      return Object.fromEntries(Object.entries(card).map(([column, value]) => [column, asText(value)]));
+    });
+    const pictures = own(data, "pictures");
+    const deck = { ...data, name: asText(own(data, "name")), layout: asText(own(data, "layout")),
+      pictures: isDict(pictures) ? pictures : {}, cards };
+    return { ok: true, deck };
+  }, "The deck");
+}
+
+/** The name a report uses for a card, on one line: its name, title or id, else its number in the deck. */
+export function cardLabel(card, index) {
+  for (const column of ["name", "title", "id"]) {
+    const text = asText(own(card, column)).replace(/[ \t\r\n]+/g, " ").replace(/^ +| +$/g, "");
+    if (text) return text;
+  }
+  return `card ${index + 1}`;
+}
+
+// ---------- text ----------
+// measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic".
+
+// The outer parts of a paragraph: [[kind, text], ...] with the kinds text, bold, italic, icon.
+function markedParts(paragraph) {
+  const parts = [];
+  let at = 0;
+  for (const m of paragraph.matchAll(MARK)) {               // groups: three stars, italic, bold, icon
+    if (m.index > at) parts.push(["text", paragraph.slice(at, m.index)]);
+    if (m[1] !== undefined || m[3] !== undefined) {
+      parts.push(["bold", (m[1] ?? m[3]).replace(ITALIC_IN, (_, inner) => inner)]);
+    } else if (m[2] !== undefined) {
+      parts.push(["italic", m[2].replace(BOLD_IN, (_, three, two) => three ?? two)]);
+    } else parts.push(["icon", m[4].replace(NAME_EDGE, "")]);
+    at = m.index + m[0].length;
+  }
+  if (at < paragraph.length) parts.push(["text", paragraph.slice(at)]);
+  return parts;
+}
+
+/**
+ * `Deal **2** damage {ember}` -> [["text", "Deal "], ["bold", "2"], ["text", " damage "], ["icon", "ember"]].
+ * An icon inside bold or italic words is an icon too. Empty braces and a brace without its partner stay text.
+ */
+export function parseRuns(paragraph) {
+  const runs = [];
+  for (const [kind, text] of markedParts(paragraph)) {
+    if (kind !== "bold" && kind !== "italic") { runs.push([kind, text]); continue; }
+    let at = 0;
+    for (const m of text.matchAll(ICON)) {
+      if (m.index > at) runs.push([kind, text.slice(at, m.index)]);
+      runs.push(["icon", m[1].replace(NAME_EDGE, "")]);
+      at = m.index + m[0].length;
+    }
+    if (at < text.length) runs.push([kind, text.slice(at)]);
+  }
+  return runs;
+}
+
+/** [{ runs, flavour }, ...]: one per line that is not empty. A paragraph that is italic as a whole is flavour text. */
+export function splitParagraphs(text) {
+  return (text || "").split(/\r\n|\r|\n/).map((line) => line.replace(BLANK_EDGE, "")).filter(Boolean)
+    .map((line) => ({ runs: parseRuns(line), flavour: markedParts(line).every(([kind]) => kind === "italic") }));
+}
+
+/** [px, shrunk a lot]: the size at which one line fits `width`, at most `startPx`. */
+export function fitLine(text, width, startPx, measure) {
+  let px = startPx;
+  if (px > SMALLEST_LINE_PX) {
+    const first = measure("text", text, px);
+    if (first > width) {
+      if (width <= 0) px = SMALLEST_LINE_PX;
+      else {
+        // Widths grow with the size: go to a quarter above the size that would fit. Not below 64 px, where Python's
+        // letters are whole pixels wide and the width no longer follows the size.
+        const skip = Math.min(Math.floor((px - px * width / first * 1.25) / 0.5), Math.floor((px - JUMP_TO_PX) / 0.5));
+        if (skip > 0) px = Math.max(SMALLEST_LINE_PX, px - skip * 0.5);
+      }
+    }
+  }
+  while (px > SMALLEST_LINE_PX && measure("text", text, px) > width) px = Math.max(SMALLEST_LINE_PX, px - 0.5);
+  return [px, px < startPx * 0.5];
+}
+
+const isSpace = ([kind, text]) => kind !== "icon" && text.replace(BLANK_EDGE, "") === "";
+const endsWithSpace = ([kind, text]) => kind !== "icon" && /[ \t]$/.test(text);
+
+// Runs cut into what a line can be broken between: words with their trailing space, spaces, icons.
+function unitsOf(runs) {
+  return runs.flatMap(([kind, text]) => (kind === "icon" ? [[kind, text]] : text.match(WORD).map((word) => [kind, word])));
+}
+
+/** The width of one unit of a line; with `ink` without its trailing space. */
+export function unitWidth([kind, text], px, measure, ink = false) {
+  if (kind === "icon") return ICON_ADVANCE * px;
+  const shown = ink ? text.replace(/[ \t]+$/, "") : text;
+  return shown ? measure(kind, shown, px) : 0;
+}
+
+// `start` plus the widths of units, added one by one as Python does; with `ink` without the space at the end.
+function addWidths(start, units, px, measure, ink = false) {
+  let width = start;
+  units.forEach((unit, i) => { width += unitWidth(unit, px, measure, ink && i === units.length - 1); });
+  return width;
+}
+
+/** The width of a line of units, without the space at its end. */
+export const lineWidth = (units, px, measure) => addWidths(0, units, px, measure, true);
+
+// Where the words of a line start. Units without a space between them (`**Swift**.`) are one word.
+function wordStarts(units) {
+  return units.flatMap((unit, i) => (!isSpace(unit) && (i === 0 || endsWithSpace(units[i - 1])) ? [i] : []));
+}
+
+/** Runs cut into what stays together in a line: units up to and with the first one that ends with a space. */
+export function wordGroups(runs) {
+  const groups = [];
+  let group = [];
+  for (const unit of unitsOf(runs)) {
+    group.push(unit);
+    if (endsWithSpace(unit)) { groups.push(group); group = []; }
+  }
+  if (group.length) groups.push(group);
+  return groups;
+}
+
+// { lines, torn }: `torn` says that a group of several units was too wide and had to be broken.
+function breakParagraph(runs, width, px, measure) {
+  const pieces = [];
+  let torn = false;
+  for (const group of wordGroups(runs)) {
+    if (lineWidth(group, px, measure) > width) {            // only a group too wide by itself is broken between its parts
+      pieces.push(...group.map((unit) => [unit]));
+      torn = torn || group.length > 1;
+    } else pieces.push(group);
+  }
+  const lines = [];
+  let line = [], used = 0;
+  for (const piece of pieces) {
+    if (line.length && addWidths(used, piece, px, measure, true) > width) {
+      lines.push(line);
+      line = [];
+      used = 0;
+    }
+    if (!line.length && piece.every(isSpace)) continue;
+    line.push(...piece);
+    used = addWidths(used, piece, px, measure);
+  }
+  if (line.length) lines.push(line);
+  // No word alone on the last line: the last word of the line before comes down to it.
+  if (lines.length > 1 && wordStarts(lines.at(-1)).length === 1) {
+    const before = lines.at(-2), starts = wordStarts(before);
+    if (starts.length > 1) {
+      const last = [...before.slice(starts.at(-1)), ...lines.at(-1)];
+      if (lineWidth(last, px, measure) <= width) lines.splice(-2, 2, before.slice(0, starts.at(-1)), last);
+    }
+  }
+  return { lines, torn };
+}
+
+/** The space above a paragraph that is not the first. */
+export const paragraphGap = (paragraph, px) => (PARAGRAPH_GAP + (paragraph.flavour ? FLAVOUR_GAP : 0)) * px;
+
+/** The height of broken lines at a size, with the gaps between their paragraphs. */
+export function blockHeight(lines, paragraphs, px) {
+  let height = lines.length * LINE_HEIGHT * px;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].paragraph !== lines[i - 1].paragraph) height += paragraphGap(paragraphs[lines[i].paragraph], px);
+  }
+  return height;
+}
+
+/**
+ * Break paragraphs into lines at the largest size, `maxPx` down to `minPx`, that fits the box; first without breaking
+ * what belongs together (`**Swift**.`), then with it. Gives { px, fits, lines: [{ paragraph, units }] }; when nothing
+ * fits, the lines at `minPx` with `fits` false.
+ */
+export function fitBlock(paragraphs, width, height, maxPx, minPx, step, measure) {
+  const low = minPx, top = Math.max(maxPx, low);
+  if (!paragraphs.length) return { px: top, fits: true, lines: [] };
+  // Above height / LINE_HEIGHT one line alone is too high: those sizes are skipped, the others stay the same.
+  let tries = Math.max(0, Math.floor((top - height / LINE_HEIGHT) / step) - 1);
+  let second = null;                                        // the largest size that fits only with a broken group
+  for (;; tries++) {
+    const px = Math.max(low, top - tries * step);
+    const lines = [];
+    let torn = false;
+    paragraphs.forEach((paragraph, i) => {
+      const broken = breakParagraph(paragraph.runs, width, px, measure);
+      lines.push(...broken.lines.map((units) => ({ paragraph: i, units })));
+      torn = torn || broken.torn;
+    });
+    const fits = blockHeight(lines, paragraphs, px) <= height
+      && lines.every((line) => lineWidth(line.units, px, measure) <= width);
+    if (fits && !torn) return { px, fits: true, lines };
+    if (fits) second ??= { px, fits: true, lines };
+    if (px <= low) return second ?? { px, fits: false, lines };
+  }
+}
+
+// ===== only the browser needs what follows: files, sizes, boxes, undo =====
+
+// ---------- what the pack ships under web/cards/ (a page cannot list a folder) ----------
+export const STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"];
+export const STARTER_DECKS = ["latent-realms", "oracle-of-dawn", "beast-battle", "pub-quiz", "wild-drakes"];
+export const SAMPLE_NAMES = {
+  art: ["cinderwing-drake", "dawnblade-paladin", "lantern-of-the-hollow", "mossback-behemoth", "tidecaller-adept"],
+  frames: ["frame-dawn", "frame-dusk-nostats", "frame-ember"],
+  icons: ["dawn", "dusk", "ember", "grove", "tide"],
+};
+/** The font roles of a layout that starts empty. */
+export const PACK_FONTS = {
+  title: { regular: "Cinzel[wght].ttf" },
+  body: { regular: "EBGaramond[wght].ttf", italic: "EBGaramond-Italic[wght].ttf" },
+  display: { regular: "BebasNeue-Regular.ttf" },
+  sans: { regular: "Inter[opsz,wght].ttf" },
+};
+
+// ---------- names and texts ----------
+const NAME_LENGTH = 80;                 // a longer text is cut to it, and only its first 1000 characters are looked at
+const trimName = (name) => name.replace(/^[. ]+|[. ]+$/g, "");
+
+const withoutJson = (name) => name.replace(/(\.json[. ]*)+$/i, "");               // also "x.json.json"
+const cutName = (name) => trimName(name).slice(0, NAME_LENGTH).replace(/[\ud800-\udbff]$/, "");       // no half of an emoji
+const noDevice = (name) => name.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?= *(\.|$))/i, "$1_");  // Windows keeps these
+
+/**
+ * A name for a file: never a path, and nothing Windows does not take. Empty becomes "untitled". A percent sign does not
+ * stay either: ComfyUI decodes a file name that holds one a second time, and "%2f" would become a slash there.
+ */
+export function safeName(text) {
+  const parts = String(text ?? "").slice(0, 1000).split(/[\/\\]/).filter((part) => trimName(part));
+  let name = parts.join("_").replace(/[%:*?"<>|\x00-\x1f]/g, "_"), before;
+  do {                                  // a cut can leave a new ending, and a changed start can make it too long again
+    before = name;
+    name = trimName(withoutJson(cutName(noDevice(trimName(withoutJson(name))))));
+  } while (name !== before);
+  return name || "untitled";
+}
+
+/** Whether a value is a text that can be the name of a file as it stands. */
+export const isSafeName = (name) => typeof name === "string" && safeName(name) === name;
+
+/**
+ * Whether a file that is in a folder may be read and removed under its name: it cannot lead out of the folder. A name can
+ * be good for that and still be none to write under ("x.json" of the file x.json.json, or one of 90 letters).
+ */
+export const isListedName = (name) => typeof name === "string" && !["", ".", ".."].includes(name)
+  && !/[\/\\%:\x00-\x1f\x7f-\x9f]/.test(name);
+
+function sameValue(a, b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  if (!isDict(a) || !isDict(b)) return a === b;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+/** Whether two JSON texts hold the same value. The order of keys does not count; a text that is no JSON is never the same. */
+export function sameJson(a, b) {
+  try { return sameValue(JSON.parse(a), JSON.parse(b)); } catch { return false; }
+}
+
+// ---------- sizes ----------
+export const STANDARD_SIZES = [
+  { key: "poker", name: "Poker", width_mm: 63.5, height_mm: 88.9 },
+  { key: "bridge", name: "Bridge", width_mm: 57, height_mm: 89 },
+  { key: "tarot", name: "Tarot", width_mm: 70, height_mm: 120 },
+  { key: "mini", name: "Mini", width_mm: 44, height_mm: 63 },
+  { key: "square", name: "Square", width_mm: 70, height_mm: 70 },
+  { key: "jumbo", name: "Jumbo", width_mm: 88.9, height_mm: 127 },
+];
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/** The standard size a layout has, turned or not, or null. */
+export function standardSize({ size }) {
+  return STANDARD_SIZES.find((s) => s.name === size.name
+    && ((s.width_mm === size.width_mm && s.height_mm === size.height_mm)
+      || (s.width_mm === size.height_mm && s.height_mm === size.width_mm))) ?? null;
+}
+
+/** "Poker 63.5 x 88.9 mm". A standard name on a card of another size reads "Custom". */
+export function sizeLabel(layout) {
+  const { size } = layout;
+  const wrongName = STANDARD_SIZES.some((s) => s.name === size.name) && !standardSize(layout);
+  return `${(!wrongName && size.name) || "Custom"} ${round2(size.width_mm)} x ${round2(size.height_mm)} mm`;
+}
+
+/** A copy of the layout in a standard size; a card that lies on its side stays on its side. */
+export function setStandardSize(layout, key) {
+  const { name, width_mm: short, height_mm: long } = STANDARD_SIZES.find((s) => s.key === key);
+  const turned = layout.size.width_mm > layout.size.height_mm;
+  return { ...layout, size: { ...layout.size, name, width_mm: turned ? long : short, height_mm: turned ? short : long } };
+}
+
+/** A copy of the layout with width and height swapped. The boxes are parts of the card and stay as they are. */
+export function turnCard(layout) {
+  const { width_mm, height_mm } = layout.size;
+  return { ...layout, size: { ...layout.size, width_mm: height_mm, height_mm: width_mm } };
+}
+
+// ---------- boxes ----------
+const SMALLEST_BOX = [0.02, 0.015];                         // width and height, as parts of the card
+const tidy = (v) => Math.round(v * 1e5) / 1e5;              // under 0.003 mm on the largest card, and short in the file
+const sides = ({ size }) => [size.width_mm, size.height_mm, size.width_mm, size.height_mm];
+
+/** A box as x, y, width and height in millimetres. */
+export const boxToMm = (box, layout) => box.map((v, i) => round2(v * sides(layout)[i]));
+
+/** Millimetres as a box, whose numbers are parts of the card. */
+export const mmToBox = (mm, layout) => mm.map((v, i) => tidy(v / sides(layout)[i]));
+
+/** The box moved, in its own size. It stays on the card; one that is wider or higher than the card keeps covering it. */
+export function moveBox([x, y, w, h], dx, dy) {
+  const held = (at, size) => tidy(Math.min(Math.max(0, 1 - size), Math.max(Math.min(0, 1 - size), at)));
+  return [held(x + dx, w), held(y + dy, h), w, h];
+}
+
+/** The box of a resizing by hand: not larger than the card, not smaller than 2 % x 1.5 %, and moved until it lies on it. */
+export function holdBox([x, y, w, h]) {
+  const size = [w, h].map((v, i) => tidy(Math.min(1, Math.max(SMALLEST_BOX[i], v))));
+  return [...[x, y].map((v, i) => tidy(Math.min(1 - size[i], Math.max(0, v)))), ...size];
+}
+
+/** The box with its place and its size on whole steps of millimetres. */
+export function snapBox(box, layout, stepMm) {
+  return mmToBox(box.map((v, i) => Math.round(v * sides(layout)[i] / stepMm) * stepMm), layout);
+}
+
+// ---------- fields ----------
+/** A new field of a kind in the middle of the card. It takes a column that the layout does not read yet. */
+export function newField(kind, layout) {
+  const field = { kind, box: [0.25, 0.4, 0.5, kind === "textblock" || kind === "list" ? 0.2 : 0.08] };
+  if (kind === "shape") return { ...field, fill: "#ffffff" };
+  const columns = layoutColumns(layout);
+  let takes = `new_${kind}`;
+  for (let i = 2; columns.includes(takes); i++) takes = `new_${kind}_${i}`;
+  field.takes = takes;
+  if (kind === "statbar") field.label = "New stat";
+  const [role] = Object.keys(layout.fonts ?? {});
+  if (role && ["text", "textblock", "list"].includes(kind)) field.font = role;
+  if (["text", "textblock", "list", "statbar"].includes(kind)) field.color = "#222222";
+  return field;
+}
+
+// ---------- undo ----------
+/** Undo over JSON texts: at most `limit` of them are kept, the current one among them. */
+export function makeHistory(limit) {
+  let states = [], at = -1;
+  const go = (to) => (to < 0 || to >= states.length ? null : states[(at = to)]);
+  return {
+    push(state) {
+      if (states[at] === state) return;
+      states = [...states.slice(0, at + 1), state].slice(-limit);
+      at = states.length - 1;
+    },
+    undo: () => go(at - 1),
+    redo: () => go(at + 1),
+    canUndo: () => at > 0,
+    canRedo: () => at < states.length - 1,
+  };
+}

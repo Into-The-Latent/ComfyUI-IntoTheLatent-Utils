@@ -537,6 +537,59 @@ Nodes that make the cards of a game: the pictures come from your own image workf
 set in a font, so it stays sharp and can be changed at any time. There is no AI inside the card nodes.
 They are in the category `Into The Latent/cards`.
 
+### ITL Card Layout
+
+Here you draw where everything sits on the card. A **layout** is a list of fields, each in its own box on the
+card and fed by a column of your deck: the box `name` shows what the column `name` says. You see the boxes on
+a live draft of a card. Wire `layout` into the ITL Card Composer, give the Composer your cards in `deck`, and a
+run makes them.
+
+![The layout editor](assets/CardMaker-layout.jpg)
+
+Start with **Open ▾** and one of the five starters, or with **New** for an empty card. Pick a kind and press
+**+ Add** for a new field; it lands in the middle of the card and takes a new column. There are seven kinds:
+
+| Kind | Shows | What you set for it |
+|---|---|---|
+| Text | one line, such as the name | font, align, colour |
+| Text block | many lines, with bold, italic and icons | font, largest and smallest size, align, colour |
+| Picture | the art or the frame | cover (cut to fill the box) or fill (stretched) |
+| Icons | a cost, as `{3}{ember}` | align |
+| Stat bar | a number from 0 to 100 as a bar | label, colour |
+| List | lines with up to three cells | font, colour |
+| Shape | a plain area behind the others | fill |
+
+- **Every field** also has a name, the column it takes (or a pattern such as `[power] · [guard]`), its box in
+  millimetres, a turn, and "Show only if" for a field that appears only when a column has a value. More can be
+  written into the file by hand, see [the layout file](#the-layout-file); the editor keeps what it does not know.
+- **The list** has the field in front on top. The arrows, or dragging a line, bring a field forward or send it
+  back; the dot hides it.
+- **On the card,** drag a box to move it and its white corner to resize it. With "Snap 0.5 mm" on it lands on half
+  millimetres. "Flat sketch" shows the boxes alone, with their names.
+- **Card size:** six standard sizes, and a button that turns the card.
+- **The draft** is drawn by your browser with the same fonts and rules as the finished card, in boxes 2 % narrower, so
+  a text that fits here also fits there. Where the two differ, the finished card is right. A starter shows its sample cards; the two arrows step through them. A column the
+  sample cards do not have shows its own name.
+
+| Key | Does |
+|---|---|
+| Ctrl+Z, Ctrl+Y | undo and redo, 50 steps back, while the pointer is over the node |
+| Arrow keys | move the chosen box by 0.5 mm, with Shift by 5 mm |
+| Delete | removes the chosen field |
+| Ctrl+D | duplicates it |
+
+The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
+
+#### Your layouts are files
+
+**Save** and **Save as…** keep a layout as a JSON file in `ComfyUI/user/default/itl/cards/layouts/`; every
+`.json` in that folder shows up in **Open ▾** under "My layouts", where the bin removes one. The starters cannot
+be overwritten: Save makes a copy of your own. **Import** reads a file from anywhere, **Export** downloads one to
+give away, and **{ } JSON** shows it as text. "● not saved" stands behind the name while the layout differs from
+its file, and you are asked before such a layout would be replaced.
+
+A workflow carries its own copy of the layout, so it also works where the file is missing.
+
 ### ITL Card Composer
 
 It makes finished cards from two things: a **layout** (where everything sits on the card) and a **deck**
@@ -559,7 +612,7 @@ node shows them when they are done.
 | Input | What it does |
 |---|---|
 | `starter` | One of the five starter layouts. Used while nothing is wired into `layout`. |
-| `layout` (optional) | A layout as JSON text. Wins over `starter`. |
+| `layout` (optional) | A layout from the ITL Card Layout node, or any layout as JSON text. Wins over `starter`. |
 | `deck` | One card, a list of cards, or a deck file, as JSON. Empty: the sample deck of the starter. |
 | `art` (optional) | A picture for the column `art`. One picture goes to every card, a batch of as many pictures as cards goes card by card. |
 | `frame` (optional) | The same for the column `frame`. |

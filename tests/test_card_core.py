@@ -1,5 +1,6 @@
 # tests/test_card_core.py
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -140,6 +141,11 @@ def half_em(kind, text, px):
     return len(text) * px * 0.5
 
 
+def stepped(kind, text, px):
+    """Letters of whole pixels, as Pillow sets small text: a size can grow without the width growing."""
+    return len(text) * C.half_up(px * 0.25)
+
+
 def test_parse_runs():
     assert C.parse_runs("Deal **2** damage {ember} to *all*") == [
         ("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember"), ("text", " to "), ("italic", "all")]
@@ -159,6 +165,26 @@ def test_split_paragraphs_marks_flavour_text():
 @pytest.mark.parametrize("case", CASES["fit_line"])
 def test_fit_line(case):
     assert C.fit_line(case["text"], case["width"], case["start_px"], half_em) == (case["px"], case["shrunk"])
+
+
+@pytest.mark.parametrize("case", CASES["fit_line_stepped"], ids=lambda case: str(case["start_px"]))
+def test_fit_line_with_letters_of_whole_pixels(case):
+    assert C.fit_line(case["text"], case["width"], case["start_px"], stepped) == (case["px"], case["shrunk"])
+
+
+@pytest.mark.parametrize("measure", [half_em, stepped])
+def test_fit_line_gives_what_the_plain_loop_gives(measure):
+    def plain_loop(text, width, start_px):
+        px = float(start_px)
+        while px > C.SMALLEST_LINE_PX and measure("text", text, px) > width:
+            px = max(float(C.SMALLEST_LINE_PX), px - 0.5)
+        return px, px < start_px * 0.5
+
+    rnd = random.Random(20261222)
+    for _ in range(5000):
+        text, start_px = "i" * rnd.randint(0, 60), rnd.uniform(1, 400)
+        width = rnd.choice([0, -3, *[rnd.uniform(0.1, 900)] * 8])
+        assert C.fit_line(text, width, start_px, measure) == plain_loop(text, width, start_px), (text, width, start_px)
 
 
 @pytest.mark.parametrize("case", CASES["fit_block"])
@@ -264,28 +290,87 @@ def _layout_with(**field):
             "fields": [{"kind": "shape", "box": [0, 0, 1, 1]}, {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.1], **field}]}
 
 
-@pytest.mark.parametrize("field, words", [
-    ({"color": "red"}, ['field 2', '"color"', 'red']),
-    ({"line": "#12"}, ['field 2', '"line"']),
-    ({"border": "black"}, ['field 2', '"border"', 'black']),
-    ({"fill": "linear-gradient(90deg, red, #fff)"}, ['field 2', '"fill"']),
-    ({"colorBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"colorBy"', 'orange']),
-    ({"fillBy": {"col": "type", "map": {"fire": "orange"}}}, ['field 2', '"fillBy"', 'orange']),
-    ({"scale": 62}, ['field 2', '"scale"']),
-    ({"scale": 0}, ['field 2', '"scale"']),
-    ({"weight": 0}, ['field 2', '"weight"']),
-    ({"weight": 1001}, ['field 2', '"weight"']),
-    ({"max": -4}, ['field 2', '"max"']),
-    ({"min": 0}, ['field 2', '"min"']),
-    ({"lineW": -1}, ['field 2', '"lineW"']),
-    ({"borderW": -1}, ['field 2', '"borderW"']),
-    ({"radius": -1}, ['field 2', '"radius"']),
-    ({"cols": [0.5, -0.1]}, ['field 2', '"cols"']),
-])
-def test_a_wrong_value_in_a_field_names_the_field_and_the_key(field, words):
+@pytest.mark.parametrize("case", CASES["layout_errors"], ids=lambda case: json.dumps(case["field"])[:80])
+def test_a_wrong_value_in_a_field_names_the_field_and_the_key(case):
     with pytest.raises(ValueError) as e:
-        C.read_layout(_layout_with(**field))
-    assert all(w in str(e.value) for w in words), str(e.value)
+        C.read_layout(_layout_with(**case["field"]))
+    assert all(w in str(e.value) for w in case["words"]), str(e.value)
+
+
+@pytest.mark.parametrize("case", CASES["layout_errors_top"], ids=lambda case: json.dumps(case["change"]))
+def test_a_wrong_value_outside_the_fields_is_named(case):
+    with pytest.raises(ValueError) as e:
+        C.read_layout({**_layout_with(), **case["change"]})
+    assert all(w in str(e.value) for w in case["words"]), str(e.value)
+
+
+def test_where_a_problem_is_uses_texts_only():
+    # the same sentences as in tests/js/card_core.check.mjs, whatever the name of the field is
+    for field, words in [({"name": {"toString": 1}}, 'field 2 (name): "name" must be a text.'),
+                         ({"name": 5, "takes": None}, 'field 2 (text): "name" must be a text.'),
+                         ({"takes": 5}, 'field 2 (text): "takes" must be a text.'),
+                         ({"name": "Rules", "max": 501}, 'field 2 (Rules): "max" must be above 0 and at most 500.')]:
+        with pytest.raises(ValueError) as e:
+            C.read_layout(_layout_with(**field))
+        assert str(e.value) == f"The card layout has a problem in {words}"
+
+
+def test_the_largest_sizes_are_read():
+    size = {"width_mm": 2000, "height_mm": 2000, "dpi": 2400, "name": None}
+    layout = C.read_layout({**_layout_with(max=500, min=500, lineW=200, borderW=200, radius=100, box=[-4, -4, 4, 4]), "size": size})
+    assert (layout["size"]["width_mm"], layout["size"]["height_mm"], layout["size"]["dpi"]) == (2000, 2000, 2400)
+    with pytest.raises(ValueError, match='"max"'):
+        C.read_layout(_layout_with(max=4000))
+
+
+def test_a_layout_has_at_most_200_fields():
+    field = {"kind": "shape", "box": [0, 0, 1, 1]}
+    assert len(C.read_layout({**_layout_with(), "fields": [field] * 200})["fields"]) == 200
+    with pytest.raises(ValueError, match="200"):
+        C.read_layout({**_layout_with(), "fields": [field] * 201})
+
+
+@pytest.mark.parametrize("key", ["takes", "showIf", "label", "name"])
+def test_the_texts_of_a_field_have_at_most_2000_characters(key):
+    for letter in "a\U0001F409":                                        # an emoji is one character in both languages
+        assert C.read_layout(_layout_with(**{key: letter * 2000}))["fields"][1][key] == letter * 2000
+        with pytest.raises(ValueError, match=f'field 2.*"{key}".*2000') as e:
+            C.read_layout(_layout_with(**{key: letter * 2001}))
+        assert len(str(e.value)) < 300                                  # a sentence, not the whole text
+
+
+@pytest.mark.parametrize("value", ["9" * 5000, "[" * 100000 + "]" * 100000], ids=["5000 digits", "100000 lists"])
+def test_json_python_cannot_hold_is_a_sentence(value):
+    with pytest.raises(ValueError, match="^The card layout is not valid JSON: [^:]*[.]$"):
+        C.read_layout('{"format": "itl-card-layout", "size": {"width_mm": %s, "height_mm": 88.9}, "fields": []}' % value)
+    with pytest.raises(ValueError, match="^The deck is not valid JSON: [^:]*[.]$"):
+        C.read_deck('[{"power": %s}]' % value)
+
+
+def test_a_whole_number_too_large_for_a_float_is_no_number():
+    layout = {**_layout_with(), "version": 10 ** 400}
+    assert C.read_layout(layout)["version"] == 10 ** 400                # as in the browser, which reads it as infinite
+    with pytest.raises(ValueError, match="width_mm"):
+        C.read_layout({**_layout_with(), "size": {"width_mm": 10 ** 400, "height_mm": 88.9}})
+
+
+@pytest.mark.parametrize("word", ["NaN", "Infinity", "-Infinity"])
+def test_nan_and_infinity_are_no_json(word):
+    with pytest.raises(ValueError, match="The card layout is not valid JSON"):
+        C.read_layout('{"format": "itl-card-layout", "size": {"width_mm": %s, "height_mm": 88.9}, "fields": []}' % word)
+    with pytest.raises(ValueError, match="The deck is not valid JSON"):
+        C.read_deck('[{"power": %s}]' % word)
+
+
+def test_fitting_a_line_does_not_walk():
+    calls = []
+
+    def counting(kind, text, px):
+        calls.append(px)
+        return half_em(kind, text, px)
+
+    assert C.fit_line("aaaaaaaaaa", 100, 1000000, counting) == (20.0, True)
+    assert len(calls) < 100
 
 
 def test_a_wrong_background_is_a_sentence():

@@ -1,8 +1,9 @@
 # Card Maker nodes — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
-# The ComfyUI side of the card nodes; specification in docs/issues/2026-12-22-card-maker-1-composer.md.
+# The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md and
+# 2026-12-22-card-maker-2-layout-editor.md. The layout editor itself is web/js/card_layout.js.
 # The file formats and the text fitting are in nodes/card_core.py, the drawing in nodes/card_draw.py.
-"""ITL Card Composer: finished cards from a layout file and card data."""
+"""ITL Card Layout: a card layout, drawn on the node. ITL Card Composer: finished cards from a layout and card data."""
 import hashlib
 import os
 import random
@@ -92,6 +93,35 @@ def _save_previews(pictures):
         picture.save(os.path.join(folder, file), compress_level=1)
         results.append(ui.SavedResult(filename=file, subfolder=subfolder, type=io.FolderType.temp))
     return results
+
+
+class ITLCardLayout(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="ITLCardLayout",
+            display_name="ITL Card Layout",
+            category="Into The Latent/cards",
+            search_aliases=["card", "cards", "layout", "card layout", "template", "trading card", "tcg"],
+            description="""
+Draws a card layout: fields in boxes on a live draft of the card, each fed from a column of the deck.
+Open a starter, move its boxes, add fields, and save the layout as a JSON file. Wire layout into the
+ITL Card Composer, which makes the finished cards.""",
+            inputs=[
+                io.String.Input(
+                    "layout_json", default=_read_file("layouts", DEFAULT_STARTER), socketless=True, advanced=True,
+                    tooltip="The layout as JSON. Hidden in the UI and kept in sync by the editor.",
+                ),
+            ],
+            outputs=[
+                io.String.Output(display_name="layout", tooltip="The layout as JSON, for the ITL Card Composer."),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, layout_json) -> io.NodeOutput:
+        read_layout(layout_json)            # a layout that cannot be used stops the run here, with its sentence
+        return io.NodeOutput(layout_json)
 
 
 class ITLCardComposer(io.ComfyNode):
