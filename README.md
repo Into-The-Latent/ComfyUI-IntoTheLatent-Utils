@@ -661,7 +661,8 @@ own copy of the deck. A deck file is a list of cards with a name, and every valu
 ```
 
 `layout` is the layout the deck was made with. It is only a hint: with another layout wired in the node says so, and the
-deck works all the same.
+deck works all the same. A button behind that line makes the wired layout the deck's own, and when you save the wired layout
+under a new name, the deck takes the new name by itself.
 
 - **Import ▾** reads a deck file, a plain list of cards as JSON, or a sheet as CSV. It takes the place of the cards that are
   there, after a question.

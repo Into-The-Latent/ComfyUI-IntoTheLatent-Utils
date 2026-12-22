@@ -415,6 +415,8 @@ function recalled(state) {
  *   say            (text, kind) => void, the node's status line
  *   named          (text, name) => the text as the node holds it when its file has this name; only for a kind of file that
  *                  has its own name in it. It is what Save writes, and what the node's text is compared with
+ *   saved          (name, before) => void, after Save or Save as has written the file: its name, and the one the bar showed
+ *                  before; optional
  *   mayImport      async (anchor) => false when the node's text should not be replaced by an import; optional
  *
  * Gives { el, name(), setName(name, origin), refresh(), reload(), importText(importer, text, fileName, anchor) }. Call
@@ -496,11 +498,12 @@ export function fileBar(opts) {
   const isOver = (job) => job.turn !== turn;
   async function write(job, newName) {
     if (isOver(job)) return false;
-    const text = named(job.text, newName);
+    const text = named(job.text, newName), before = name;
     await files.write(path(newName), text);
     if (isOver(job)) return false;
     setState(newName, "mine", text);
     say(`Saved: ${shownPath(newName)}`, "ok");
+    opts.saved?.(newName, before);
     return true;
   }
   const mayOverwrite = async (job, question) => !isOver(job)

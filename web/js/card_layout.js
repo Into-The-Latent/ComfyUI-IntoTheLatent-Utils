@@ -17,7 +17,8 @@
  *   node._cardSample                   { cards, index }: the cards the draft can show. A column that a card does not
  *                                      have shows its own name. They are the cards of the first ITL Card Deckbuilder
  *                                      that `layout` is wired to, else those of the starter the layout came from
- * Every change of the layout is told to the Deckbuilders behind the node (node._cardRedraw).
+ * Every change of the layout is told to the Deckbuilders behind the node (node._cardRedraw), and so is the name it was
+ * saved under (node._cardLayoutSaved).
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
@@ -175,6 +176,8 @@ class LayoutEditor {
       exporters: [{ label: "Layout as JSON", hint: "", fileName: () => `${this.files.name()}.json`, text: () => widget.value }],
       remember: (state) => { node.properties.cardFile = state; this.tellDecks(); },
       recall: () => node.properties.cardFile,
+      // The decks made with this layout follow it to its new name: a starter can only be saved under another one.
+      saved: (name, before) => { for (const deckNode of deckbuildersBehind(node)) deckNode._cardLayoutSaved?.(name, before); },
       say: this.status.say,
     });
     this.bar.left.append(this.files.el);

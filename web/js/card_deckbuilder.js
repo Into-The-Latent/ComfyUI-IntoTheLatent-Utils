@@ -14,6 +14,7 @@
  *   node._cardDeckChanged(reason)  call it after a change of that object: writes the widget and draws. With the reason
  *                                  "typing" the list is left alone, and what depends on all cards follows after a rest
  *   node._cardRedraw()             the wired layout has changed
+ *   node._cardLayoutSaved(name, before)   its file has been saved as `name`; until then it was `before`
  *
  * A deck has up to 5,000 cards. The list is made of pieces of 40; a piece gets its cards when it comes into sight, and a card
  * that has been built is kept and moved, never built again, as long as the columns stay the same. A cell whose text has a line
@@ -49,6 +50,8 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck input,.itl-card-deck select{height:30px}
   .itl-card-deck textarea{display:block;padding:5px 7px;resize:none;overflow-y:hidden}
   .itl-card-deck :is(input,select,textarea):focus{outline:none;border-color:#e0a030}
+  .itl-card-deck-made{overflow-wrap:anywhere}
+  .itl-card-deck-made .itl-card-btn{margin-left:7px;padding:1px 7px;white-space:normal;text-align:left;overflow-wrap:anywhere}
   .itl-card-deck-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px}
   .itl-card-deck-tools input{flex:1 1 180px;width:auto}
   .itl-card-deck-views{display:flex}
@@ -230,11 +233,16 @@ class DeckEditor {
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
     node._cardRedraw = () => this.redrawSoon();
+    node._cardLayoutSaved = (name, before) => this.layoutSaved(name, before);
     this.root = el("div", "itl-card-deck");
     this.inner = el("div", "itl-card-deck-in");
     this.root.append(this.inner);
     this.bar = supportBar(node);
-    this.madeWith = el("div", "itl-card-hint");
+    this.madeWith = el("div", "itl-card-hint itl-card-deck-made");
+    this.madeWithText = el("span");
+    this.useWired = this.button("", "Only changes the layout the deck remembers. No card is changed.",
+      () => this.edit(() => { this.deck.layout = this.layoutFile(); }));
+    this.madeWith.append(this.madeWithText, this.useWired);
     this.inner.append(this.bar.el, this.madeWith);
     this.status = statusLine(this.inner);
     this.files = this.makeFileBar();
@@ -604,10 +612,18 @@ class DeckEditor {
     this.showChosen();
   }
 
-  /** The layout the deck names, when it is not the one that is wired. */
+  /** The wired layout has a new name. A deck that was made with it goes along. */
+  layoutSaved(name, before) {
+    if (this.deck && this.deck.layout !== name && (!this.deck.layout || this.deck.layout === before)) {
+      this.edit(() => { this.deck.layout = name; });
+    }
+  }
+
+  /** The layout the deck names, when it is not the one that is wired, and a button that ends it. */
   drawMadeWith() {
     const wired = this.layoutFile(), named = this.deck?.layout, isOther = Boolean(wired && named && wired !== named);
-    this.madeWith.textContent = isOther ? `This deck was made with the layout ${shortened(named)}.` : "";
+    this.madeWithText.textContent = isOther ? `This deck was made with the layout ${shortened(named)}.` : "";
+    this.useWired.textContent = `Use it with ${shortened(wired)} from now on`;
     this.madeWith.style.display = isOther ? "" : "none";
   }
 
