@@ -417,6 +417,8 @@ def test_pixels_with_bleed():
     lay = _layout("creature-duel")
     assert C.card_px(lay, bleed=True) == (820, 1120) and C.card_px(lay, 600, bleed=True) == (1642, 2242)
     assert C.bleed_px(lay) == 35 and C.bleed_px(lay, 600) == 71
+    lay["size"]["bleed_mm"] = 3.175
+    assert C.bleed_px(lay, 100) == 13                           # exactly 12.5 pixels: a half goes up, as in the browser
     lay["size"]["bleed_mm"] = 0
     assert C.card_px(lay, bleed=True) == (750, 1050)
     lay["size"]["bleed_mm"] = 1e308                             # a file can say so: too large to make, but a number

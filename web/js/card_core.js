@@ -386,7 +386,7 @@ export function sizeOk(widthMm, heightMm) {
 
 function isSize(entry) {
   const name = isDict(entry) ? own(entry, "name") : null;
-  return typeof name === "string" && strip(name) !== "" && !cutText(name, MOST_SIZE_NAME)[1]
+  return typeof name === "string" && strip(name) !== "" && !cutText(name, MOST_SIZE_NAME)[1] && !isSizeNameTaken(name)
     && sizeOk(own(entry, "width_mm"), own(entry, "height_mm"));
 }
 

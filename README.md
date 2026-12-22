@@ -584,8 +584,9 @@ The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
 
 - **Standard sizes:** Poker, Bridge, Tarot, Mini, Square and Jumbo.
 - **Custom…** keeps the size the card has and lets you type another one, each side from 20 to 300 mm. Pick mm, inches or
-  pixels as the unit; pixels are those of the DPI beside it, and a decimal comma works as well as a point. An input that
-  turns red was not taken. The boxes are parts of the card, so every field keeps its place.
+  pixels as the unit; pixels are those of the DPI beside it, and a decimal comma works as well as a point. A size
+  is taken as soon as what you type is one that is allowed, or when you leave the input. A red input means the card kept
+  the size it had. The boxes are parts of the card, so every field keeps its place.
 - **My sizes:** "Save as my size…" keeps a custom size under a name, and every layout can pick it from then on. "Remove
   from my sizes" takes it out of the list; the layouts that have it stay as they are. The list is the file
   `ComfyUI/user/default/itl/cards/sizes.json`.
@@ -595,7 +596,8 @@ The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
   off. Print shops ask for 3 mm; the Composer adds it when its input `edge` is `with bleed`: the same card with its own
   edge mirrored outwards by the bleed. Nothing on the card moves.
 - **Safe edge** is how far text should stay away from the cut. A text, text block, list or icons field that comes closer
-  gets a yellow corner and a line in its settings; it is a hint and stops nothing.
+  gets a yellow corner and a line in its settings; it is a hint and stops nothing, and a text turned by another angle
+  than a quarter turn is not checked against it.
 - **Guides** shows the three lines on the card: red for the bleed, white for the cut, green for the safe edge.
 
 #### Your layouts are files

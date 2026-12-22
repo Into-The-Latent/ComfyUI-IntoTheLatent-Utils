@@ -443,8 +443,9 @@ def test_a_bleed_wider_than_the_card_and_no_bleed():
     assert bled.size == (400, 400) and bled.crop((150, 150, 250, 250)).tobytes() == draw(lay)[0].tobytes()
     assert [bled.getpixel((200, y))[0] for y in (260, 320, 399)] == [0, 255, 255]                  # 10, 70 and 149 px below the cut line
     assert draw(tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"}], bleed_mm=0), edge="bleed")[0].size == (100, 100)
-    with pytest.raises(ValueError, match="bleed"):
-        draw(tiny([]), edge="bleed", corners="round")
+    for bleed_mm in (3, 0):
+        with pytest.raises(ValueError, match="bleed"):
+            draw(tiny([], bleed_mm=bleed_mm), edge="bleed", corners="round")
 
 
 def test_words_in_the_bleed_are_reported():

@@ -52,6 +52,8 @@ MOST_SHOWN = 4000           # characters of a card that a field shows; the drawi
 SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
 MOST_SIZES = 100            # of the file of own sizes
 MOST_SIZE_NAME = 60         # characters of the name of one
+# What no own size can be called, in any case: "Custom" and the standard sizes (STANDARD_SIZES in web/js/card_core.js).
+_TAKEN_SIZE_NAMES = ("custom", "poker", "bridge", "tarot", "mini", "square", "jumbo")
 _HAIR_MM = 0.01             # boxes are rounded parts of the card: 3 mm in a file may read as 2.9997
 _SAFE_KINDS = ("text", "textblock", "list", "icons")        # what must not be cut into
 _MOST_BLEED_PX = 100_000    # a wider bleed is a mistake in the file; far too large to make, but still a whole number
@@ -391,6 +393,7 @@ def _is_size(entry):
     if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
         return False
     return (entry["name"].strip() != "" and len(entry["name"]) <= MOST_SIZE_NAME
+            and entry["name"].lower() not in _TAKEN_SIZE_NAMES
             and size_ok(entry.get("width_mm"), entry.get("height_mm")))
 
 

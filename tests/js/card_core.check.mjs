@@ -351,6 +351,8 @@ t("units, limits, pixels with bleed", () => {
   const lay = layout("creature-duel");
   assert.deepEqual([C.cardPx(lay, null, { bleed: true }), C.cardPx(lay, 600, { bleed: true })], [[820, 1120], [1642, 2242]]);
   assert.deepEqual([C.bleedPx(lay), C.bleedPx(lay, 600)], [35, 71]);
+  lay.size.bleed_mm = 3.175;
+  assert.equal(C.bleedPx(lay, 100), 13);                                           // exactly 12.5 pixels: a half goes up
   lay.size.bleed_mm = 0;
   assert.deepEqual(C.cardPx(lay, null, { bleed: true }), [750, 1050]);
   lay.size.bleed_mm = 1e308;
