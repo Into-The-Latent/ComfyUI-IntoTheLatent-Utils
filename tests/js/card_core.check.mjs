@@ -304,6 +304,21 @@ t("only a name that is safe as it stands is a file's name", () => {
   for (const name of ["../../../victim", "a/b", "a%2fb", "con", "x.json", " x", "", 5, null, { a: 1 }, ["x"]]) assert.equal(C.isSafeName(name), false, JSON.stringify(name));
 });
 
+t("a safe name stays safe when it is made safe again", () => {
+  for (const name of ["x.json.json", "x.json.json.json", "a.JSON. .json", "x".repeat(78) + ".json.json", " lead", "50% off", "../x", "con", "con.txt",
+    "x".repeat(75) + ".json-and-more", "con." + "x".repeat(90), "con" + " ".repeat(90) + "x"]) {
+    const once = C.safeName(name);
+    assert.equal(C.isSafeName(once), true, `${name} -> ${once}`);
+    assert.equal(C.safeName(once), once, name);
+  }
+  assert.equal(C.safeName("x.json.json"), "x");
+});
+
+t("a file that is there may be opened and removed unless its name could leave the folder", () => {
+  for (const name of ["x.json", " lead", "x".repeat(90), "my-duel", "con"]) assert.equal(C.isListedName(name), true, name);
+  for (const name of ["50% off", "a/b", "a\\b", "a:b", "..", ".", "", "a\u0000b", "a\nb", "a\u0085b", 5, null]) assert.equal(C.isListedName(name), false, JSON.stringify(name));
+});
+
 t("the same JSON with its keys in another order is the same, a list in another order is not", () => {
   assert.ok(C.sameJson('{"a": 1, "b": {"c": null}}', '{"b": {"c": null}, "a": 1.0}'));
   assert.ok(!C.sameJson("[1, 2]", "[2, 1]") && !C.sameJson('{"a": 1}', '{"a": 1, "b": 2}') && !C.sameJson("[]", "{}"));

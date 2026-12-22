@@ -5,7 +5,7 @@
  * files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
  * layout, and the file bar (New, Open, Save, Save as, Import, Export, JSON), used for layouts and for decks.
  */
-import { isSafeName, safeName, sameJson } from "./card_core.js";
+import { isListedName, isSafeName, safeName, sameJson } from "./card_core.js";
 const { app } = window.comfyAPI.app;
 
 // ---------- elements and styles ----------
@@ -362,16 +362,19 @@ function recalled(state) {
 export function fileBar(opts) {
   const { label, dir, say, starterNames = [] } = opts;
   const shownPath = (name) => `${dir}/${name}.json`;                  // for texts only
-  // The path of a file. Everything that is read, written or removed goes through here, and nothing leaves the folder.
-  function path(name) {
-    if (!isSafeName(name)) throw new Error(`"${name}" cannot be the name of a ${label} file.`);
+  // The path of a file. Everything that is read, written or removed goes through here, and nothing leaves the folder. A
+  // file is written under a safe name only; one that is in the list is read and removed under the name it has.
+  function path(name, isAllowed = isSafeName) {
+    if (!isAllowed(name)) throw new Error(`"${name}" cannot be the name of a ${label} file.`);
     return shownPath(name);
   }
   let name = "untitled", origin = "new";
-  let isNamed = true;           // false: the name came with a workflow and was none for a file, so Save asks for one
+  let isNamed = true;           // false: nothing is written under this name (it came with a workflow or is an odd one of the
+                                // list), so Save asks for one
   let saved = null;             // the text of the open file, as last opened or saved; null: there is no such file
   let known = false;            // false until `saved` has been looked up
-  let mineOnDisk = null;        // the text of the open file as this node last read it into itself or wrote it; null: never
+  let mineOnDisk = null;        // the text of the open file as this node last read it into itself or wrote it; null: not
+                                // since the workflow was loaded
   let turn = 0;                 // counts what was opened, so an answer that comes late does not count
 
   const bar = el("div", "itl-card-files"), file = el("div", "itl-card-file"), buttons = el("div", "itl-card-file-btns");
@@ -389,7 +392,7 @@ export function fileBar(opts) {
   }
   function setState(newName, newOrigin, text) {
     turn++;
-    [name, origin, isNamed, saved, known, mineOnDisk] = [newName, newOrigin, true, text, true, text];
+    [name, origin, isNamed, saved, known, mineOnDisk] = [newName, newOrigin, isSafeName(newName), text, true, text];
     opts.remember({ name, origin });
     refresh();
   }
@@ -444,14 +447,17 @@ export function fileBar(opts) {
     if (same && !await mayOverwrite(job, `${same}.json exists already.`)) return false;
     return write(job, same ?? wanted);
   }
-  // Writes the open file, but asks when it is not the one this node knows: another node or program has changed it.
+  // Writes the open file, but asks when it is neither the one this node knows nor what is written: another node or program
+  // has changed it, or the workflow brought a text of its own.
   async function writeAgain(job) {
     const own = name, there = await files.read(path(own));
-    if (there !== null && there !== mineOnDisk && !await mayOverwrite(job, `${own}.json was changed since you opened it.`)) return false;
+    const isKnown = there === null || there === mineOnDisk || there === job.text;
+    const why = mineOnDisk === null ? `holds another ${label} than this workflow.` : "was changed since you opened it.";
+    if (!isKnown && !await mayOverwrite(job, `${own}.json ${why}`)) return false;
     return write(job, own);
   }
   async function writeUnderNewName(job) {
-    const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : name;
+    const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : safeName(name);
     const typed = await askName(job.anchor, `Name of the ${label} file`, proposal);
     if (typed === null) return false;
     const wanted = safeName(typed);
@@ -459,7 +465,7 @@ export function fileBar(opts) {
     return writeAsNew(job, wanted);
   }
   function writeSomehow(job) {
-    if (origin === "mine") return writeAgain(job);
+    if (origin === "mine" && isNamed) return writeAgain(job);
     if (origin === "import" && isNamed && !isStarter(name)) return writeAsNew(job, name);
     return writeUnderNewName(job);
   }
@@ -492,7 +498,7 @@ export function fileBar(opts) {
     const row = el("div", "itl-card-item" + (item.name === name && itemOrigin === origin ? " on" : ""));
     const words = el("div", "itl-card-item-text");
     row.tabIndex = 0;
-    let about = "cannot be read", problem = item.text === null ? item.error : "";
+    let about = item.advice ?? "cannot be read", problem = item.text === null ? item.error : "";
     if (!problem) try { about = opts.describe(item.text); } catch (e) { problem = e.message; }
     if (opts.preview) {
       const pic = el("div", "itl-card-item-pic");
@@ -503,12 +509,14 @@ export function fileBar(opts) {
     row.append(words);
     const choose = async () => {
       pop().close();
-      const checked = item.text === null ? { ok: false, error: item.error }
-        : opts.importers[0].read(item.text, shownPath(item.name));
-      if (!checked.ok) { say(checked.error, "error"); return; }
-      if (!await mayLeave(openButton)) return;
-      try { open(item.text, item.name, itemOrigin); } catch (e) { say(e.message, "error"); return; }
-      say(`Opened ${item.name}.json.`);
+      try {
+        if (item.text === null) throw new Error(item.error);
+        const checked = opts.importers[0].read(item.text, shownPath(item.name));
+        if (!checked.ok) throw new Error(checked.error);
+        if (!await mayLeave(openButton)) return;
+        open(item.text, item.name, itemOrigin);
+        say(`Opened ${item.name}.json.`);
+      } catch (e) { say(e.message, "error"); }
     };
     row.addEventListener("click", choose);
     row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) choose(); });
@@ -527,10 +535,10 @@ export function fileBar(opts) {
         return;
       }
       disarm();
-      try { await files.remove(path(item.name)); } catch (err) { say(err.message, "error"); return; }
+      try { await files.remove(path(item.name, isListedName)); } catch (err) { say(err.message, "error"); return; }
       row.remove();
       say(`Removed ${shownPath(item.name)}`);
-      if (origin === "mine" && item.name === name) { [saved, mineOnDisk] = [null, null]; refresh(); }
+      if (origin === "mine" && item.name === name) { saved = null; refresh(); }
     });
     row.append(b);
   }
@@ -550,14 +558,18 @@ export function fileBar(opts) {
     try { names = await files.list(dir); } catch (e) { own.append(el("div", "itl-card-hint", e.message)); return; }
     if (!names.length) { own.append(el("div", "itl-card-hint", "None yet. Save keeps one here.")); return; }
     const items = await Promise.all(names.map(async (n) => {
+      if (!isListedName(n)) {
+        return { name: n, text: null, advice: "rename this file to open it",
+          error: `${n}.json cannot be opened under this name. Rename this file to open it.` };
+      }
       try {
-        const text = await files.read(path(n));
+        const text = await files.read(path(n, isListedName));
         return { name: n, text, error: `${n}.json cannot be read.` };
       } catch (e) { return { name: n, text: null, error: e.message }; }
     }));
     for (const item of items) {
       const row = entry(item, "mine", () => pop);
-      bin(item, row);
+      if (isListedName(item.name)) bin(item, row);
       own.append(row);
     }
   }

@@ -631,24 +631,36 @@ export const PACK_FONTS = {
 };
 
 // ---------- names and texts ----------
-const NAME_LENGTH = 80;
+const NAME_LENGTH = 80;                 // a longer text is cut to it, and only its first 1000 characters are looked at
 const trimName = (name) => name.replace(/^[. ]+|[. ]+$/g, "");
+
+const withoutJson = (name) => name.replace(/(\.json[. ]*)+$/i, "");               // also "x.json.json"
+const cutName = (name) => trimName(name).slice(0, NAME_LENGTH).replace(/[\ud800-\udbff]$/, "");       // no half of an emoji
+const noDevice = (name) => name.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?= *(\.|$))/i, "$1_");  // Windows keeps these
 
 /**
  * A name for a file: never a path, and nothing Windows does not take. Empty becomes "untitled". A percent sign does not
  * stay either: ComfyUI decodes a file name that holds one a second time, and "%2f" would become a slash there.
  */
 export function safeName(text) {
-  const parts = String(text ?? "").split(/[\/\\]/).filter((part) => trimName(part));
-  let name = parts.join("_").replace(/\.json[. ]*$/i, "").replace(/[%:*?"<>|\x00-\x1f]/g, "_");
-  name = trimName(name).slice(0, NAME_LENGTH);
-  name = trimName(name.replace(/[\ud800-\udbff]$/, ""));                       // half of an emoji at the cut
-  name = name.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?= *(\.|$))/i, "$1_");      // Windows keeps these for devices
+  const parts = String(text ?? "").slice(0, 1000).split(/[\/\\]/).filter((part) => trimName(part));
+  let name = parts.join("_").replace(/[%:*?"<>|\x00-\x1f]/g, "_"), before;
+  do {                                  // a cut can leave a new ending, and a changed start can make it too long again
+    before = name;
+    name = trimName(withoutJson(cutName(noDevice(trimName(withoutJson(name))))));
+  } while (name !== before);
   return name || "untitled";
 }
 
 /** Whether a value is a text that can be the name of a file as it stands. */
 export const isSafeName = (name) => typeof name === "string" && safeName(name) === name;
+
+/**
+ * Whether a file that is in a folder may be read and removed under its name: it cannot lead out of the folder. A name can
+ * be good for that and still be none to write under ("x.json" of the file x.json.json, or one of 90 letters).
+ */
+export const isListedName = (name) => typeof name === "string" && !["", ".", ".."].includes(name)
+  && !/[\/\\%:\x00-\x1f\x7f-\x9f]/.test(name);
 
 function sameValue(a, b) {
   if (Array.isArray(a) || Array.isArray(b)) {
