@@ -53,11 +53,12 @@ settings change with the size.
 
 ### Bleed in the finished card
 The Composer gets an input `edge`: `cut size` (default) or `with bleed`.
-- With bleed, the picture grows by the bleed on every side. Every field whose box reaches the card's edge (within
-  0.5 mm) is stretched out into the bleed on that side: a frame, a background shape, art that fills the card. All
-  other fields stay where they are.
-- A card whose edge fields do not reach all four sides gets the layout's background colour in the bleed, and the
-  report says which side has no picture in it.
+- With bleed, the picture grows by the bleed on every side. The card itself is drawn exactly as at cut size and lies
+  unchanged in the middle. The strip around it is the card's own edge, mirrored outwards: what lies 2 mm inside the
+  cut line is seen again 2 mm outside it. So a frame, a background or art that runs to the edge runs on into the
+  bleed, and nothing on the card moves or changes its size.
+- (Changed on 2026-12-22. The first rule stretched every field that reached an edge into the bleed. A frame picture
+  then grew from 750 x 1050 to 820 x 1120 px while the texts stayed, and its panels no longer sat under them.)
 - `with bleed` gives square corners. `round, see-through` with it stops the run with a sentence, because a card with
   bleed is cut later.
 
@@ -66,7 +67,7 @@ The Composer gets an input `edge`: `cut size` (default) or `with bleed`.
 - mm, inches and pixels turn into the same millimetres and back; the decimal comma.
 - The limits.
 - Pixel size at 300 and 600 dpi, with and without bleed.
-- Which fields count as reaching an edge, and their boxes with bleed.
+- A card with bleed holds the cut-size card unchanged in its middle, and its strip is that card's edge mirrored.
 - The sizes file is read and written; a broken file gives an empty list and a readable line, not an error.
 
 `tests/js/card_core.check.mjs`: the same unit cases, since the editor converts in the browser.
@@ -77,7 +78,8 @@ The Composer gets an input `edge`: `cut size` (default) or `with bleed`.
 3. "Save as my size…" as "Dungeon tile"; add a second Layout node: the size is in its list.
 4. "Remove from my sizes": gone from both nodes after opening the dropdown; the layout still is 80 x 80.
 5. Guides on and off; bleed 5 mm: the red line moves out.
-6. Composer with `with bleed`: the frame runs to the edge of the bigger picture, the text did not move.
+6. Composer with `with bleed`: the frame runs to the edge of the bigger picture; the texts and the frame's panels are
+   where they are at cut size.
 
 ## README
 In "ITL Card Layout": sizes, "My sizes" and where the file is, bleed and safe edge in two sentences each.

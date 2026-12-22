@@ -341,4 +341,86 @@ t("the pack's fonts and samples that the page names are there", () => {
   assert.deepEqual(C.STARTER_DECKS.map((n) => n + ".json").sort(), listing("decks").sort());
 });
 
+t("units, limits, pixels with bleed", () => {
+  const near = (got, want, about) => assert.ok(Math.abs(got - want) < 1e-9, `${about}: ${got} is not ${want}`);
+  for (const [text, number] of CASES.numbers) assert.equal(C.parseNumber(text), number, String(text));
+  for (const [value, unit, dpi, mm] of CASES.to_mm) near(C.toMm(value, unit, dpi), mm, `${value} ${unit}`);
+  for (const [mm, unit, dpi, value] of CASES.from_mm) near(C.fromMm(mm, unit, dpi), value, `${mm} mm in ${unit}`);
+  for (const [width, height, good] of CASES.size_ok) assert.equal(C.sizeOk(width, height), good, `${width} x ${height}`);
+  assert.deepEqual(C.SIZE_LIMITS_MM, [20, 300]);
+  const lay = layout("creature-duel");
+  assert.deepEqual([C.cardPx(lay, null, { bleed: true }), C.cardPx(lay, 600, { bleed: true })], [[820, 1120], [1642, 2242]]);
+  assert.deepEqual([C.bleedPx(lay), C.bleedPx(lay, 600)], [35, 71]);
+  lay.size.bleed_mm = 3.175;
+  assert.equal(C.bleedPx(lay, 100), 13);                                           // exactly 12.5 pixels: a half goes up
+  lay.size.bleed_mm = 0;
+  assert.deepEqual(C.cardPx(lay, null, { bleed: true }), [750, 1050]);
+  lay.size.bleed_mm = 1e308;
+  assert.deepEqual([C.bleedPx(lay), C.bleedPx(lay, 2400)], [100000, 100000]);
+});
+
+t("the file of own sizes", () => {
+  for (const c of CASES.sizes) assert.deepEqual(C.readSizes(c.raw), { sizes: c.sizes, problem: c.problem }, c.raw);
+  assert.deepEqual(C.readSizes(null), { sizes: [], problem: "" });                 // there is no such file yet
+  const many = Array.from({ length: 103 }, (_, i) => ({ name: `size ${i}`, width_mm: 50, height_mm: 50 }));
+  const { sizes, problem } = C.readSizes(JSON.stringify({ format: "itl-card-sizes", version: 1, sizes: [...many, many[0]] }));
+  assert.deepEqual(sizes, many.slice(0, 100));
+  assert.match(problem, /^sizes\.json: 3 entries /);
+  assert.equal(C.writeSizes([{ name: "Kachel \u00fc", width_mm: 80, height_mm: 80.5, more: 1 }, { name: "b", width_mm: 20, height_mm: 300 }]),
+    `{
+  "format": "itl-card-sizes",
+  "version": 1,
+  "sizes": [
+    {
+      "name": "Kachel \u00fc",
+      "width_mm": 80,
+      "height_mm": 80.5
+    },
+    {
+      "name": "b",
+      "width_mm": 20,
+      "height_mm": 300
+    }
+  ]
+}
+`);
+});
+
+t("custom size, my sizes, and which entry the dropdown shows", () => {
+  const lay = layout("creature-duel");
+  const mine = C.addSize([], "Dungeon tile", 80, 80);
+  assert.equal(C.sizeChoice(lay, mine), "p:poker");
+  const custom = C.setCustomSize(lay, 80, 80);
+  assert.deepEqual([custom.size.name, custom.size.width_mm, custom.size.height_mm], ["Custom", 80, 80]);
+  assert.equal(C.sizeChoice(custom, []), "custom");
+  assert.equal(C.sizeChoice({ ...custom, size: { ...custom.size, name: "Dungeon tile" } }, mine), "m:Dungeon tile");
+  assert.equal(C.sizeChoice({ ...custom, size: { ...custom.size, name: "Dungeon tile" } }, []), "custom");   // removed from the list: custom
+  assert.deepEqual(C.addSize(mine, "Dungeon tile", 90, 90), [{ name: "Dungeon tile", width_mm: 90, height_mm: 90 }]);
+  assert.deepEqual(C.removeSize(mine, "Dungeon tile"), []);
+  assert.equal(C.sizeChoice(C.turnCard(lay), mine), "p:poker");                                              // a turned poker card is still Poker
+});
+
+t("an own size is told by its name and its sides, turned or not", () => {
+  const lay = layout("creature-duel"), wide = C.addSize([], "Banner", 120, 60);
+  const banner = C.setOwnSize(lay, wide[0]);
+  assert.deepEqual([banner.size.name, banner.size.width_mm, banner.size.height_mm, banner.size.dpi], ["Banner", 120, 60, 300]);     // as saved, not turned upright
+  assert.equal(lay.size.name, "Poker");
+  assert.equal(C.sizeChoice(banner, wide), "m:Banner");
+  assert.equal(C.sizeChoice(C.turnCard(banner), wide), "m:Banner");
+  assert.equal(C.sizeChoice(banner, C.addSize(wide, "Banner", 130, 60)), "custom");                           // saved anew with other sides
+  assert.equal(C.sizeChoice(C.setCustomSize(lay, 63.5, 88.9), []), "custom");                                 // "Custom..." with the sides of Poker
+  assert.equal(C.sizeChoice(C.setCustomSize(lay, 80, 80), C.addSize([], "Custom", 80, 80)), "custom");
+  assert.deepEqual(C.addSize(C.addSize(wide, "b", 50, 50), "Banner", 70, 70).map((s) => s.name), ["Banner", "b"]);
+  for (const name of ["Poker", "poker", "Custom", "CUSTOM", "Jumbo"]) assert.equal(C.isSizeNameTaken(name), true, name);
+  for (const name of ["Dungeon tile", "Poker 2", "constructor"]) assert.equal(C.isSizeNameTaken(name), false, name);
+});
+
+t("text over the safe edge", () => {
+  for (const { field, size, crosses } of CASES.safe_edge) {
+    const lay = layout("creature-duel");
+    Object.assign(lay.size, size);
+    assert.equal(C.crossesSafeEdge(field, lay), crosses, JSON.stringify(field));
+  }
+});
+
 console.log(`\n${n} checks passed`);

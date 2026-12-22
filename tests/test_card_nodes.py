@@ -88,7 +88,7 @@ def test_the_node_is_registered_under_its_schema_id():
     from nodes.card_nodes import ITLCardComposer
     schema = ITLCardComposer.define_schema()
     assert schema.node_id == "ITLCardComposer" and schema.is_output_node
-    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners"]
+    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners", "edge"]
     assert [o.display_name for o in schema.outputs] == ["cards", "mask", "report"]
 
 
@@ -150,3 +150,20 @@ def test_the_layout_node_starts_with_a_layout_that_can_be_used():
     assert schema.node_id == "ITLCardLayout" and not schema.is_output_node
     assert [i.id for i in schema.inputs] == ["layout_json"] and [o.display_name for o in schema.outputs] == ["layout"]
     assert read_layout(schema.inputs[0].default)["name"] == "Creature duel"
+
+
+def test_cards_with_bleed():
+    cards, mask, _ = run(edge="with bleed")
+    assert cards.shape == (3, 1120, 820, 3) and float(mask.min()) == 1.0
+    with pytest.raises(ValueError, match="bleed"):
+        run(edge="with bleed", corners="round, see-through")
+
+
+def test_the_bleed_counts_for_the_memory_and_for_the_fingerprint():
+    from nodes.card_nodes import ITLCardComposer as N
+    lay = {"format": "itl-card-layout", "size": {"width_mm": 25.4, "height_mm": 25.4, "dpi": 100, "bleed_mm": 1e308}, "fields": []}
+    assert run(layout=json.dumps(lay))[0].shape == (1, 100, 100, 3)
+    with pytest.raises(ValueError, match="GB"):
+        run(layout=json.dumps(lay), edge="with bleed")
+    assert N.fingerprint_inputs(edge="cut size") != N.fingerprint_inputs(edge="with bleed")
+    assert N.fingerprint_inputs() == N.fingerprint_inputs(edge="cut size")

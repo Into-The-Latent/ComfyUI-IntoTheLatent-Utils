@@ -326,10 +326,43 @@ def from_mm(mm: float, unit: str, dpi: int) -> float
 def parse_number(text: str) -> float | None                 # accepts a decimal comma
 def read_sizes(raw: str) -> tuple[list[dict], str]          # (sizes, problem sentence or "")
 def write_sizes(sizes: list[dict]) -> str
-def edge_sides(field: dict, layout: dict) -> set[str]       # the card edges a field reaches: "left", "top", ...
-def card_px(layout, dpi=None, bleed=False) -> tuple[int, int]      # gains "bleed"
+def size_ok(width_mm: float, height_mm: float) -> bool      # both sides inside SIZE_LIMITS_MM
+def bleed_px(layout: dict, dpi: int | None = None) -> int   # the bleed on one side, in whole pixels
+def card_px(layout, dpi=None, bleed=False) -> tuple[int, int]      # with bleed: the cut size plus bleed_px on every side
+def crosses_safe_edge(field: dict, layout: dict) -> bool    # a text, text block, list or icons field closer to the cut than safe_mm
 # render_card gains: edge: str = "cut"   ("cut" or "bleed")
+# web/js/card_core.js also has: setCustomSize, setOwnSize, addSize, removeSize, sizeChoice, isSizeNameTaken,
+#                               readSizes -> { sizes, problem }, cardPx(layout, dpi, { bleed: true })
 ```
+- **How a card with bleed is made (decided 2026-12-22, after the first build):** the card is drawn exactly as at cut
+  size, then its own edge is mirrored outwards by `bleed_px` on every side. The cut-size card lies unchanged in the
+  middle, at exactly (`bleed_px`, `bleed_px`). No field is widened and there is no warning about the bleed. A first
+  rule that stretched edge fields into the bleed made frame pictures grow away from their texts; `edge_sides` went
+  with it. Plan 07 takes the bleed in pixels from `bleed_px`, never by rounding the whole size.
+- The Composer's inputs end with `edge` (`cut size`, `with bleed`).
+
+**What the build and the review of plan 03 settled** (merged 2026-12-22):
+
+- **A typed number that is refused changes nothing.** A field remembers the value it had when it got the focus. While
+  typing, a text that is allowed is taken at once; a text that is not allowed turns the field red and puts the
+  remembered value back; a field left with a refused text shows the value again. One edit of a field is one step of
+  undo, made when the field is left (`blur`; `change` does not fire when the text ends as it began). The size fields
+  of the Layout editor work this way (`buildSizeInputs` in `web/js/card_layout.js`).
+  **Still open:** the number fields in a field's settings of the Layout editor (the box in mm, largest and smallest
+  text size) do not: typing `500` takes `50` on the way. Plan 04 builds one helper for typed numbers in
+  `web/js/card_ui.js`, uses it for the Deckbuilder and moves these fields to it.
+- **Check typed fields with typed keys.** A test browser's `fill()` sets the whole value at once and hides what
+  happens on the way to it. Use `press_sequentially` or `keyboard.type`.
+- **Before a shared file is written, it is read again,** and a problem the person was not asked about stops the write
+  with a sentence (`sizes.json`; the file bar does the same for layouts).
+- **`sizes.json`:** at most 100 sizes, names of at most 60 characters, sides from 20 to 300 mm; `Custom` and the names
+  of the standard sizes are left out when the file is read. Its path is a fixed text in the code.
+- **Units and limits:** a layout file always holds millimetres; `node.properties.cardUnit` is only how numbers are
+  shown, and only `mm`, `in`, `px` are taken from a workflow.
+- **Known differences between Python and JavaScript, left:** a `sizes.json` with a whole number of 5,000 digits or a
+  value nested 3,000 deep (Python calls the file no JSON, the browser leaves out the entry; only the browser reads the
+  file); `to_mm` and `from_mm` with a dpi of 0 or numbers near the limit of a float.
+- **A text turned by another angle than a quarter turn** is not checked against the safe edge.
 
 ### Plan 04
 ```python

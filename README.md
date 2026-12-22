@@ -566,7 +566,7 @@ Start with **Open ▾** and one of the five starters, or with **New** for an emp
   back; the dot hides it.
 - **On the card,** drag a box to move it and its white corner to resize it. With "Snap 0.5 mm" on it lands on half
   millimetres. "Flat sketch" shows the boxes alone, with their names.
-- **Card size:** six standard sizes, and a button that turns the card.
+- **Card size:** six standard sizes, your own, and a button that turns the card, see [below](#card-size-bleed-and-safe-edge).
 - **The draft** is drawn by your browser with the same fonts and rules as the finished card, in boxes 2 % narrower, so
   a text that fits here also fits there. Where the two differ, the finished card is right. A starter shows its sample cards; the two arrows step through them. A column the
   sample cards do not have shows its own name.
@@ -579,6 +579,26 @@ Start with **Open ▾** and one of the five starters, or with **New** for an emp
 | Ctrl+D | duplicates it |
 
 The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
+
+#### Card size, bleed and safe edge
+
+- **Standard sizes:** Poker, Bridge, Tarot, Mini, Square and Jumbo.
+- **Custom…** keeps the size the card has and lets you type another one, each side from 20 to 300 mm. Pick mm, inches or
+  pixels as the unit; pixels are those of the DPI beside it, and a decimal comma works as well as a point. A size
+  is taken as soon as what you type is one that is allowed, or when you leave the input. A red input means the card kept
+  the size it had. The boxes are parts of the card, so every field keeps its place.
+- **My sizes:** "Save as my size…" keeps a custom size under a name, and every layout can pick it from then on. "Remove
+  from my sizes" takes it out of the list; the layouts that have it stay as they are. The list is the file
+  `ComfyUI/user/default/itl/cards/sizes.json`.
+- **DPI** is what the Composer uses for "as in the layout", **Corner** the radius of its round corners in mm. Under them
+  you see how many pixels the card gets, without and with bleed.
+- **Bleed** is the strip around the card that is printed and then cut off, so no white line shows when the cut is a little
+  off. Print shops ask for 3 mm; the Composer adds it when its input `edge` is `with bleed`: the same card with its own
+  edge mirrored outwards by the bleed. Nothing on the card moves.
+- **Safe edge** is how far text should stay away from the cut. A text, text block, list or icons field that comes closer
+  gets a yellow corner and a line in its settings; it is a hint and stops nothing, and a text turned by another angle
+  than a quarter turn is not checked against it.
+- **Guides** shows the three lines on the card: red for the bleed, white for the cut, green for the safe edge.
 
 #### Your layouts are files
 
@@ -618,6 +638,7 @@ node shows them when they are done.
 | `frame` (optional) | The same for the column `frame`. |
 | `dpi` | `as in the layout`, `150`, `300` or `600`. |
 | `corners` | `square`, or `round, see-through` with the corner radius of the layout. |
+| `edge` | `cut size`, or `with bleed`: the same card with its own edge mirrored outwards by the bleed of the layout on every side, so the picture is bigger and nothing on the card moves. Needs `square` corners, because such a card is cut later. |
 
 | Output | What it is |
 |---|---|
@@ -677,6 +698,7 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
 ```
 
 - `box` is x, y, width and height as parts of the card, 0 to 1. The first field is at the back.
+- `size` needs `width_mm` and `height_mm`. `dpi` (300), `corner_mm`, `bleed_mm` and `safe_mm` (3 each) may be left out.
 - `takes` is a column of the deck (`name`), or a pattern with columns in brackets (`[power] · [guard]`).
 - Every field may have `name`, `rotate` (degrees), `showIf` (drawn only when that column has a value) and `hide`.
 - `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.

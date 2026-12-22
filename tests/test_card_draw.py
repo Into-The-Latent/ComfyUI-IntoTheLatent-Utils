@@ -410,3 +410,63 @@ def test_a_centred_line_has_no_space_beside_it(monkeypatch):
         draw(tiny([field], **PLAYING_CARD), {"name": "7"})
     # the box is 300 x 105 pixels; beside a line that is not centred: 22 % of the height, at most 12 % of the width
     assert seen == pytest.approx([300, 300 - 2 * 0.22 * 105])
+
+
+# ---------- cards with bleed ----------
+def test_a_card_with_bleed_holds_the_cut_size_card_in_its_middle():
+    for fields in ([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "linear-gradient(90deg, #ff0000, #0000ff)"},
+                    {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "color": "#ffffff"}],
+                   [{"kind": "shape", "box": [0, 0, 1, 0.5], "fill": "#ff0000", "rotate": 180},
+                    {"kind": "shape", "box": [0.25, 0.25, 0.5, 0.5], "fill": "#0000ff"}]):
+        lay = tiny(fields, bleed_mm=2.54)
+        cut, cut_warnings = draw(lay, {"name": "Edge"})
+        bled, warnings = draw(lay, {"name": "Edge"}, edge="bleed")
+        assert bled.size == (120, 120) and warnings == cut_warnings
+        assert bled.crop((10, 10, 110, 110)).tobytes() == cut.tobytes()
+
+
+def test_the_bleed_is_the_cards_own_edge_mirrored():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "linear-gradient(135deg, #ff0000, #00ff00 50%, #0000ff)"}], bleed_mm=2.54)
+    bled = draw(lay, edge="bleed")[0]
+    for d in range(10):                                    # d pixels outside the cut line is d pixels inside it
+        for at in (10, 37, 60, 109):
+            assert bled.getpixel((9 - d, at)) == bled.getpixel((10 + d, at))          # left
+            assert bled.getpixel((110 + d, at)) == bled.getpixel((109 - d, at))       # right
+            assert bled.getpixel((at, 9 - d)) == bled.getpixel((at, 10 + d))          # top
+            assert bled.getpixel((at, 110 + d)) == bled.getpixel((at, 109 - d))       # bottom
+    assert bled.getpixel((0, 0)) == bled.getpixel((19, 19)) and bled.getpixel((119, 0)) == bled.getpixel((100, 19))   # corners, both ways
+
+
+def test_a_bleed_wider_than_the_card_and_no_bleed():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 0.5], "fill": "#ff0000"}], bleed_mm=38.1)       # 150 px around a card of 100
+    bled = draw(lay, edge="bleed")[0]
+    assert bled.size == (400, 400) and bled.crop((150, 150, 250, 250)).tobytes() == draw(lay)[0].tobytes()
+    assert [bled.getpixel((200, y))[0] for y in (260, 320, 399)] == [0, 255, 255]                  # 10, 70 and 149 px below the cut line
+    assert draw(tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"}], bleed_mm=0), edge="bleed")[0].size == (100, 100)
+    for bleed_mm in (3, 0):
+        with pytest.raises(ValueError, match="bleed"):
+            draw(tiny([], bleed_mm=bleed_mm), edge="bleed", corners="round")
+
+
+def test_words_in_the_bleed_are_reported():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"},
+                {"kind": "text", "takes": "name", "box": [0.1, -0.09, 0.8, 0.08], "font": "body"}], bleed_mm=2.54)
+    want = [{"field": "name", "kind": "text", "message": '"name" lies outside the card'}]
+    assert draw(lay, {"name": "Drake"})[1] == want and draw(lay, {"name": "Drake"}, edge="bleed")[1] == want
+
+
+@pytest.mark.parametrize("name", [*DECKS, "gradient"])
+def test_the_sample_cards_with_bleed_are_those_of_cut_size_with_a_strip_around(name):
+    lay = layout("monster-battle" if name == "gradient" else name)
+    if name == "gradient":
+        lay["background"] = "linear-gradient(30deg, #ff0000, #0000ff80 40%, #00ff00)"
+        lay["fields"] = [{"kind": "shape", "box": [0.2, 0.3, 0.41, 0.07], "rotate": turn, "fill": "#00aa0077", "border": "#ffffff"}
+                         for turn in (90, 30)]
+    deck = C.read_deck(Path(D.CARDS_DIR, "decks", f"{DECKS.get(name, 'wild-drakes')}.json").read_text(encoding="utf-8"))
+    for dpi in (150, 203):
+        px = C.bleed_px(lay, dpi)
+        for card in deck["cards"]:
+            cut, cut_warnings = draw(lay, card, dpi=dpi)
+            whole, warnings = draw(lay, card, dpi=dpi, edge="bleed")
+            assert whole.size == C.card_px(lay, dpi, bleed=True) and warnings == cut_warnings
+            assert whole.crop((px, px, px + cut.width, px + cut.height)).tobytes() == cut.tobytes()

@@ -605,15 +605,31 @@ class _Card:
         return canvas
 
 
-def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None):
+def _with_bleed(picture, bleed):
+    """The card with its own edge mirrored outwards by ``bleed`` pixels on every side.
+
+    What lies d pixels inside the cut line is seen again d pixels outside it, also when the bleed is wider
+    than the card. The card itself stays as it is, in the middle.
+    """
+    around = (bleed, bleed)
+    return Image.fromarray(np.pad(np.asarray(picture), (around, around, (0, 0)), mode="symmetric"))
+
+
+def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None, edge="cut"):
     """Draw one card. Returns the RGBA picture and what is wrong with it.
 
     ``layout`` comes from ``read_layout``, ``pictures`` is a ``Pictures``. ``corners="round"`` cuts the
-    card with the layout's corner radius. A warning is ``{"field", "kind", "message"}`` with the kinds
+    card with the layout's corner radius. ``edge="bleed"`` adds the layout's bleed on every side: the same
+    card with its own edge mirrored outwards. A warning is ``{"field", "kind", "message"}`` with the kinds
     text, picture, icon and font; the card is made anyway.
     """
+    if edge == "bleed" and corners == "round":
+        raise ValueError('A card with bleed is cut later, so it has square corners. Choose "square", or make it at cut size.')
     job = _Card(layout, card, pictures, dpi, font_dirs or [os.path.join(CARDS_DIR, "fonts")])
-    return job.draw(corners), job.warnings
+    picture = job.draw(corners)
+    if edge == "bleed":
+        picture = _with_bleed(picture, core.bleed_px(layout, dpi))
+    return picture, job.warnings
 
 
 def report_lines(cards, warnings):

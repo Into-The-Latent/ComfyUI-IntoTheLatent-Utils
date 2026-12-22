@@ -1,8 +1,8 @@
 /*
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
- * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, colours and
- * fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
+ * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, units and the
+ * file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
  * tuples are arrays) - keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
@@ -10,6 +10,7 @@
  * (tests/js/card_core.check.mjs, which shares tests/card_cases.json with tests/test_card_core.py).
  */
 const LAYOUT_FORMAT = "itl-card-layout";
+const SIZES_FORMAT = "itl-card-sizes";
 const FORMAT_VERSION = 1;
 
 export const KINDS = ["text", "textblock", "picture", "icons", "statbar", "list", "shape"];
@@ -45,6 +46,13 @@ const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
 export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
 
+export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
+export const MOST_SIZES = 100;          // of the file of own sizes
+export const MOST_SIZE_NAME = 60;       // characters of the name of one
+const HAIR_MM = 0.01;                   // boxes are rounded parts of the card: 3 mm in a file may read as 2.9997
+const SAFE_KINDS = ["text", "textblock", "list", "icons"];      // what must not be cut into
+const MOST_BLEED_PX = 100000;           // a wider bleed is a mistake in the file; far too large to make, but still a whole number
+
 // What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
 const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
 const STRIP = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
@@ -74,6 +82,8 @@ const NAME_EDGE = /^[ \t\u00a0]+|[ \t\u00a0]+$/g;               // what is strip
 const BLANK_EDGE = /^[ \t]+|[ \t]+$/g;                          // a line can be broken at these two only
 const WORD = /[^ \t]+[ \t]*|[ \t]+/g;
 const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
+
+const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
 
 // ---------- small helpers ----------
 /** The nearest whole number, exact halves up (half_up in Python). */
@@ -324,11 +334,93 @@ export function statPart(text) {
   return m ? Math.min(100, Math.max(0, Number(m[1].replace(",", ".")))) / 100 : null;
 }
 
-/** [width, height] of a card in pixels, at the layout's DPI or the one given. */
-export function cardPx(layout, dpi = null) {
+/** The width of the bleed in whole pixels, so that the card inside it is the card without bleed. */
+export const bleedPx = ({ size }, dpi = null) => halfUp(Math.min(MOST_BLEED_PX, size.bleed_mm / 25.4 * (dpi || size.dpi)));
+
+/** [width, height] of a card in pixels, at the layout's DPI or the one given; with `bleed` on every side. */
+export function cardPx(layout, dpi = null, { bleed = false } = {}) {
   const { size } = layout;
-  const at = dpi || size.dpi;
-  return [size.width_mm, size.height_mm].map((mm) => Math.max(1, halfUp(mm / 25.4 * at)));
+  const at = dpi || size.dpi, more = bleed ? 2 * bleedPx(layout, dpi) : 0;
+  return [size.width_mm, size.height_mm].map((mm) => Math.max(1, halfUp(mm / 25.4 * at)) + more);
+}
+
+// ---------- the edges of the card ----------
+/** Whether a field is turned by a quarter: its box then lies across, around the same middle. */
+export const liesAcross = (field) => Math.abs((own(field, "rotate") ?? 0) % 180) === 90;
+
+// Where a field ends up, as [left, top, right, bottom] in mm. Between quarter turns it is the box before the turn.
+function boxOnCard(field, { size }) {
+  const [x, y, w, h] = field.box;
+  const [left, top, right, bottom] = [x * size.width_mm, y * size.height_mm, (x + w) * size.width_mm, (y + h) * size.height_mm];
+  if (!liesAcross(field)) return [left, top, right, bottom];
+  const midX = (left + right) / 2, midY = (top + bottom) / 2, halfW = (bottom - top) / 2, halfH = (right - left) / 2;
+  return [midX - halfW, midY - halfH, midX + halfW, midY + halfH];
+}
+
+/** Whether the box of a text, text block, list or icons field is closer to the cut than the safe edge. */
+export function crossesSafeEdge(field, layout) {
+  if (!SAFE_KINDS.includes(own(field, "kind"))) return false;
+  const { width_mm, height_mm, safe_mm } = layout.size, [left, top, right, bottom] = boxOnCard(field, layout);
+  return Math.min(left, top, width_mm - right, height_mm - bottom) < safe_mm - HAIR_MM;
+}
+
+// ---------- units and own sizes ----------
+/** A typed number, with a decimal point or a decimal comma, or null. Spaces around it do not count. */
+export function parseNumber(text) {
+  const m = typeof text === "string" ? TYPED.exec(text) : null;
+  const value = m ? Number(m[1].replace(",", ".")) : NaN;
+  return Number.isFinite(value) ? value : null;
+}
+
+/** A length in "in" or "px" (at `dpi`) in millimetres. Any other unit is millimetres already. */
+export const toMm = (value, unit, dpi) => (unit === "in" ? value * 25.4 : unit === "px" ? value / dpi * 25.4 : value);
+
+/** Millimetres in a unit: whole pixels, inches and millimetres as they come. */
+export const fromMm = (mm, unit, dpi) => (unit === "in" ? mm / 25.4 : unit === "px" ? halfUp(mm / 25.4 * dpi) : mm);
+
+/** Whether both sides are numbers inside the limits of a size that is typed or kept. */
+export function sizeOk(widthMm, heightMm) {
+  const [low, high] = SIZE_LIMITS_MM;
+  return [widthMm, heightMm].every((side) => isNumber(side) && low <= side && side <= high);
+}
+
+function isSize(entry) {
+  const name = isDict(entry) ? own(entry, "name") : null;
+  return typeof name === "string" && strip(name) !== "" && !cutText(name, MOST_SIZE_NAME)[1] && !isSizeNameTaken(name)
+    && sizeOk(own(entry, "width_mm"), own(entry, "height_mm"));
+}
+
+/**
+ * The file of own sizes: { sizes: [{ name, width_mm, height_mm }, ...], problem }. What cannot be used is left out, and
+ * `problem` is a sentence that says so, else "". An empty text or null (there is no such file yet) holds no sizes.
+ */
+export function readSizes(raw) {
+  const refuse = (why) => ({ sizes: [], problem: `sizes.json cannot be read: ${why}.` });
+  if (typeof raw !== "string" || !strip(raw)) return { sizes: [], problem: "" };
+  let data;
+  try { data = loadJson(raw, "sizes.json"); } catch { return refuse("it is not valid JSON"); }
+  if (!isDict(data) || own(data, "format") !== SIZES_FORMAT || !Array.isArray(own(data, "sizes"))) {
+    return refuse("it is no list of card sizes");
+  }
+  if (isNumber(own(data, "version")) && data.version > FORMAT_VERSION) return refuse("it comes from a newer version of this pack");
+  const sizes = new Map();
+  let unusable = 0, twice = false;
+  for (const entry of data.sizes) {
+    if (!isSize(entry) || (!sizes.has(entry.name) && sizes.size >= MOST_SIZES)) { unusable++; continue; }
+    twice = twice || sizes.has(entry.name);
+    const { name, width_mm, height_mm } = entry;
+    sizes.set(name, { name, width_mm, height_mm });
+  }
+  const words = [];
+  if (unusable) words.push(`${unusable} ${unusable === 1 ? "entry" : "entries"} cannot be used and ${unusable === 1 ? "was" : "were"} left out`);
+  if (twice) words.push("of two sizes with one name the last one counts");
+  return { sizes: [...sizes.values()], problem: words.length ? `sizes.json: ${words.join(", and ")}.` : "" };
+}
+
+/** The text of the file of own sizes, in the order given. */
+export function writeSizes(sizes) {
+  const entries = sizes.map(({ name, width_mm, height_mm }) => ({ name, width_mm, height_mm }));
+  return JSON.stringify({ format: SIZES_FORMAT, version: FORMAT_VERSION, sizes: entries }, null, 2) + "\n";
 }
 
 // ---------- colours ----------
@@ -687,18 +779,20 @@ export const STANDARD_SIZES = [
 ];
 const round2 = (v) => Math.round(v * 100) / 100;
 
+const CUSTOM = "Custom";                // the name of a size that has none
+// The one of `sizes` that a layout has, by its name and its sides, turned or not, or null.
+const sizeAmong = (sizes, { size }) => sizes.find((s) => s.name === size.name
+  && ((s.width_mm === size.width_mm && s.height_mm === size.height_mm)
+    || (s.width_mm === size.height_mm && s.height_mm === size.width_mm))) ?? null;
+
 /** The standard size a layout has, turned or not, or null. */
-export function standardSize({ size }) {
-  return STANDARD_SIZES.find((s) => s.name === size.name
-    && ((s.width_mm === size.width_mm && s.height_mm === size.height_mm)
-      || (s.width_mm === size.height_mm && s.height_mm === size.width_mm))) ?? null;
-}
+export const standardSize = (layout) => sizeAmong(STANDARD_SIZES, layout);
 
 /** "Poker 63.5 x 88.9 mm". A standard name on a card of another size reads "Custom". */
 export function sizeLabel(layout) {
   const { size } = layout;
   const wrongName = STANDARD_SIZES.some((s) => s.name === size.name) && !standardSize(layout);
-  return `${(!wrongName && size.name) || "Custom"} ${round2(size.width_mm)} x ${round2(size.height_mm)} mm`;
+  return `${(!wrongName && size.name) || CUSTOM} ${round2(size.width_mm)} x ${round2(size.height_mm)} mm`;
 }
 
 /** A copy of the layout in a standard size; a card that lies on its side stays on its side. */
@@ -707,6 +801,35 @@ export function setStandardSize(layout, key) {
   const turned = layout.size.width_mm > layout.size.height_mm;
   return { ...layout, size: { ...layout.size, name, width_mm: turned ? long : short, height_mm: turned ? short : long } };
 }
+
+/** A copy of the layout with these sides, as a custom size. */
+export const setCustomSize = (layout, width_mm, height_mm) => setOwnSize(layout, { name: CUSTOM, width_mm, height_mm });
+
+/** A copy of the layout in one of "My sizes", with width and height as they were kept. */
+export function setOwnSize(layout, { name, width_mm, height_mm }) {
+  return { ...layout, size: { ...layout.size, name, width_mm, height_mm } };
+}
+
+/** The entry of the size list that a layout has: "p:<key>" of a standard size, "m:<name>" of one of `sizes`, or "custom". */
+export function sizeChoice(layout, sizes) {
+  const standard = standardSize(layout);
+  if (standard) return `p:${standard.key}`;
+  const mine = layout.size.name === CUSTOM ? null : sizeAmong(sizes, layout);
+  return mine ? `m:${mine.name}` : "custom";
+}
+
+/** `sizes` with one more; a size that has the name already is replaced. */
+export function addSize(sizes, name, width_mm, height_mm) {
+  const size = { name, width_mm, height_mm };
+  return sizes.some((s) => s.name === name) ? sizes.map((s) => (s.name === name ? size : s)) : [...sizes, size];
+}
+
+/** `sizes` without the one of a name. */
+export const removeSize = (sizes, name) => sizes.filter((s) => s.name !== name);
+
+/** Whether a name means a standard size or "Custom", so that no own size can have it. */
+export const isSizeNameTaken = (name) => [CUSTOM, ...STANDARD_SIZES.map((s) => s.name)]
+  .some((taken) => taken.toLowerCase() === name.toLowerCase());
 
 /** A copy of the layout with width and height swapped. The boxes are parts of the card and stay as they are. */
 export function turnCard(layout) {
