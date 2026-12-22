@@ -102,6 +102,7 @@ const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
 const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
 export const MOST_QUOTED = 60;          // characters of a cell or a name that a sentence shows
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;    // no folder can have such a name on Windows
 const SUBFOLDER = /^itl_cards\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}$/;
 const RUN = /[0-9]+|[^0-9]+/g;
 const BRACES = /\{([^{}]*)\}/g;         // finds the icons of a long text in one pass
@@ -1312,15 +1313,16 @@ function shortHash(text) {
 }
 
 /**
- * The place of a deck's folder in ComfyUI's input folder. Only plain letters, digits, _ and - stay in the two names; a name
- * that is changed by that gets a hash of the full one, so that two names that become the same do not share a place.
+ * The place in ComfyUI's input folder for the copies of a deck's folder; `part` is the column it is for, or "icons", so that
+ * two folders of one name do not share a place. Only plain letters, digits, _ and - stay in the two names. One that is
+ * changed by that, or that Windows keeps for a device, gets a hash of the full name.
  */
-export function pictureSubfolder(deckName, folderName) {
-  const part = (name) => {
+export function pictureSubfolder(deckName, part, folderName) {
+  const clean = (name) => {
     const plain = name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-    return plain && plain === name ? plain : `${plain || "x"}-${shortHash(name)}`;
+    return plain && plain === name && !DEVICE_NAME.test(plain) ? plain : `${plain || "x"}-${shortHash(name)}`;
   };
-  return `itl_cards/${part(deckName)}/${part(folderName)}`;
+  return `itl_cards/${clean(deckName)}/${clean(`${part}-${folderName}`)}`;
 }
 
 /** How many names a list of files has more than once, whatever their endings are: only the first of each can be found. */

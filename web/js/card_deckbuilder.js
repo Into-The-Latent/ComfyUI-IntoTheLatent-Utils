@@ -831,7 +831,7 @@ class DeckEditor {
   async chooseFolder(column) {
     const { deck } = this, picked = await this.askFolder();
     if (!picked || deck !== this.deck) return;
-    const subfolder = C.pictureSubfolder(this.placeName(), picked.folder);
+    const subfolder = C.pictureSubfolder(this.placeName(), column, picked.folder);
     await rememberFolder(subfolder, picked.handle);
     await this.bringIn(deck, column, picked.files, { folder: picked.folder, subfolder });
   }
@@ -852,7 +852,7 @@ class DeckEditor {
     const { deck } = this, picked = await pickFiles();
     if (!picked.length || deck !== this.deck) return;
     const folder = column === "frame" ? "frames" : column;
-    const place = partOf(deck, column) ?? { folder, subfolder: C.pictureSubfolder(this.placeName(), folder) };
+    const place = partOf(deck, column) ?? { folder, subfolder: C.pictureSubfolder(this.placeName(), column, folder) };
     await this.bringIn(deck, column, picked, place, { isWhole: false });
   }
 
