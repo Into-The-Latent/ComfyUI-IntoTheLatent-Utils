@@ -109,7 +109,7 @@ Open a starter, move its boxes, add fields, and save the layout as a JSON file. 
 ITL Card Composer, which makes the finished cards.""",
             inputs=[
                 io.String.Input(
-                    "layout_json", default=_read_file("layouts", DEFAULT_STARTER),
+                    "layout_json", default=_read_file("layouts", DEFAULT_STARTER), socketless=True, advanced=True,
                     tooltip="The layout as JSON. Hidden in the UI and kept in sync by the editor.",
                 ),
             ],

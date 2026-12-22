@@ -531,7 +531,7 @@ export function fileBar(opts) {
   button("Save as\u2026", "Write it under another name", saveAs);
   const importButton = button("Import" + many(opts.importers), "Read a file from anywhere on this computer", (b) => choose(b, opts.importers, importWith));
   button("Export" + many(opts.exporters), "Download it as a file", (b) => choose(b, opts.exporters, exportWith));
-  button("{ } JSON", "Show the file as text", () => showText(`The ${label} file`, path(name), opts.current()));
+  button("{ } JSON", "Show the file as text", () => showText(`The ${label} file`, origin === "mine" ? path(name) : `${name}.json`, opts.current()));
   refresh();
 
   return { el: bar, name: () => name, setName, refresh, reload };

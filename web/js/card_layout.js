@@ -443,10 +443,10 @@ class LayoutEditor {
     this.card.classList.toggle("flat", this.flat);
     this.sampleNo.textContent = `${Math.min(index, cards.length - 1) + 1} of ${cards.length}`;
     const found = drawCard(this.draft, layout, filledCard(layout, card), width, samplePictures);
-    // A column that only shows its own name is no picture, no icon and no number: that is no mistake of the layout.
+    // A column that only shows its own name is no picture, no icon and no number, and may not fit: no mistake of the layout.
     const named = new Set(layout.fields.filter((f) => !C.layoutColumns({ fields: [f] }).some((c) => Object.hasOwn(card, c)))
       .map((f) => f.name || f.label || f.takes || f.kind));
-    const wrong = found.filter((w) => !named.has(w.field) || w.kind === "font" || /too long|shrink|outside/.test(w.message));
+    const wrong = found.filter((w) => !named.has(w.field) || w.kind === "font" || w.message.includes("outside"));
     this.warnings.textContent = wrong.length ? `\u26a0 ${wrong[0].message}${wrong.length > 1 ? ` (and ${wrong.length - 1} more)` : ""}` : "";
     this.warnings.title = wrong.map((w) => w.message).join("\n");
     this.drawBoxes();

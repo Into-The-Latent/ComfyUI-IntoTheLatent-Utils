@@ -112,7 +112,7 @@ function asText(value) {
 
 function loadJson(raw, what) {
   try { return JSON.parse(raw.replace(/^\ufeff+/, "")); } catch (e) {
-    throw new Refused(`${what} is not valid JSON: ${e.message}`);
+    throw new Refused(`${what} is not valid JSON: ${e.message}.`);
   }
 }
 
