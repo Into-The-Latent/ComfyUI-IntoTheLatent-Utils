@@ -9,11 +9,14 @@ import { isSafeName, safeName, sameJson } from "./card_core.js";
 const { app } = window.comfyAPI.app;
 
 // ---------- elements and styles ----------
+/** Anything that comes from a file as text for the page. An object is none: it may not even let itself be turned into one. */
+export const textOf = (value) => (["string", "number", "boolean"].includes(typeof value) ? String(value) : "");
+
 export function el(tag, cls, text, title) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  if (title) e.title = title;
+  if (text != null) e.textContent = textOf(text);
+  if (title) e.title = textOf(title);
   if (tag === "button") e.type = "button";
   return e;
 }
@@ -325,7 +328,8 @@ function recalled(state) {
  *   current        () => the JSON text in the node now
  *   open           (text, name, origin) => void; origin: "starter" | "mine" | "import" | "new"
  *   blank          () => the JSON text New makes
- *   describe       (text) => the small second line in the Open list
+ *   describe       (text) => the small second line in the Open list; throws an Error with a sentence for a text that is no
+ *                  such file, and the list then says that it cannot be read
  *   preview        (text, element) => void, draws the small picture of an entry; optional
  *   importers      [{ label, hint, accept, read: (text, fileName) => ({ ok, text, name, error }) }]. The first one reads
  *                  the files the bar saves: nothing it refuses is opened or saved.
@@ -448,12 +452,14 @@ export function fileBar(opts) {
     const row = el("div", "itl-card-item" + (item.name === name && itemOrigin === origin ? " on" : ""));
     const words = el("div", "itl-card-item-text");
     row.tabIndex = 0;
+    let about = "cannot be read", problem = item.text === null ? item.error : "";
+    if (!problem) try { about = opts.describe(item.text); } catch (e) { problem = e.message; }
     if (opts.preview) {
       const pic = el("div", "itl-card-item-pic");
       row.append(pic);
-      if (item.text !== null) Promise.resolve().then(() => opts.preview(item.text, pic)).catch(() => {});
+      if (!problem) Promise.resolve().then(() => opts.preview(item.text, pic)).catch(() => {});
     }
-    words.append(el("b", "", `${item.name}.json`), el("span", "", item.text === null ? "cannot be read" : opts.describe(item.text)));
+    words.append(el("b", "", `${item.name}.json`), el("span", "", about, problem));
     row.append(words);
     const choose = async () => {
       pop().close();

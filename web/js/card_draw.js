@@ -21,6 +21,8 @@ const LIST_COLS = [0.3, 0.5, 0.2];
 const WORD_KINDS = ["text", "textblock", "icons", "statbar", "list"];
 const DISC_DARK = "#2a1d10", DISC_LIGHT = "#d9ccb0";
 const MAX_FIELD_AREA = 16;
+const BLOCK_STEP = 0.25;                // between two sizes of a text block that are tried
+const MOST_TRIES = 4000 / BLOCK_STEP + 2;                   // every size of the largest `max` a layout can have
 const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
 
 const NARROWER = 0.01;                  // of the box width, on each side of a text: the draft's reserve
@@ -292,19 +294,21 @@ class Draft {
   // that are too wide broken between their parts. Gives the size, or null when nothing fits (it is at its smallest).
   fitBlock(block, groups, room, high) {
     const f = this.field, most = f.max ?? 30, low = f.min ?? Math.min(14, most), top = Math.max(most, low);
-    const step = 0.25, all = groups.flat().map((g) => g.box);
+    const step = BLOCK_STEP, all = groups.flat().map((g) => g.box);
     const width = (node) => node.getBoundingClientRect().width / this.scale;
     const setSize = (px) => { block.style.fontSize = this.px(px); };
-    const first = Math.max(0, Math.floor((top - high / C.LINE_HEIGHT) / step) - 1);
+    // From just above the size at which one line alone fills the box, never above the box height, and never without end.
+    const first = Math.max(0, Math.floor((top - high / C.LINE_HEIGHT) / step) - 1, Math.ceil((top - high) / step));
     const search = (isWideEnough) => {
-      for (let tries = first; ; tries++) {
-        const px = Math.max(low, top - tries * step);
+      for (let tries = 0; tries < MOST_TRIES; tries++) {
+        const px = Math.max(low, top - (first + tries) * step);
         if (isWideEnough(px)) {
           setSize(px);
           if (block.getBoundingClientRect().height <= high * this.scale + 0.25) return px;
         }
-        if (px <= low) return null;
+        if (px <= low) break;
       }
+      return null;
     };
     setSize(100);                       // widths grow with the size, so one look at them is enough
     const wide = all.map((box) => width(box) / 100), widest = Math.max(...wide);
@@ -397,6 +401,11 @@ class Draft {
       if (cells.slice(3).some(Boolean)) this.warnText("has a row with more than three cells");
       const units = C.wordGroups(C.parseRuns(cells[0])).flat(), room = cols[0] * w * (1 - 2 * NARROWER);
       let size = px;
+      const wide = C.lineWidth(units, px, measure);
+      if (wide > room) {                                    // widths grow with the size: go to just above the one that fits
+        const fits = Math.max(C.SMALLEST_LINE_PX, px * room / wide);
+        size -= Math.max(0, Math.floor((px - fits) / 0.5) - 1) * 0.5;
+      }
       while (size > C.SMALLEST_LINE_PX && C.lineWidth(units, size, measure) > room) size -= 0.5;
       if (C.lineWidth(units, size, measure) > room) this.warnText("is too long for its box");
       else if (size < px * 0.5) this.warnText("had to shrink a lot");

@@ -117,6 +117,40 @@ t("a wrong value in a field names the field and the key", () => {
     background: "linear-gradient(#fff, #000)" }).ok);
 });
 
+t("a wrong value outside the fields is named", () => {
+  for (const c of CASES.layout_errors_top) {
+    const r = C.readLayout({ ...layoutWith({}), ...c.change });
+    assert.equal(r.ok, false, JSON.stringify(c));
+    for (const word of c.words) assert.ok(r.error.includes(word), `${JSON.stringify(c)}: ${r.error}`);
+  }
+});
+
+t("where a problem is uses texts only", () => {
+  for (const [field, words] of [[{ name: { toString: 1 } }, 'field 2 (name): "name" must be a text.'],
+    [{ name: 5, takes: null }, 'field 2 (text): "name" must be a text.'], [{ takes: 5 }, 'field 2 (text): "takes" must be a text.'],
+    [{ name: "Rules", max: 4001 }, 'field 2 (Rules): "max" must be above 0 and at most 4000.']]) {
+    assert.equal(C.readLayout(layoutWith(field)).error, `The card layout has a problem in ${words}`);
+  }
+});
+
+t("the largest sizes are read", () => {
+  const { size } = C.readLayout({ ...layoutWith({ max: 4000, min: 4000 }), size: { width_mm: 2000, height_mm: 2000, dpi: 2400, name: null } }).layout;
+  assert.deepEqual([size.width_mm, size.height_mm, size.dpi], [2000, 2000, 2400]);
+});
+
+t("NaN and Infinity are no JSON", () => {
+  for (const word of ["NaN", "Infinity", "-Infinity"]) {
+    assert.match(C.readLayout(`{"format": "itl-card-layout", "size": {"width_mm": ${word}, "height_mm": 88.9}, "fields": []}`).error, /The card layout is not valid JSON/);
+    assert.match(C.readDeck(`[{"power": ${word}}]`).error, /The deck is not valid JSON/);
+  }
+});
+
+t("fitting a line does not walk", () => {
+  let calls = 0;
+  assert.deepEqual(C.fitLine("aaaaaaaaaa", 100, 1000000, (...a) => { calls++; return halfEm(...a); }), [20, true]);
+  assert.ok(calls < 100, String(calls));
+});
+
 t("stats, labels, rounding, filled fields", () => {
   assert.deepEqual(["88", " 12 ", "7,5", "7.5", "0", "150", "-3"].map(C.statPart), [0.88, 0.12, 0.075, 0.075, 0, 1, 0]);
   assert.deepEqual(["", "strong", "88%", "88/100", "1e3", "nan", "1.2.3"].map(C.statPart), Array(7).fill(null));

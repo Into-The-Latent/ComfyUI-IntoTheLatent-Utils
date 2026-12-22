@@ -22,17 +22,20 @@ export const SMALLEST_LINE_PX = 4;      // a single line is never set smaller
 
 // The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 const NUMBER_KEYS = ["weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate"];
-const TEXT_KEYS = ["takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border"];
+const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border"];
 const BY_KEYS = ["colorBy", "fillBy"];
 const COLOUR_KEYS = ["color", "line", "border", "colorBy"];     // read by parseColour
 const FILL_KEYS = ["fill", "fillBy"];                           // read by parseFill
 const FROM_0 = ["0 or more", (v) => v >= 0];
-const ABOVE_0 = ["above 0", (v) => v > 0];
+const TEXT_SIZE = ["above 0 and at most 4000", (v) => v > 0 && v <= 4000];     // far more than the largest card can hold
 const RANGES = {
   scale: ["above 0 and at most 2 - it is the text size as a part of the box height", (v) => v > 0 && v <= 2],
   weight: ["from 1 to 1000", (v) => v >= 1 && v <= 1000],
-  max: ABOVE_0, min: ABOVE_0, lineW: FROM_0, borderW: FROM_0, radius: FROM_0,
+  max: TEXT_SIZE, min: TEXT_SIZE, lineW: FROM_0, borderW: FROM_0, radius: FROM_0,
 };
+
+const MOST_MM = 2000;                   // the longest side of a card
+const MOST_DPI = 2400;
 
 // What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
 const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
@@ -129,16 +132,23 @@ function readSize(raw) {
   const size = isDict(raw) ? raw : {};
   const out = { ...size };
   for (const key of ["width_mm", "height_mm"]) {
-    if (!isNumber(own(size, key)) || size[key] <= 0) {
-      throw new Refused(`The size of the card layout needs "${key}", a number above 0.`);
+    if (!isNumber(own(size, key)) || size[key] <= 0 || size[key] > MOST_MM) {
+      throw new Refused(`The size of the card layout needs "${key}", a number above 0 and at most ${MOST_MM}.`);
     }
   }
   for (const [key, standard] of [["dpi", 300], ["corner_mm", 3], ["bleed_mm", 3], ["safe_mm", 3]]) {
     const value = own(size, key) ?? standard;
-    if (!isNumber(value) || value < 0 || (key === "dpi" && value === 0)) {
+    if (!isNumber(value) || value < 0) {
       throw new Refused(`The size of the card layout has a "${key}" that is not a usable number.`);
     }
+    if (key === "dpi" && (value === 0 || value > MOST_DPI)) {
+      throw new Refused(`The "dpi" in the size of the card layout must be above 0 and at most ${MOST_DPI}.`);
+    }
     out[key] = value;
+  }
+  const name = own(size, "name");
+  if (name != null && typeof name !== "string") {
+    throw new Refused('The card layout has a problem in its size: "name" must be a text.');
   }
   return out;
 }
@@ -174,7 +184,7 @@ function checkField(field, index) {
   if (!isDict(field)) refuse("a field must be an object.");
   const kind = own(field, "kind");
   if (!KINDS.includes(kind)) refuse(`the kind "${shownValue(kind)}" is not known (known: ${KINDS.join(", ")}).`);
-  where = `${where} (${shownValue([own(field, "name"), own(field, "takes"), kind].find(isSet))})`;
+  where = `${where} (${[own(field, "name"), own(field, "takes")].find((v) => v && typeof v === "string") ?? kind})`;
   const box = own(field, "box");
   if (!Array.isArray(box) || box.length !== 4 || !box.every(isNumber)) {
     refuse('"box" must be four numbers, x, y, width and height as parts of the card.');
@@ -444,6 +454,16 @@ export function splitParagraphs(text) {
 /** [px, shrunk a lot]: the size at which one line fits `width`, at most `startPx`. */
 export function fitLine(text, width, startPx, measure) {
   let px = startPx;
+  if (px > SMALLEST_LINE_PX) {
+    const first = measure("text", text, px);
+    if (first > width) {
+      if (width <= 0) px = SMALLEST_LINE_PX;
+      else {                            // widths grow with the size: a quarter above the size that would fit
+        const skip = Math.floor((px - px * width / first * 1.25) / 0.5);
+        if (skip > 0) px = Math.max(SMALLEST_LINE_PX, px - skip * 0.5);
+      }
+    }
+  }
   while (px > SMALLEST_LINE_PX && measure("text", text, px) > width) px = Math.max(SMALLEST_LINE_PX, px - 0.5);
   return [px, px < startPx * 0.5];
 }

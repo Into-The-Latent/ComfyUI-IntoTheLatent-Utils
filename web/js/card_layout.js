@@ -125,7 +125,7 @@ const number = (text) => (/^\s*-?(\d+([.,]\d*)?|[.,]\d+)\s*$/.test(text) ? Numbe
 // ---------- a layout file in the lists of the file bar ----------
 function describeLayout(text) {
   const read = C.readLayout(text);
-  if (!read.ok) return read.error;
+  if (!read.ok) throw new Error(read.error);
   const count = read.layout.fields.length;
   return `${C.sizeLabel(read.layout)} \u00b7 ${count} field${count === 1 ? "" : "s"}`;
 }

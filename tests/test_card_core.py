@@ -271,6 +271,49 @@ def test_a_wrong_value_in_a_field_names_the_field_and_the_key(case):
     assert all(w in str(e.value) for w in case["words"]), str(e.value)
 
 
+@pytest.mark.parametrize("case", CASES["layout_errors_top"], ids=lambda case: json.dumps(case["change"]))
+def test_a_wrong_value_outside_the_fields_is_named(case):
+    with pytest.raises(ValueError) as e:
+        C.read_layout({**_layout_with(), **case["change"]})
+    assert all(w in str(e.value) for w in case["words"]), str(e.value)
+
+
+def test_where_a_problem_is_uses_texts_only():
+    # the same sentences as in tests/js/card_core.check.mjs, whatever the name of the field is
+    for field, words in [({"name": {"toString": 1}}, 'field 2 (name): "name" must be a text.'),
+                         ({"name": 5, "takes": None}, 'field 2 (text): "name" must be a text.'),
+                         ({"takes": 5}, 'field 2 (text): "takes" must be a text.'),
+                         ({"name": "Rules", "max": 4001}, 'field 2 (Rules): "max" must be above 0 and at most 4000.')]:
+        with pytest.raises(ValueError) as e:
+            C.read_layout(_layout_with(**field))
+        assert str(e.value) == f"The card layout has a problem in {words}"
+
+
+def test_the_largest_sizes_are_read():
+    size = {"width_mm": 2000, "height_mm": 2000, "dpi": 2400, "name": None}
+    layout = C.read_layout({**_layout_with(max=4000, min=4000), "size": size})
+    assert (layout["size"]["width_mm"], layout["size"]["height_mm"], layout["size"]["dpi"]) == (2000, 2000, 2400)
+
+
+@pytest.mark.parametrize("word", ["NaN", "Infinity", "-Infinity"])
+def test_nan_and_infinity_are_no_json(word):
+    with pytest.raises(ValueError, match="The card layout is not valid JSON"):
+        C.read_layout('{"format": "itl-card-layout", "size": {"width_mm": %s, "height_mm": 88.9}, "fields": []}' % word)
+    with pytest.raises(ValueError, match="The deck is not valid JSON"):
+        C.read_deck('[{"power": %s}]' % word)
+
+
+def test_fitting_a_line_does_not_walk():
+    calls = []
+
+    def counting(kind, text, px):
+        calls.append(px)
+        return half_em(kind, text, px)
+
+    assert C.fit_line("aaaaaaaaaa", 100, 1000000, counting) == (20.0, True)
+    assert len(calls) < 100
+
+
 def test_a_wrong_background_is_a_sentence():
     with pytest.raises(ValueError, match="background"):
         C.read_layout({**_layout_with(), "background": "white"})
