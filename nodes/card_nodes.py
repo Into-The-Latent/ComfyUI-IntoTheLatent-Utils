@@ -23,6 +23,7 @@ from .card_draw import CARDS_DIR, Pictures, render_card, report_lines
 DEFAULT_STARTER = "creature-duel"
 DPI_OF_LAYOUT = "as in the layout"
 SQUARE, ROUND = "square", "round, see-through"
+CUT, BLEED = "cut size", "with bleed"
 MAX_GB = 4                          # of the picture batch; more would fill the memory before a card is seen
 
 
@@ -169,6 +170,11 @@ Cards are made by a run and by nothing else.""",
                     "corners", options=[SQUARE, ROUND], default=SQUARE,
                     tooltip="Square, or cut round with the corner radius of the layout (see mask).",
                 ),
+                io.Combo.Input(
+                    "edge", options=[CUT, BLEED], default=CUT,
+                    tooltip="With bleed, the card is bigger by the bleed of the layout on every side: what reaches an "
+                            "edge of the card runs on into it. For a print shop that cuts the cards.",
+                ),
             ],
             outputs=[
                 io.Image.Output(display_name="cards", tooltip="All cards as one batch."),
@@ -181,10 +187,10 @@ Cards are made by a run and by nothing else.""",
 
     @classmethod
     def execute(cls, starter=DEFAULT_STARTER, layout=None, deck="", art=None, frame=None, dpi=DPI_OF_LAYOUT,
-                corners=SQUARE) -> io.NodeOutput:
+                corners=SQUARE, edge=CUT) -> io.NodeOutput:
         lay, cards = _read_inputs(starter, layout, deck)
         dpi = None if dpi == DPI_OF_LAYOUT else int(dpi)
-        width, height = card_px(lay, dpi)
+        width, height = card_px(lay, dpi, bleed=edge == BLEED)
         _check_memory(len(cards), width, height)
         arts = _wired_pictures("art", art, len(cards))
         frames = _wired_pictures("frame", frame, len(cards))
@@ -197,7 +203,8 @@ Cards are made by a run and by nothing else.""",
         for i, card in enumerate(cards):
             comfy.model_management.throw_exception_if_processing_interrupted()
             pictures.wired = {"art": arts[i], "frame": frames[i]}
-            picture, found = render_card(lay, card, pictures, dpi=dpi, corners="round" if corners == ROUND else "square")
+            picture, found = render_card(lay, card, pictures, dpi=dpi, corners="round" if corners == ROUND else "square",
+                                         edge="bleed" if edge == BLEED else "cut")
             pixels = torch.from_numpy(np.array(picture, dtype=np.float32) / 255.0)
             batch[i], mask[i] = pixels[..., :3], pixels[..., 3]
             made.append(picture)
@@ -208,9 +215,9 @@ Cards are made by a run and by nothing else.""",
 
     @classmethod
     def fingerprint_inputs(cls, starter=DEFAULT_STARTER, layout=None, deck="", art=None, frame=None,
-                           dpi=DPI_OF_LAYOUT, corners=SQUARE):
+                           dpi=DPI_OF_LAYOUT, corners=SQUARE, edge=CUT):
         # Wired inputs are not known yet when ComfyUI asks (they are None then); it re-runs the node by
         # itself when what is behind the wire changes.
-        parts = [starter, layout or "", deck or "", dpi, corners]
+        parts = [starter, layout or "", deck or "", dpi, corners, edge]
         parts += ["" if p is None else f"{tuple(p.shape)}:{float(p.sum())}" for p in (art, frame)]
         return hashlib.sha256("\0".join(map(str, parts)).encode("utf-8")).hexdigest()

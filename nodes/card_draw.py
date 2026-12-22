@@ -252,13 +252,15 @@ def _list_cols(field):
 class _Card:
     """Draws the fields of one card. Each ``draw_<kind>`` returns a layer and how far it reaches out of the box."""
 
-    def __init__(self, layout, card, pictures, dpi, font_dirs):
+    def __init__(self, layout, card, pictures, dpi, font_dirs, with_bleed=False):
         self.layout, self.card, self.pictures = layout, card, pictures
-        self.size = core.card_px(layout, dpi)
+        self.size = core.card_px(layout, dpi)                   # of the card as it is cut, also with bleed
+        self.bleed = core.bleed_px(layout, dpi) if with_bleed else 0
         self.k = (dpi or layout["size"]["dpi"]) / 300           # sizes inside a field are given for 300 dpi
         self.fonts = Fonts(layout, font_dirs)
         self.warnings = []
         self.field = {}
+        self.reached = set()                                    # the edges of the card that something is drawn at
 
     # ----- helpers -----
     def warn(self, kind, message):
@@ -564,6 +566,17 @@ class _Card:
         return layer, 0
 
     # ----- the whole card -----
+    def into_bleed(self, left, top, w, h, sides):
+        """The box of the field in pixels, widened by the bleed at ``sides``: the edges it reaches on the card."""
+        def lie_across(left, top, w, h):                                # a quarter turn, and the same way back
+            return left + round((w - h) / 2), top + round((h - w) / 2), h, w
+
+        box = lie_across(left, top, w, h) if core.lies_across(self.field) else (left, top, w, h)
+        before = [self.bleed if side in sides else 0 for side in ("left", "top")]
+        behind = [self.bleed if side in sides else 0 for side in ("right", "bottom")]
+        box = (box[0] - before[0], box[1] - before[1], box[2] + before[0] + behind[0], box[3] + before[1] + behind[1])
+        return lie_across(*box) if core.lies_across(self.field) else box
+
     def draw_field(self, canvas, field):
         self.field = field
         x, y, w, h = field["box"]
@@ -578,41 +591,63 @@ class _Card:
         if right <= left or bottom <= top:
             self.warn_no_room()
             return
-        layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
+        w, h = right - left, bottom - top
+        sides = core.edge_sides(field, self.layout) if self.bleed else set()
+        if sides:
+            left, top, w, h = self.into_bleed(left, top, w, h, sides)
+        layer, out = getattr(self, "draw_" + field["kind"])(w, h)
         if layer is None:
             return
+        if sides and layer.getchannel("A").getbbox():                   # a shape without a fill, or no words: nothing is there
+            self.reached |= sides
         turn = _number(field, "rotate", 0) % 360
         if turn:
             layer = layer.rotate(-turn, Image.BICUBIC, expand=True)
-            left += round((right - left - layer.width) / 2)
-            top += round((bottom - top - layer.height) / 2)
+            left += round((w - layer.width) / 2)
+            top += round((h - layer.height) / 2)
         else:
             left, top = left - out, top - out
         if left >= self.size[0] or top >= self.size[1] or left + layer.width <= 0 or top + layer.height <= 0:
-            self.warn_outside()                                         # where it ends up, turned or not
-            return
-        _over(canvas, layer, left, top)
+            self.warn_outside()                                         # where it ends up, turned or not; the bleed is cut off
+        _over(canvas, layer, left + self.bleed, top + self.bleed)
+
+    def background(self):
+        """The background of the card. In the bleed it goes on with the colours it has at the edge."""
+        layer = _fill_layer(*self.size, self.layout["background"])
+        if not self.bleed:
+            return layer
+        around = (self.bleed, self.bleed)
+        return Image.fromarray(np.pad(np.asarray(layer), (around, around, (0, 0)), mode="edge"))
 
     def draw(self, corners):
-        canvas = Image.new("RGBA", self.size, (255, 255, 255, 255))
-        canvas.alpha_composite(_fill_layer(*self.size, self.layout["background"]))
+        background = self.background()
+        canvas = Image.new("RGBA", background.size, (255, 255, 255, 255))
+        canvas.alpha_composite(background)
         for field in self.layout["fields"]:
             if core.field_shown(field, self.card):
                 self.draw_field(canvas, field)
+        for side in ("left", "top", "right", "bottom"):
+            if self.bleed and side not in self.reached:
+                self.warnings.append({"field": "background", "kind": "bleed", "message":
+                                      f"nothing reaches the {side} edge, so the bleed there is the background colour"})
         if corners == "round":
             radius = self.layout["size"]["corner_mm"] / 25.4 * self.k * 300
             canvas.putalpha(_round_mask(*self.size, radius))
         return canvas
 
 
-def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None):
+def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None, edge="cut"):
     """Draw one card. Returns the RGBA picture and what is wrong with it.
 
     ``layout`` comes from ``read_layout``, ``pictures`` is a ``Pictures``. ``corners="round"`` cuts the
-    card with the layout's corner radius. A warning is ``{"field", "kind", "message"}`` with the kinds
-    text, picture, icon and font; the card is made anyway.
+    card with the layout's corner radius. ``edge="bleed"`` adds the layout's bleed on every side: the card of
+    cut size lies in the middle, and a field that reaches an edge of it is stretched into the bleed there.
+    A warning is ``{"field", "kind", "message"}`` with the kinds text, picture, icon, font and bleed; the
+    card is made anyway.
     """
-    job = _Card(layout, card, pictures, dpi, font_dirs or [os.path.join(CARDS_DIR, "fonts")])
+    if edge == "bleed" and corners == "round":
+        raise ValueError('A card with bleed is cut later, so it has square corners. Choose "square", or make it at cut size.')
+    job = _Card(layout, card, pictures, dpi, font_dirs or [os.path.join(CARDS_DIR, "fonts")], with_bleed=edge == "bleed")
     return job.draw(corners), job.warnings
 
 

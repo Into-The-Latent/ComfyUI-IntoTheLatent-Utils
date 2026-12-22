@@ -469,3 +469,32 @@ def test_the_text_of_the_sizes_file():
   ]
 }
 """
+
+
+def test_which_edges_a_field_reaches():
+    lay = _layout("creature-duel")                                   # 63.5 x 88.9 mm
+    assert C.edge_sides({"box": [0, 0, 1, 1]}, lay) == {"left", "top", "right", "bottom"}
+    assert C.edge_sides({"box": [0, 0, 1, 0.5]}, lay) == {"left", "top", "right"}
+    assert C.edge_sides({"box": [0.005, 0.1, 0.5, 0.5]}, lay) == {"left"}     # 0.3 mm from the edge counts
+    assert C.edge_sides({"box": [0.01, 0.1, 0.5, 0.5]}, lay) == set()         # 0.6 mm does not
+
+
+def test_text_over_the_safe_edge():
+    lay = _layout("creature-duel")                                   # safe edge 3 mm = 4.7 % of the width
+    assert C.crosses_safe_edge({"kind": "text", "box": [0.02, 0.5, 0.5, 0.1]}, lay)
+    assert not C.crosses_safe_edge({"kind": "text", "box": [0.085, 0.05, 0.56, 0.06]}, lay)
+    assert not C.crosses_safe_edge({"kind": "shape", "box": [0, 0, 1, 1]}, lay)       # only text, text blocks, lists and icons count
+
+
+@pytest.mark.parametrize("case", CASES["edges"], ids=lambda case: json.dumps(case["field"]))
+def test_edges_and_safe_edge_as_in_the_browser(case):
+    lay = _layout("creature-duel")
+    lay["size"].update(case["size"])
+    assert sorted(C.edge_sides(case["field"], lay)) == case["sides"]
+    assert C.crosses_safe_edge(case["field"], lay) is case["crosses"]
+
+
+def test_no_text_of_a_starter_crosses_the_safe_edge():
+    for name in STARTERS:
+        lay = _layout(name)
+        assert not [f for f in lay["fields"] if C.crosses_safe_edge(f, lay)], name
