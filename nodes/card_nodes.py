@@ -172,8 +172,8 @@ Cards are made by a run and by nothing else.""",
                 ),
                 io.Combo.Input(
                     "edge", options=[CUT, BLEED], default=CUT,
-                    tooltip="With bleed, the card is bigger by the bleed of the layout on every side: what reaches an "
-                            "edge of the card runs on into it. For a print shop that cuts the cards.",
+                    tooltip="With bleed, the card is bigger by the bleed of the layout on every side: the same card, with "
+                            "its own edge mirrored outwards. For a print shop that cuts the cards.",
                 ),
             ],
             outputs=[
