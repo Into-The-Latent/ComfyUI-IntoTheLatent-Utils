@@ -1,0 +1,123 @@
+# Milestone "Card Maker": a whole deck of cards made in ComfyUI
+
+Proposed on 2026-12-22 from mock-up 3. Not approved yet: nothing is built before the owner says so.
+
+## Goal
+You draw a card layout once, type your cards into a table, and one run makes the whole deck: the art, the icons and the
+frame come from the image nodes you already use, and every word is set in a font. A changed word redoes one card in
+about 2 seconds, and no picture is made again. The layout is a list of fields you add yourself, so the same nodes make
+a creature duel, an oracle deck, a stat battle, a quiz or a monster game.
+
+Why it is worth building (research of 2026-12-17): no ComfyUI node makes a card from a layout and editable card data.
+The card nodes that exist stamp one fixed frame or copy one published game. Card tools outside ComfyUI (nanDECK,
+Dextrous, Component Studio) merge a sheet into a template but have no AI, and the online AI card makers let the AI draw
+the text, which cannot be corrected and differs from card to card.
+
+## What the owner asked for on 2026-12-22
+
+| Wish | Where it lands |
+|---|---|
+| Card layouts are stored as JSON files | Issue 1 (the file format), issue 2 (New, Open, Save, Save as, Import, Export) |
+| A custom card size, and own sizes that can be kept and removed again | Issue 3 |
+| The deck is saved as a JSON file | Issue 4 |
+| A folder to choose the art from | Issue 5 |
+| A button on top, "How to support me" (named the most important point) | Issue 1: it ships with the first node and sits on every card node from then on |
+| "A good concept, but it feels incomplete" | Table view and CSV (4), the deck check and the report (6), the print sheet (7), the frame from the layout (8), the example workflow in numbered steps (9), own fonts (10) |
+
+## The nodes
+Category `Into The Latent/cards`. All four are schema nodes (`io.ComfyNode`), as the rest of the pack.
+
+| Node | Id | Takes | Gives |
+|---|---|---|---|
+| ITL Card Layout | `ITLCardLayout` | nothing | `layout` (STRING), from issue 8 also `sketch` (IMAGE) and `frame_boxes` (STRING) |
+| ITL Card Deck | `ITLCardDeck` | `layout`, optional `json_in` | `deck` (STRING), `count` (INT) |
+| ITL Card Composer | `ITLCardComposer` | `layout`, `deck`, optional `art` and `frame` (IMAGE) | `cards` (IMAGE), `mask`, `report`, from issue 6 also `filenames` |
+| ITL Card Print Sheet | `ITLCardPrintSheet` | `cards`, `layout`, optional `deck` and `back` | `pages` (IMAGE), `pdf` (STRING) |
+
+`layout` and `deck` travel as JSON text on purpose: a text node or a language model can feed a deck, and the formats are
+documented.
+
+## The issues, in build order
+One issue is one pull request. After each one there is something to use and to judge on screen.
+
+| # | Issue | Needs | What you can do afterwards |
+|---|---|---|---|
+| 1 | [Card Composer: a card from a layout file](2026-12-22-card-maker-1-composer.md) | nothing | Run a workflow and get a finished card from each of the five starter layouts. The support button is on the node. |
+| 2 | [Card Layout: draw the layout, keep it as a JSON file](2026-12-22-card-maker-2-layout-editor.md) | 1 | Drag boxes, add fields, save, open, import and export layouts. |
+| 3 | [Card size: your own sizes, bleed and safe edge](2026-12-22-card-maker-3-card-size.md) | 2 | Type any size, keep it under "My sizes", see bleed and safe edge. |
+| 4 | [Card Deck: the cards as a table, saved as a JSON file](2026-12-22-card-maker-4-deck.md) | 2 | Type a deck, save it, read a CSV, make all cards in one run. |
+| 5 | [Pictures from folders: art, frames, icons](2026-12-22-card-maker-5-picture-folders.md) | 4 | Pick the art folder, match pictures to cards by name. |
+| 6 | [Deck check and report](2026-12-22-card-maker-6-check-and-report.md) | 5 | See what is still missing, save the cards under their own names. |
+| 7 | [Card Print Sheet](2026-12-22-card-maker-7-print-sheet.md) | 3, 4 | Get a PDF with cut marks for the home printer or a print shop. |
+| 8 | [A frame from the layout](2026-12-22-card-maker-8-frame-from-layout.md) | 2 | Let Ideogram or Qwen draw a frame whose panels sit where the layout wants them. |
+| 9 | [Example workflow and README chapter](2026-12-22-card-maker-9-example-and-readme.md) | 1 to 7 | Open one workflow that walks through the steps 1 to 5. |
+| 10 | [Your own fonts in a card layout](2026-12-22-card-maker-10-own-fonts.md) | 2 | Bring in a font file and use it on the cards. |
+
+Issue 3 and issue 4 do not need each other, and neither do 7, 8 and 10. The order of 1 to 6 is the order of the owner's
+wishes. Issues 1 to 6 give a deck of finished cards; 7 to 10 round it off.
+
+## Rules for every issue of this milestone
+
+1. **The support button.** Every card node has the top bar from issue 1 with "How to support me". A pull request
+   that adds a card node without it is not done.
+2. **No AI inside the card nodes.** They only place pictures and set text. No model code, no downloads. The pack keeps
+   its two requirements, Pillow and NumPy.
+3. **Registry rules.** No server route, no network call, no process spawning, no environment variables in any shipped
+   file. Links are plain `<a target="_blank" rel="noopener">` elements. Never write a plain `.connect(`
+   (`tests/test_requirements.py` checks this; it must stay green).
+4. **Where files live.** Layouts, decks, sizes and own fonts are files under `ComfyUI/user/default/itl/cards/`, written
+   and read by the front-end through ComfyUI's userdata API, the way the Prompt Builder keeps its templates
+   (`listTemplateNames`, `loadTemplate`, `saveTemplate` in `web/js/ideogram4_prompt_builder.js`). Pictures are uploaded
+   once into `ComfyUI/input/itl_cards/` through `/upload/image`, the way ITL Image Batch does it
+   (`web/js/image_batch.js`).
+5. **A workflow carries its own copy.** Each node keeps its current layout or deck in a hidden widget, as ITL Image
+   Batch keeps `rows_json`. So a saved or shared workflow works without the files. The file is the copy in the library,
+   and the node says "not saved" while the two differ.
+6. **Draft in the browser, truth in Python.** While you edit, the node shows a draft drawn by the browser with the same
+   font files and the same fitting rule. The finished card is drawn by Python (Pillow). Where the two disagree, Python
+   is right, and its report is what the deck shows after a run.
+7. **Core without ComfyUI.** Formats, fitting and drawing go into `nodes/card_core.py`, which imports nothing from
+   ComfyUI and is tested on its own. Logic the front-end needs too is mirrored in `web/js/card_core.js`, and both files
+   say so, as `image_batch_core.py` and `image_batch_core.js` do.
+8. **No copied game.** Starter layouts, sample pictures, names and symbols are our own. Nothing may look like the
+   frame, the symbols or the wording of a published card game.
+9. **No version bump in a pull request.** A merge that changes the version publishes the pack. Releasing is the owner's
+   decision.
+10. **On-screen checks run on the BenQ monitor,** never on the LG.
+
+## Decisions, with the reason, and what was ruled out
+
+- **Fields, not fixed spots.** A layout is a list of fields (text, text block, picture, icons, stat bar, list, shape),
+  each in a box and fed from a column of the deck. The owner's point of 2026-12-17: fixed spots for name, cost and
+  rules make only one kind of game.
+- **Files in ComfyUI's user folder, plus Import and Export.** Saving to any path on the disk was ruled out: the browser
+  cannot write there, and a server route of our own is against rule 3. Export and Import cover sharing a file.
+- **A picked folder is copied, not linked.** The owner asked to pick a folder for the art. ComfyUI can only list the
+  top level of its `output` and `input` folders (`/internal/files/...`), so a live link to `output/cards/art` would
+  need a server route of our own. Ruled out for this milestone because of rule 3. The folder is read by the browser and
+  its pictures are copied into `input`, and "Read again" brings in new and changed pictures.
+- **A draft in the browser.** Asking Python for every preview was ruled out: 2 seconds of waiting while a box is
+  dragged, and it would need a server route or a queued run per mouse move.
+- **In the Utils pack, not in a pack of its own.** The card nodes are pure Pillow, with no model and no download, so
+  they carry none of the registry risk that moved the speech nodes out.
+- **One layout per deck.** Cards that differ (a creature with stats, a spell without) are covered by "show only if" and
+  by the frame picture of each card. Two layouts in one deck is left out.
+
+## Left out of this milestone
+Two layouts in one deck. Round and hexagon tiles. A sheet for Tabletop Simulator. AI that writes the card texts. A live
+link to a folder. Reading a Google Sheet. A designer for the card back (a back is a picture you bring).
+
+## Known risks
+- The browser draft and the Python card can break a line at different words, because the two measure text slightly
+  differently. The draft therefore fits text into a box that is 2 % narrower, and the report of a run is shown in the
+  deck (issue 6).
+- The starter fonts are variable fonts. Pillow needs a FreeType build with variation support to set their weight. The
+  prototype of 2026-12-17 did this inside ComfyUI 0.48.2 without trouble; issue 1 has a test for it.
+- The registry scanner has flagged harmless JavaScript before (1.17.0). The guard test runs over `.js` files too.
+- A release made before the milestone is complete ships the card nodes that are on `main` by then. Each issue leaves
+  them usable, so that is acceptable.
+
+## Where the design work is
+Outside this repo, with the idea's work files: mock-up 3 of 2026-12-22 (a clickable page, with "{ } JSON" and Export
+showing the real file formats), the five starter layouts and their sample decks exported from it (`11_milestone/starter-files`),
+the research with sources, and the prototype node of 2026-12-17, which still has fixed spots.
