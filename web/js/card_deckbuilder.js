@@ -22,7 +22,7 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { ask, el, fileBar, injectStyle, loadFonts, starterDecks, statusLine } from "./card_ui.js";
+import { ask, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { downstreamNodes, flowOf, isRoot } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
@@ -217,8 +217,11 @@ class DeckEditor {
       if (isMine) this.takeRun(detail.output);
     };
     app.api.addEventListener("executed", onRun);
+    const onKey = (e) => this.key(e);
+    window.addEventListener("keydown", onKey, true);
     chainCallback(node, "onRemoved", () => {
       app.api.removeEventListener("executed", onRun);
+      window.removeEventListener("keydown", onKey, true);
       clearTimeout(this.rest);
       clearTimeout(this.soon);
       this.sight?.disconnect();
@@ -357,6 +360,23 @@ class DeckEditor {
     };
     const box = e.target.closest("textarea");
     if ((box && box.style.overflowY === "auto" && canScroll(box)) || canScroll(this.list)) e.stopPropagation();
+  }
+
+  // Delete and Backspace: a text field keeps them. Anywhere else in the node ComfyUI would remove it, with all its cards.
+  key(e) {
+    const at = document.activeElement;
+    if (!["Delete", "Backspace"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || isTextField(at)) return;
+    if (!isAsking() && !this.root.contains(at) && !this.root.matches(":hover")) return;
+    claimKey(e);
+    if (isAsking()) return;                                 // what the question is about must not change behind it
+    if (at?.tagName === "SELECT" && this.list.contains(at)) {
+      if (!at.value) return;
+      at.value = "";                                        // "(none)"
+      at.dispatchEvent(new Event("change"));
+      return;
+    }
+    this.status.say("Delete does not remove the node while the pointer is over its cards. Use the node's menu, or press it with "
+      + "the pointer on the title.", "warn");
   }
 
   // ----- the deck -----

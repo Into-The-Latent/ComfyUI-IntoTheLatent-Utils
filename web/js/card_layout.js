@@ -22,7 +22,7 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
+import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, isTextField, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { deckbuildersBehind } from "./card_deckbuilder.js";
 const { app } = window.comfyAPI.app;
@@ -128,8 +128,6 @@ const emptyLayout = () => C.readLayout({
 
 const fieldName = (f) => f.name || f.label || f.takes || KIND_LOOK[f.kind][0];
 const hex = ([r, g, b]) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
-const isTextField = (e) => e instanceof HTMLElement
-  && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
 const roundTo = (value, places) => Number(value.toFixed(places));
 const option = (words, value, isDisabled = false) => { const o = new Option(words, value); o.disabled = isDisabled; return o; };
 

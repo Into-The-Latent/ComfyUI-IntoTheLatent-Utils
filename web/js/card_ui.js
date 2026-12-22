@@ -294,6 +294,10 @@ export function numberField({ read, take, parse, allowed, format, held, putBack,
 }
 
 // ---------- keys ----------
+/** Whether an element takes typed text: every key pressed there belongs to it. */
+export const isTextField = (e) => e instanceof HTMLElement
+  && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
+
 const claimed = new WeakSet();
 
 /**
