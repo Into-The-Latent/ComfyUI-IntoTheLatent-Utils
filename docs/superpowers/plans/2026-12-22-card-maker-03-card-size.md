@@ -369,3 +369,58 @@ Take out the tests of Task 2 that pinned the widening and the warning (`test_ble
 - [ ] **Step 6: Run everything** (`python -m pytest -q`, all `node tests/js/*.check.mjs`, the tests inside ComfyUI), **commit, push.** `fix(cards): the bleed is the card's own edge mirrored, nothing on the card moves`
 
 - [ ] **Step 7: Check on screen (BenQ):** the Composer with `with bleed` for `creature-duel` and `oracle-deck`: 820 x 1120 px and 897 x 1487 px; the frame's panels sit under their texts as at cut size; the strip shows the frame running on. One screenshot of each card at full size, looked at. Then a comment on pull request 34 (`gh pr comment 34 --body-file <file>`) that says what this task changed, with the test output and the two comparisons. No new pull request, no merge.
+
+---
+
+### Task 6: Fixes from the review
+
+Added on 2026-12-22, after Tasks 1 to 5 were built and reviewed (pull request 34). The review found nothing against the rules and no way to do harm through `sizes.json` or a workflow, and the bleed in the finished card is right. It found two defects in the editor and some small ones. Same branch, same pull request. Every point is decided.
+
+**Files:**
+- Modify: `web/js/card_layout.js`, `nodes/card_core.py`, `web/js/card_core.js`, `README.md`
+- Modify: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/js/card_core.check.mjs`
+
+#### Part A: a refused size changes nothing
+
+Reason: every keystroke that was a number inside the limits was taken at once. Typing `500` into Width went through `5` (refused), `50` (taken) and `500` (refused), and left a red `500` in the field over a card 50 mm wide. "Save as my size…" then saved 50. Corner, Bleed and Safe edge did the same.
+
+- [ ] **A1: Decided behaviour, for Width, Height, Corner, Bleed and Safe edge**
+  - When a field gets the focus, the editor remembers the layout's size as it is then.
+  - While typing, a text that is allowed is taken at once (the card follows), as now. A text that is not allowed turns the field red **and puts the remembered size back**. So after `500` the card is as wide as before the typing began.
+  - When the field is left with a text that is not allowed, it shows the card's value again and the red goes.
+  - One change is one step of undo: the layout before the focus and the layout after the field is left, not one step per keystroke.
+  - "Save as my size…" always saves the size the card has, which is now never a half-typed one.
+- [ ] **A2: Check it on screen with typed keys** (Part D). `fill()` of the test browser sets the whole value at once and cannot see this defect: use `press_sequentially` or `keyboard.type`.
+
+#### Part B: `sizes.json` is not written over a file that cannot be read
+
+Reason: `sizesToChange` reads the file and asks; `writeSizes` then reads it a second time and dropped that read's `problem`. A file that became unreadable or newer while the "Overwrite it?" question was open was replaced by a file with one size, and the status line said "Saved".
+
+- [ ] **B1: Change `web/js/card_layout.js`**
+  - The read right before a write counts. When it has a `problem` the person was not asked about in this step, nothing is written and the status line says the problem and `Nothing was saved.`
+  - When a read has no problem and the status line still shows the last problem of `sizes.json`, that line is cleared. Reason: the warning stayed after the file was mended.
+
+#### Part C: the readers, and the tests that were missing
+
+- [ ] **C1: Cases and tests first**
+  - `tests/card_cases.json`, list `sizes` (read by both languages): an entry named `Custom`, one named `Poker` and one named `bridge` (any case) are left out and counted in the problem line; the name `"\ufeff"` is kept and the name `"\u001c"` is left out, as Python gives it now (the twin must strip the same characters, not `trim()`).
+  - List `safe_edge`: a text whose box starts 2.9 mm from the left edge of a Poker card crosses a safe edge of 3 mm; one at 3.0 mm does not.
+  - `tests/test_card_core.py` and the JavaScript check: `bleed_px` of a layout with `bleed_mm` 3.175 at 100 dpi is 13 (it is exactly 12.5 pixels; `round` would give 12).
+  - `tests/test_card_draw.py`: `edge="bleed"` with `corners="round"` raises also when the layout's bleed is 0.
+- [ ] **C2: Change both readers:** `read_sizes` and its twin leave out a size whose name is `Custom` or the name of a standard size, whatever its case. Reason: the editor refuses to save such a name, and an entry of that name from a file edited by hand could not be removed in the editor.
+- [ ] **C3: README**, in "Card size, bleed and safe edge": a size is taken when its field is left or as soon as what is typed is a size that is allowed; a red field means the card kept the size it had. And half a sentence at the safe edge: a text turned by another angle than a quarter turn is not checked against it.
+
+#### Part D: close the task
+
+- [ ] **D1: Run everything** (`python -m pytest -q`, all `node tests/js/*.check.mjs`, the tests inside ComfyUI), commit and push per part: `fix(cards): a size that is refused changes nothing` (A), `fix(cards): sizes.json is not written over a file that cannot be read` (B), `fix(cards): reserved names are left out of my sizes, and checks that were missing` (C).
+- [ ] **D2: Check on screen (BenQ)** with the test ComfyUI, typed with real keys, a screenshot through the browser per point:
+  1. A custom card of 80 x 80 mm. Select all in Width and type `500`: the field is red and the card is 80 x 80. Leave the field: it shows 80 again. The same with `1000`, `25 cm` and `-40`.
+  2. Type `90` into Width: the card is 90 x 80. Undo once: 80 x 80.
+  3. Bleed: type `1e2`: red, the bleed stays what it was. Type `5`: the red guide moves out.
+  4. With a red `500` in Width, press "Save as my size…": what is saved is 80 x 80 (look into the file).
+  5. `sizes.json` holds three sizes. Start "Save as my size…" with the name of one of them, so the question "Overwrite?" is open; replace the file by `{nope` on disk; press Overwrite: nothing is written (the file is still `{nope`), and the status line says so.
+  6. Put a `sizes.json` with entries named `Custom`, `Poker` and one good one into the folder: only the good one is listed, and the status line counts the two.
+  7. The six steps of the issue's "Check in the browser" still pass.
+- [ ] **D3: A comment on pull request 34** with what this task changed and the test output. No new pull request, no merge.
+
+**Known and left:** Python and JavaScript read a `sizes.json` differently when it holds a whole number of 5,000 digits or a value nested 3,000 deep (Python calls the whole file no JSON, the browser leaves out only that entry); only the browser reads this file. `to_mm` and `from_mm` with a dpi of 0 or a number near the limit of a float differ too; no layout that was read can hold such values. An API prompt saved before this branch has no `edge` and is refused; the node is not released.
