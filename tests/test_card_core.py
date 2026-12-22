@@ -685,6 +685,13 @@ def test_match_by_name():
         assert json.dumps(case["cards"]) == before                                  # the given cards are not changed
 
 
+@pytest.mark.parametrize("case", CASES["match"], ids=lambda case: json.dumps([case["cards"], case["files"]])[:90])
+def test_match_by_name_takes_the_picture_that_is_meant(case):
+    out, report = C.match_by_name(case["cards"], "art", [F(name) for name in case["files"]], case["name_column"])
+    assert [c.get("art", "") for c in out] == case["cells"]
+    assert report["matched"] == len([cell for cell in case["cells"] if cell])
+
+
 def test_a_match_gives_no_card_more_columns_than_it_can_have():
     full = {f"c{i}": "x" for i in range(200)}
     assert C.match_by_name([{**full, "c0": "ab"}], "art", [F("ab.png")], "c0")[1]["matched"] == 0

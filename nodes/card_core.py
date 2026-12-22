@@ -831,11 +831,33 @@ def slug(text):
     return re.sub("-+", "-", "".join(kept)).strip("-")
 
 
-def match_by_name(cards, column, files, name_column):
-    """Give every card without a picture in ``column`` the first file that is named like its ``id`` or its ``name_column``.
+def _holds(text, part):
+    """Whether a slug holds another one as whole parts: "goblin-king" holds "goblin", and "sorcerer" does not hold "orc"."""
+    return f"-{part}-" in f"-{text}-"
 
-    Returns copies of the cards and ``{"matched", "open", "text"}``. A name matches when the file's holds it, or when it
-    holds the file's and both have four characters or more.
+
+# How a file's name and a key of a card match, the best way first. A key of a card is a slug, as the file's name is here.
+_MATCHES = (
+    lambda name, key: name == key,
+    _holds,
+    lambda name, key: len(key) >= 4 <= len(name) and _holds(key, name),
+)
+
+
+def _match_keys(card, name_column):
+    """What a file can be named after: a card's id, name and title. One with neither name nor title has ``name_column``."""
+    texts = [_as_text(card.get(key)) for key in ("id", "name", "title")]
+    if not any(text.strip(_CSV_NAME_EDGE) for text in texts[1:]):
+        texts.append(card.get(name_column))
+    return [key for key in map(slug, texts) if len(key) >= 2]
+
+
+def match_by_name(cards, column, files, name_column):
+    """Give every card without a picture in ``column`` the file that is named like its id, its name or its title.
+
+    Returns copies of the cards and ``{"matched", "open", "text"}``. All files are looked through for the best way to match
+    first, a name that is equal, then for one that holds the card's as whole parts, then for one that the card's holds;
+    of several files that match in the same way the first one wins.
     """
     names = [(slug(stem(file["name"])), file) for file in files]
     out, matched, still_open = [], 0, 0
@@ -843,10 +865,8 @@ def match_by_name(cards, column, files, name_column):
         if _as_text(card.get(column)).strip(_CSV_NAME_EDGE):
             out.append(card)
             continue
-        keys = [key for key in (slug(card.get("id")), slug(card.get(name_column))) if len(key) >= 2]
-        has_room = column in card or len(card) < MOST_COLUMNS
-        file = next((file for name, file in names if has_room
-                     and any(key in name or (len(key) >= 4 <= len(name) and name in key) for key in keys)), None)
+        keys = _match_keys(card, name_column) if column in card or len(card) < MOST_COLUMNS else []
+        file = next((file for is_match in _MATCHES for name, file in names if any(is_match(name, key) for key in keys)), None)
         out.append({**card, column: stem(file["name"])} if file else card)
         matched += bool(file)
         still_open += not file

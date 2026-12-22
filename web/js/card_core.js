@@ -855,20 +855,38 @@ export function findPicture(files, value) {
 export const slug = (text) => asText(text).normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replaceAll("\u00df", "ss")
   .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 
+// A slug between two hyphens. So it holds another one only as whole parts: "-goblin-king-" holds "-goblin-", and
+// "-sorcerer-" does not hold "-orc-".
+const asParts = (text) => ({ parts: `-${text}-`, length: [...text].length });
+
+// How the name of a file and a key of a card match, the best way first.
+const MATCHES = [
+  (name, key) => name.parts === key.parts,
+  (name, key) => name.parts.includes(key.parts),
+  (name, key) => key.length >= 4 && name.length >= 4 && key.parts.includes(name.parts),
+];
+
+// What a file can be named after: a card's id, name and title. One with neither name nor title has `nameColumn`.
+function matchKeys(card, nameColumn) {
+  const texts = ["id", "name", "title"].map((key) => asText(own(card, key)));
+  if (!texts.slice(1).some((text) => text.replace(CSV_NAME_EDGE, ""))) texts.push(own(card, nameColumn));
+  return texts.map((text) => asParts(slug(text))).filter((key) => key.length >= 2);
+}
+
 /**
- * Give every card without a picture in `column` the first file that is named like its `id` or its `nameColumn`: [cards,
- * { matched, open, text }], with copies of the cards that got one. A name matches when the file's holds it, or when it
- * holds the file's and both have four characters or more.
+ * Give every card without a picture in `column` the file that is named like its id, its name or its title: [cards,
+ * { matched, open, text }], with copies of the cards that got one. All files are looked through for the best way to match
+ * first, a name that is equal, then for one that holds the card's as whole parts, then for one that the card's holds; of
+ * several files that match in the same way the first one wins.
  */
 export function matchByName(cards, column, files, nameColumn) {
-  const names = files.map((file) => [slug(stem(file.name)), file]), long = (text) => [...text].length >= 4;
+  const names = files.map((file) => [asParts(slug(stem(file.name))), file]);
   let matched = 0, open = 0;
   const out = cards.map((card) => {
     if (cellText(card, column).replace(CSV_NAME_EDGE, "")) return card;
-    const keys = [own(card, "id"), own(card, nameColumn)].map(slug).filter((key) => [...key].length >= 2);
-    const hasRoom = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS;
-    const isLike = ([name]) => keys.some((key) => name.includes(key) || (long(key) && long(name) && key.includes(name)));
-    const file = hasRoom ? names.find(isLike)?.[1] : null;
+    const keys = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS ? matchKeys(card, nameColumn) : [];
+    let file = null;
+    for (const isMatch of MATCHES) file ??= names.find(([name]) => keys.some((key) => isMatch(name, key)))?.[1];
     if (!file) { open++; return card; }
     matched++;
     const filled = { ...card };

@@ -766,7 +766,7 @@ class DeckEditor {
     if (C.artColumns(layout).length) {
       const row = el("div", "itl-card-deck-folder"), match = this.button("Match pictures to cards by name", "", () => this.matchPictures());
       match.disabled = this.isReading;
-      row.append(match, el("span", "itl-card-hint", "A picture named like a card's id or name is set for that card."));
+      row.append(match, el("span", "itl-card-hint", "A picture named like a card's id, name or title is set for that card."));
       this.folders.append(row);
     }
   }
@@ -909,7 +909,7 @@ class DeckEditor {
     this.status.say([`${now.text}.`, ...notes].join(" "), notes.length ? "warn" : "ok");
   }
 
-  /** Set a picture for every card without one that has the id or the name of a card. All columns are one change. */
+  /** Give every card without a picture the one that is named like it (matchByName). All columns are one change. */
   matchPictures() {
     const layout = upstreamLayout(this.node), columns = C.artColumns(layout).filter((column) => partOf(this.deck, column)?.files.length);
     if (!columns.length) {
