@@ -541,8 +541,8 @@ They are in the category `Into The Latent/cards`.
 
 Here you draw where everything sits on the card. A **layout** is a list of fields, each in its own box on the
 card and fed by a column of your deck: the box `name` shows what the column `name` says. You see the boxes on
-a live draft of a card. Wire `layout` into the ITL Card Composer, give the Composer your cards in `deck`, and a
-run makes them.
+a live draft of a card. Wire `layout` into the ITL Card Deckbuilder, where you type the cards, and into the ITL Card
+Composer, which makes them.
 
 ![The layout editor](assets/CardMaker-layout.jpg)
 
@@ -568,7 +568,8 @@ Start with **Open ▾** and one of the five starters, or with **New** for an emp
   millimetres. "Flat sketch" shows the boxes alone, with their names.
 - **Card size:** six standard sizes, your own, and a button that turns the card, see [below](#card-size-bleed-and-safe-edge).
 - **The draft** is drawn by your browser with the same fonts and rules as the finished card, in boxes 2 % narrower, so
-  a text that fits here also fits there. Where the two differ, the finished card is right. A starter shows its sample cards; the two arrows step through them. A column the
+  a text that fits here also fits there. Where the two differ, the finished card is right. It shows the card you have chosen in the ITL Card Deckbuilder behind it;
+  without one a starter shows its sample cards. The two arrows step through them. A column the
   sample cards do not have shows its own name.
 
 | Key | Does |
@@ -610,6 +611,66 @@ its file, and you are asked before such a layout would be replaced.
 
 A workflow carries its own copy of the layout, so it also works where the file is missing.
 
+### ITL Card Deckbuilder
+
+Here you type the cards. Wire `layout` of the ITL Card Layout into it, and every column the layout reads gets its own
+input: a text block a box with several lines, a column with a colour map a list of its values, everything else one
+line. Wire `deck` into the ITL Card Composer.
+
+- **Cards** shows one block per card, with room for long texts: a text box has five lines and grows to twelve.
+  **Table** shows one line per card, for many cards.
+- **The chosen card** has an amber border, and you see its draft in the node and as the sample card of the ITL Card Layout. A
+  click anywhere in a card chooses it.
+- **+ Add card** puts an empty card at the end. The two buttons on a card duplicate and remove it, and in "Cards" the grip
+  ⠿ under its number drags it to another place. **Search** shows only the cards that hold your words in any text.
+- **▶ Make this card** runs only the ITL Card Composer, for the chosen card: the quick look after a changed word. ComfyUI's
+  Run still makes the whole deck.
+- **Another layout** never costs you a text. A column that the layout does not read stays in the deck, and a line under
+  the list names it.
+
+How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column takes the
+name of a picture.
+
+| Input | What it does |
+|---|---|
+| `layout` | From ITL Card Layout. Without it, the columns are the ones the cards have. |
+| `json_in` (optional) | Cards as JSON from another node, taken when you press "Read from JSON". |
+
+| Output | What it is |
+|---|---|
+| `deck` | The deck as JSON, for the ITL Card Composer. |
+| `count` | The number of cards. |
+
+#### Your decks are files
+
+The bar on top works like the one of the layout. **Save** and **Save as…** keep a deck as a JSON file in
+`ComfyUI/user/default/itl/cards/decks/`, **Open ▾** lists the five sample decks and your own, and a workflow carries its
+own copy of the deck. A deck file is a list of cards with a name, and every value in it is a text:
+
+```json
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "my-duel",
+  "layout": "creature-duel",
+  "cards": [
+    {"id": "001", "name": "Ash Hatchling", "cost": "{1}{ember}", "power": "2", "guard": "1"}
+  ]
+}
+```
+
+`layout` is the layout the deck was made with. It is only a hint: with another layout wired in the node says so, and the
+deck works all the same.
+
+- **Import ▾** reads a deck file, a plain list of cards as JSON, or a sheet as CSV. It takes the place of the cards that are
+  there, after a question.
+- **A CSV sheet** has the names of the columns in its first line and one card in every other line. The separator can be a
+  comma, a semicolon or a tab; the node finds out by itself. In Excel, save as "CSV UTF-8", or letters such as ü are lost.
+- **Export ▾** writes the deck as JSON, or as CSV for a spreadsheet, with all columns, also the ones the layout does not read.
+- **Read from JSON** appears when something is wired into `json_in`: a text node, or a language model that you asked to write
+  cards as a JSON list. When the text is only made in a run, run the workflow once and then press the button.
+- A deck can have up to 5,000 cards with 200 columns each.
+
 ### ITL Card Composer
 
 It makes finished cards from two things: a **layout** (where everything sits on the card) and a **deck**
@@ -633,16 +694,18 @@ node shows them when they are done.
 |---|---|
 | `starter` | One of the five starter layouts. Used while nothing is wired into `layout`. |
 | `layout` (optional) | A layout from the ITL Card Layout node, or any layout as JSON text. Wins over `starter`. |
-| `deck` | One card, a list of cards, or a deck file, as JSON. Empty: the sample deck of the starter. |
+| `deck` | From the ITL Card Deckbuilder, or typed as JSON: one card, a list of cards, or a deck file. Empty: the sample deck of the starter. |
 | `art` (optional) | A picture for the column `art`. One picture goes to every card, a batch of as many pictures as cards goes card by card. |
 | `frame` (optional) | The same for the column `frame`. |
 | `dpi` | `as in the layout`, `150`, `300` or `600`. |
 | `corners` | `square`, or `round, see-through` with the corner radius of the layout. |
 | `edge` | `cut size`, or `with bleed`: the same card with its own edge mirrored outwards by the bleed of the layout on every side, so the picture is bigger and nothing on the card moves. Needs `square` corners, because such a card is cut later. |
+| `make` | `all cards`, or `only the chosen card`. "Make this card" on the ITL Card Deckbuilder sets it for one run. |
+| `card_number` | Which card that is, counted from 1. |
 
 | Output | What it is |
 |---|---|
-| `cards` | All cards as one image batch. |
+| `cards` | The cards that were made, as one image batch. |
 | `mask` | The card shape: white is card, black is a cut corner. All white for `square`. |
 | `report` | One line per card: a tick and its name, or what is wrong with it (a missing picture or icon, a text that is too long). The card is made anyway. |
 
