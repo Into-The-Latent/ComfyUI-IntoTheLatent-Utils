@@ -1,8 +1,8 @@
 /*
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
- * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, units and the
- * file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
+ * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
+ * the cards a run makes, units and the file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
  * tuples are arrays) - keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
@@ -10,6 +10,7 @@
  * (tests/js/card_core.check.mjs, which shares tests/card_cases.json with tests/test_card_core.py).
  */
 const LAYOUT_FORMAT = "itl-card-layout";
+const DECK_FORMAT = "itl-card-deck";
 const SIZES_FORMAT = "itl-card-sizes";
 const FORMAT_VERSION = 1;
 
@@ -45,6 +46,13 @@ export const MOST_FIELDS = 200;
 const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
 export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
+
+export const MOST_CARDS = 5000;         // of a deck
+export const MOST_COLUMNS = 200;        // of one card
+export const MOST_COLUMN_NAME = 200;    // characters
+export const MOST_VALUE = 100000;       // characters of one text of a card
+
+export const MAKE = ["all cards", "only the chosen card"];      // what a run of the Composer makes
 
 export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
 export const MOST_SIZES = 100;          // of the file of own sizes
@@ -83,6 +91,9 @@ const BLANK_EDGE = /^[ \t]+|[ \t]+$/g;                          // a line can be
 const WORD = /[^ \t]+[ \t]*|[ \t]+/g;
 const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
+const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
+const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
+const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
 const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
 
 // ---------- small helpers ----------
@@ -488,6 +499,33 @@ function fillOf(fill) {
 export const parseFill = (fill) => guarded(() => fillOf(fill));
 
 // ---------- deck ----------
+/** What a card has in a column, as text: "" when it does not have it. */
+export const cellText = (card, column) => asText(own(card, column));
+
+/** Set a text of a card. A plain `card[column] = ...` would lose a column named "__proto__". */
+export function setCell(card, column, value) {
+  Object.defineProperty(card, column, { value, writable: true, enumerable: true, configurable: true });
+}
+
+function checkCount(count) {
+  if (count > MOST_CARDS) throw new Refused(`The deck has ${count} cards; it can have at most ${MOST_CARDS}.`);
+}
+
+// The card, an object of texts, when it keeps the limits.
+function checkCard(card, index) {
+  const where = `The deck has a problem in card ${index + 1}:`, entries = Object.entries(card);
+  if (entries.length > MOST_COLUMNS) {
+    throw new Refused(`${where} it has ${entries.length} columns; a card can have at most ${MOST_COLUMNS}.`);
+  }
+  for (const [column, value] of entries) {
+    if (cutText(column, MOST_COLUMN_NAME)[1]) {
+      throw new Refused(`${where} the name of a column can have at most ${MOST_COLUMN_NAME} characters.`);
+    }
+    if (cutText(value, MOST_VALUE)[1]) throw new Refused(`${where} the text in "${column}" has more than ${MOST_VALUE} characters.`);
+  }
+  return card;
+}
+
 /**
  * A deck: a deck file, a list of cards, or one card, as { ok: true, deck }. Every value of a card becomes text. The
  * deck is { name, layout, pictures, cards } plus the unknown keys of a deck file; an empty text has no cards.
@@ -500,19 +538,149 @@ export function readDeck(raw) {
     else if (!isDict(data)) {
       throw new Refused("This is not a deck: write one card as an object, a list of cards, or a deck file.");
     } else if (Array.isArray(own(data, "cards"))) checkVersion(data, "The deck");
-    else data = { cards: [data] };
+    else if (own(data, "format") === DECK_FORMAT) throw new Refused('The deck needs "cards", a list of cards.');
+    else if ([LAYOUT_FORMAT, SIZES_FORMAT].includes(own(data, "format"))) {
+      throw new Refused(`This is not a deck: the file says "format": "${data.format}".`);
+    } else data = { cards: [data] };
+    checkCount(data.cards.length);
     const cards = data.cards.map((card, i) => {
       if (!isDict(card)) {
         throw new Refused(`The deck has a problem in card ${i + 1}: a card must be an object of `
           + 'columns, e.g. {"name": "Drake"}.');
       }
-      return Object.fromEntries(Object.entries(card).map(([column, value]) => [column, asText(value)]));
+      return checkCard(Object.fromEntries(Object.entries(card).map(([column, value]) => [column, asText(value)])), i);
     });
     const pictures = own(data, "pictures");
     const deck = { ...data, name: asText(own(data, "name")), layout: asText(own(data, "layout")),
       pictures: isDict(pictures) ? pictures : {}, cards };
     return { ok: true, deck };
   }, "The deck");
+}
+
+/** The text of a deck file. Unknown keys of the deck are kept, and `pictures` is left out while it is empty. */
+export function writeDeck(deck) {
+  const known = { format: DECK_FORMAT, version: FORMAT_VERSION, name: deck.name, layout: deck.layout };
+  if (isSet(own(deck, "pictures"))) known.pictures = deck.pictures;
+  const more = Object.entries(deck).filter(([key]) => !Object.hasOwn(known, key) && !["pictures", "cards"].includes(key));
+  return JSON.stringify(Object.fromEntries([...Object.entries(known), ...more, ["cards", deck.cards]]), null, 2) + "\n";
+}
+
+/**
+ * [shown, unused]: the columns the layout reads, and the others the cards have. Without a layout all are shown. The others
+ * come in the order of their first use, names that are whole numbers first (an object lists such keys first).
+ */
+export function allColumns(layout, cards) {
+  const shown = layout ? layoutColumns(layout) : [];
+  const found = new Set(cards.flatMap((card) => Object.keys(card)));
+  for (const column of shown) found.delete(column);
+  const numbers = [...found].filter((name) => WHOLE_NAME.test(name)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  const others = [...numbers, ...[...found].filter((name) => !WHOLE_NAME.test(name))];
+  return layout ? [shown, others] : [others, []];
+}
+
+/** The cards a run makes, as [[index, card], ...]; { ok: false, error } when there is none. `cardNumber` counts from 1. */
+export function selectCards(cards, make, cardNumber) {
+  return guarded(() => {
+    if (!cards.length) throw new Refused("The deck has no cards - add one first.");
+    if (make !== MAKE[1]) return cards.map((card, i) => [i, card]);
+    if (!(cardNumber >= 1 && cardNumber <= cards.length)) {
+      throw new Refused(`There is no card ${cardNumber}: the deck has ${cards.length} card${cards.length === 1 ? "" : "s"}.`);
+    }
+    return [[cardNumber - 1, cards[cardNumber - 1]]];
+  });
+}
+
+// ---------- a deck as a sheet (CSV) ----------
+// One cell that starts at `at`, as [its text, where it ends]; `ends` are the separators a cell can end at. Quotes count at the
+// start of a cell only, as in RFC 4180; what follows the closing quote belongs to the cell.
+function csvCell(text, at, ends) {
+  let cell = "";
+  if (text[at] === '"') {
+    const start = at;
+    for (;;) {
+      const close = text.indexOf('"', at + 1);
+      if (close < 0) {
+        const line = (text.slice(0, start).match(/\r\n|\r|\n/g) ?? []).length + 1;
+        throw new Refused(`The sheet has a quoted cell that does not end. It starts in line ${line}.`);
+      }
+      cell += text.slice(at + 1, close);
+      at = close + 1;
+      if (text[at] !== '"') break;
+      cell += '"';
+    }
+  }
+  let stop = at;
+  while (stop < text.length && text[stop] !== "\r" && text[stop] !== "\n" && !ends.includes(text[stop])) stop++;
+  return [cell + text.slice(at, stop), stop];
+}
+
+// The one of comma, semicolon and tab that the first line holds most often outside quotes.
+function csvSeparator(text) {
+  const counts = CSV_SEPARATORS.map(() => 0);
+  for (let at = 0; ; at++) {
+    at = csvCell(text, at, CSV_SEPARATORS)[1];
+    const which = CSV_SEPARATORS.indexOf(text[at]);
+    if (which < 0) return CSV_SEPARATORS[counts.indexOf(Math.max(...counts))];
+    counts[which]++;
+  }
+}
+
+function* csvRows(text, separator) {
+  let at = 0, row = [], cell;
+  while (at < text.length || row.length) {
+    [cell, at] = csvCell(text, at, separator);
+    row.push(cell);
+    if (text[at] === separator) { at++; continue; }
+    yield row;
+    row = [];
+    at += text.startsWith("\r\n", at) ? 2 : 1;
+  }
+}
+
+// [[place in the row, name of the column], ...] of the first line. A cell without a name is no column.
+function csvNames(header) {
+  const names = header.map((cell, i) => [i, cell.replace(CSV_NAME_EDGE, "")]).filter(([, name]) => name);
+  if (names.length > MOST_COLUMNS) {
+    throw new Refused(`The sheet has ${names.length} columns; a card can have at most ${MOST_COLUMNS}.`);
+  }
+  const given = new Set(names.map(([, name]) => name)), used = new Set();
+  return names.map(([i, name]) => {
+    let mine = name;
+    for (let count = 2; used.has(mine) || (count > 2 && given.has(mine)); count++) mine = `${name}_${count}`;
+    used.add(mine);
+    return [i, mine];
+  });
+}
+
+/**
+ * The cards of a sheet, or { ok: false, error }: the first line holds the names of the columns, every other line is a
+ * card. The separator is found in the first line. A line without any text is no card, a short line has empty texts at its
+ * end, and what stands in a column without a name is left out.
+ */
+export function readCsv(raw) {
+  return guarded(() => {
+    const text = raw.replace(/^\ufeff+/, ""), cards = [];
+    let names = null, count = 0;
+    for (const row of csvRows(text, csvSeparator(text.replace(/^[\r\n]+/, "")))) {
+      if (!names) {
+        if (row.length > 1 || row[0]) names = csvNames(row);
+        continue;
+      }
+      const card = Object.fromEntries(names.map(([i, name]) => [name, row[i] ?? ""]));
+      if (Object.values(card).some(Boolean) && ++count <= MOST_CARDS) cards.push(checkCard(card, count - 1));
+    }
+    checkCount(count);
+    return cards;
+  });
+}
+
+/** A sheet for a spreadsheet and for readCsv: commas, "\r\n", and a byte order mark, so that Excel reads umlauts. */
+export function writeCsv(columns, cards) {
+  const quoted = (text, marks) => (marks.test(text) || /^[ \t]|[ \t]$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  // Names with a semicolon or a tab are quoted too: the separator is found in the first line.
+  const lines = [columns.map((column) => quoted(column, /[,"\r\n;\t]/)),
+    ...cards.map((card) => columns.map((column) => quoted(cellText(card, column), /[,"\r\n]/)))];
+  return "\ufeff" + lines.map((line) => line.join(",") + "\r\n").join("");
 }
 
 /** The name a report uses for a card, on one line: its name, title or id, else its number in the deck. */
@@ -880,6 +1048,41 @@ export function newField(kind, layout) {
   if (["text", "textblock", "list", "statbar"].includes(kind)) field.color = "#222222";
   return field;
 }
+
+// ---------- the cards of a deck ----------
+// The value lists that the layout has for a column: the maps of the fields that take their colour or fill from it.
+const mapsOf = (layout, column) => (layout?.fields ?? []).flatMap((field) => BY_KEYS.map((key) => own(field, key)))
+  .filter((by) => by && own(by, "col") === column).map((by) => by.map);
+
+/**
+ * How a column is edited: "picture", "icons", "long" (several lines), "choice" (see choices) or "line". It follows the
+ * first field that takes the column. A picture whose name is put together by a pattern has no name of its own to choose.
+ */
+export function cellKind(layout, column) {
+  const field = layout?.fields.find((f) => takesColumns(f).includes(column) && (f.kind !== "picture" || f.takes === column));
+  if (field?.kind === "picture" || field?.kind === "icons") return field.kind;
+  if (field?.kind === "textblock" || field?.kind === "list") return "long";
+  return mapsOf(layout, column).length ? "choice" : "line";
+}
+
+/** The values a column has a colour for in the layout. */
+export const choices = (layout, column) => [...new Set(mapsOf(layout, column).flatMap((map) => Object.keys(map)))];
+
+/** The places of the cards that hold the words of a search in any of their texts; all of them for an empty search. */
+export function filterCards(cards, query) {
+  const wanted = strip(query).toLowerCase();
+  return cards.flatMap((card, i) => (!wanted || Object.values(card).some((v) => asText(v).toLowerCase().includes(wanted)) ? [i] : []));
+}
+
+/** A copy of the list with one card moved to another place. */
+export function moveCard(cards, from, to) {
+  const moved = [...cards];
+  moved.splice(to, 0, ...moved.splice(from, 1));
+  return moved;
+}
+
+/** A card with an empty text in every column. */
+export const blankCard = (columns) => Object.fromEntries(columns.map((column) => [column, ""]));
 
 // ---------- undo ----------
 /** Undo over JSON texts: at most `limit` of them are kept, the current one among them. */
