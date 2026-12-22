@@ -1,7 +1,8 @@
 # Card Maker core — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
-# layout uses, colours and fills, text runs, and fitting text into a box. Standard library only.
+# layout uses, units and the file of own sizes, colours and fills, text runs, and fitting text into a box.
+# Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
 #
 # The file formats are specified in docs/issues/2026-12-22-card-maker-1-composer.md. A broken file raises
@@ -12,6 +13,7 @@ import math
 import re
 
 LAYOUT_FORMAT = "itl-card-layout"
+SIZES_FORMAT = "itl-card-sizes"
 FORMAT_VERSION = 1
 
 KINDS = ("text", "textblock", "picture", "icons", "statbar", "list", "shape")
@@ -47,6 +49,11 @@ _LONG_KEYS = ("takes", "showIf", "label", "name")
 _MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
 MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
 
+SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
+MOST_SIZES = 100            # of the file of own sizes
+MOST_SIZE_NAME = 60         # characters of the name of one
+_MOST_BLEED_PX = 100_000    # a wider bleed is a mistake in the file; far too large to make, but still a whole number
+
 _COLUMN = re.compile(r"\[([^\[\]]+)\]")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
@@ -77,6 +84,7 @@ _NAME_EDGE = " \t\u00a0"     # what is stripped from an icon's name
 _BLANK = " \t"               # what a line can be broken at; a non-breaking space keeps two words together
 _WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
 _STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
+_NUMBER = re.compile(r"[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*")
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -308,11 +316,94 @@ def stat_part(text):
     return min(100.0, max(0.0, float(m.group(1).replace(",", ".")))) / 100 if m else None
 
 
-def card_px(layout, dpi=None):
-    """Width and height of a card in pixels, at the layout's DPI or the one given."""
+def bleed_px(layout, dpi=None):
+    """The width of the bleed in whole pixels, so that the card inside it is the card without bleed."""
     size = layout["size"]
+    return half_up(min(_MOST_BLEED_PX, size["bleed_mm"] / 25.4 * (dpi or size["dpi"])))
+
+
+def card_px(layout, dpi=None, bleed=False):
+    """Width and height of a card in pixels, at the layout's DPI or the one given; with ``bleed`` on every side."""
+    size = layout["size"]
+    more = 2 * bleed_px(layout, dpi) if bleed else 0
     dpi = dpi or size["dpi"]
-    return max(1, half_up(size["width_mm"] / 25.4 * dpi)), max(1, half_up(size["height_mm"] / 25.4 * dpi))
+    return (max(1, half_up(size["width_mm"] / 25.4 * dpi)) + more,
+            max(1, half_up(size["height_mm"] / 25.4 * dpi)) + more)
+
+
+# ---------- units and own sizes ----------
+def parse_number(text):
+    """A typed number, with a decimal point or a decimal comma, or ``None``. Spaces around it do not count."""
+    m = _NUMBER.fullmatch(text) if isinstance(text, str) else None
+    value = float(m.group(1).replace(",", ".")) if m else math.inf
+    return value if math.isfinite(value) else None
+
+
+def to_mm(value, unit, dpi):
+    """A length in ``"in"`` or ``"px"`` (at ``dpi``) in millimetres. Any other unit is millimetres already."""
+    if unit == "in":
+        return value * 25.4
+    return value / dpi * 25.4 if unit == "px" else value
+
+
+def from_mm(mm, unit, dpi):
+    """Millimetres in a unit: whole pixels, inches and millimetres as they come."""
+    if unit == "in":
+        return mm / 25.4
+    return half_up(mm / 25.4 * dpi) if unit == "px" else mm
+
+
+def size_ok(width_mm, height_mm):
+    """Whether both sides are numbers inside the limits of a size that is typed or kept."""
+    low, high = SIZE_LIMITS_MM
+    return all(_is_number(side) and low <= side <= high for side in (width_mm, height_mm))
+
+
+def _is_size(entry):
+    if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+        return False
+    return (entry["name"].strip() != "" and len(entry["name"]) <= MOST_SIZE_NAME
+            and size_ok(entry.get("width_mm"), entry.get("height_mm")))
+
+
+def read_sizes(raw):
+    """The file of own sizes: ``([{"name", "width_mm", "height_mm"}, ...], problem)``. It never raises.
+
+    What cannot be used is left out, and ``problem`` is a sentence that says so, else "". An empty text (there
+    is no such file yet) holds no sizes.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return [], ""
+    try:
+        data = _load_json(raw, "sizes.json")
+    except ValueError:                                      # without the reason: a browser words it differently
+        return [], "sizes.json cannot be read: it is not valid JSON."
+    if not isinstance(data, dict) or data.get("format") != SIZES_FORMAT or not isinstance(data.get("sizes"), list):
+        return [], "sizes.json cannot be read: it is no list of card sizes."
+    if _is_number(data.get("version")) and data["version"] > FORMAT_VERSION:
+        return [], "sizes.json cannot be read: it comes from a newer version of this pack."
+    sizes, unusable, twice = {}, 0, False
+    for entry in data["sizes"]:
+        if not _is_size(entry) or (entry["name"] not in sizes and len(sizes) >= MOST_SIZES):
+            unusable += 1
+            continue
+        twice = twice or entry["name"] in sizes
+        sizes[entry["name"]] = {key: entry[key] for key in ("name", "width_mm", "height_mm")}
+    words = []
+    if unusable:
+        words.append(f"{unusable} {'entry' if unusable == 1 else 'entries'} cannot be used and "
+                     f"{'was' if unusable == 1 else 'were'} left out")
+    if twice:
+        words.append("of two sizes with one name the last one counts")
+    return list(sizes.values()), f"sizes.json: {', and '.join(words)}." if words else ""
+
+
+def write_sizes(sizes):
+    """The text of the file of own sizes, in the order given. A whole number has no ".0", as in the browser."""
+    def side(value):
+        return int(value) if float(value).is_integer() else value
+    entries = [{"name": s["name"], "width_mm": side(s["width_mm"]), "height_mm": side(s["height_mm"])} for s in sizes]
+    return json.dumps({"format": SIZES_FORMAT, "version": FORMAT_VERSION, "sizes": entries}, indent=2, ensure_ascii=False) + "\n"
 
 
 # ---------- colours ----------

@@ -384,3 +384,88 @@ def test_the_limits_of_a_field_themselves_are_fine():
                                   fill="linear-gradient(#fff, #000)", color="", line=None, border="",
                                   fillBy={"col": "a", "map": {"x": "linear-gradient(#fff, #000)", "y": ""}}),
                    "background": "linear-gradient(#fff, #000)"})
+
+
+def test_units():
+    assert C.to_mm(2.5, "in", 300) == pytest.approx(63.5)
+    assert C.to_mm(750, "px", 300) == pytest.approx(63.5)
+    assert C.to_mm(63.5, "mm", 600) == 63.5
+    assert C.from_mm(63.5, "px", 300) == 750 and C.from_mm(63.5, "px", 600) == 1500
+    assert C.from_mm(63.5, "in", 300) == pytest.approx(2.5)
+    assert C.parse_number("63,5") == 63.5 and C.parse_number(" 2.5 ") == 2.5
+    for bad in ("abc", "", "2.5 in", "1,2,3", None):
+        assert C.parse_number(bad) is None
+
+
+def test_units_give_what_the_browser_gives():
+    for text, number in CASES["numbers"]:
+        assert C.parse_number(text) == number, text
+    for value, unit, dpi, mm in CASES["to_mm"]:
+        assert C.to_mm(value, unit, dpi) == pytest.approx(mm), (value, unit)
+    for mm, unit, dpi, value in CASES["from_mm"]:
+        assert C.from_mm(mm, unit, dpi) == pytest.approx(value), (mm, unit)
+    for width, height, good in CASES["size_ok"]:
+        assert C.size_ok(width, height) is good, (width, height)
+
+
+def test_size_limits():
+    assert C.SIZE_LIMITS_MM == (20.0, 300.0)
+    assert C.size_ok(20, 300) and not C.size_ok(19.9, 80) and not C.size_ok(80, 300.1) and not C.size_ok(0, -4)
+
+
+def test_pixels_with_bleed():
+    lay = _layout("creature-duel")
+    assert C.card_px(lay, bleed=True) == (820, 1120) and C.card_px(lay, 600, bleed=True) == (1642, 2242)
+    assert C.bleed_px(lay) == 35 and C.bleed_px(lay, 600) == 71
+    lay["size"]["bleed_mm"] = 0
+    assert C.card_px(lay, bleed=True) == (750, 1050)
+    lay["size"]["bleed_mm"] = 1e308                             # a file can say so: too large to make, but a number
+    assert C.bleed_px(lay, 2400) == C.bleed_px(lay) == 100_000
+
+
+def test_the_sizes_file():
+    one = {"name": "Dungeon tile", "width_mm": 80, "height_mm": 80}
+    text = C.write_sizes([one])
+    assert json.loads(text) == {"format": "itl-card-sizes", "version": 1, "sizes": [one]}
+    assert C.read_sizes(text) == ([one], "") and C.read_sizes("") == ([], "")
+    sizes, problem = C.read_sizes("{nope")
+    assert sizes == [] and "sizes.json" in problem
+    mixed = {"format": "itl-card-sizes", "version": 1, "sizes": [
+        one, {"name": "", "width_mm": 50, "height_mm": 50}, {"name": "tiny", "width_mm": 5, "height_mm": 50},
+        {"name": "Dungeon tile", "width_mm": 90, "height_mm": 90}, "words"]}
+    sizes, problem = C.read_sizes(json.dumps(mixed))
+    assert sizes == [{"name": "Dungeon tile", "width_mm": 90, "height_mm": 90}]      # of two with one name the later one counts
+    assert "3" in problem
+
+
+@pytest.mark.parametrize("case", CASES["sizes"], ids=lambda case: json.dumps(case["raw"])[:80])
+def test_the_sizes_file_is_read_as_in_the_browser(case):
+    assert C.read_sizes(case["raw"]) == (case["sizes"], case["problem"])
+
+
+def test_a_sizes_file_holds_at_most_100_sizes():
+    many = [{"name": f"size {i}", "width_mm": 50, "height_mm": 50} for i in range(103)]
+    sizes, problem = C.read_sizes(json.dumps({"format": "itl-card-sizes", "version": 1, "sizes": many + many[:1]}))
+    assert sizes == many[:100] and problem.startswith("sizes.json: 3 entries ")
+    assert C.read_sizes(None) == ([], "")
+
+
+def test_the_text_of_the_sizes_file():
+    sizes = [{"name": "Kachel \u00fc", "width_mm": 80.0, "height_mm": 80.5, "more": 1}, {"name": "b", "width_mm": 20, "height_mm": 300}]
+    assert C.write_sizes(sizes) == """{
+  "format": "itl-card-sizes",
+  "version": 1,
+  "sizes": [
+    {
+      "name": "Kachel \u00fc",
+      "width_mm": 80,
+      "height_mm": 80.5
+    },
+    {
+      "name": "b",
+      "width_mm": 20,
+      "height_mm": 300
+    }
+  ]
+}
+"""
