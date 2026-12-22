@@ -188,7 +188,8 @@ def test_the_deckbuilder_hands_its_deck_on():
 def test_the_deckbuilder_is_registered_and_runs_again_only_for_another_deck():
     from nodes.card_nodes import ITLCardDeckbuilder as N
     schema = N.define_schema()
-    assert schema.node_id == "ITLCardDeckbuilder" and schema.display_name == "ITL Card Deckbuilder" and not schema.is_output_node
+    assert schema.node_id == "ITLCardDeckbuilder" and schema.display_name == "ITL Card Deckbuilder"
+    assert not schema.is_output_node and getattr(schema, "has_intermediate_output", True)
     assert [i.id for i in schema.inputs] == ["layout", "json_in", "deck_json"] and [o.display_name for o in schema.outputs] == ["deck", "count"]
     assert N.execute(deck_json="[]").ui["itl_card_json_in"] == [""]
     assert N.fingerprint_inputs(deck_json="[]") == N.fingerprint_inputs(layout=None, json_in=None, deck_json="[]")

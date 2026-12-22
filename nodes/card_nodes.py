@@ -26,6 +26,9 @@ DEFAULT_STARTER = "creature-duel"
 DPI_OF_LAYOUT = "as in the layout"
 SQUARE, ROUND = "square", "round, see-through"
 CUT, BLEED = "cut size", "with bleed"
+# ComfyUI then sends what a node gave to the page again when nothing has changed since the last run: after a reload of the
+# page, json_in would not reach it otherwise. An older ComfyUI does not know the word.
+RESENT = {"has_intermediate_output": True} if "has_intermediate_output" in io.Schema.__dataclass_fields__ else {}
 MAX_GB = 4                          # of the picture batch; more would fill the memory before a card is seen
 
 
@@ -134,6 +137,7 @@ class ITLCardDeckbuilder(io.ComfyNode):
             node_id="ITLCardDeckbuilder",
             display_name="ITL Card Deckbuilder",
             category="Into The Latent/cards",
+            **RESENT,
             search_aliases=["card", "cards", "deck", "deckbuilder", "deck builder", "card table", "csv", "trading card", "tcg"],
             description="""
 The cards of a deck, typed as cards or as a table. The columns come from the ITL Card Layout wired into

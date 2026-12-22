@@ -23,7 +23,7 @@ import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, el, fileBar, injectStyle, loadFonts, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
-import { downstreamNodes, isRoot } from "./ideogram4_prompt_builder.js";
+import { downstreamNodes, flowOf, isRoot } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardDeckbuilder", LAYOUT_ID = "ITLCardLayout", COMPOSER_ID = "ITLCardComposer";
@@ -138,22 +138,21 @@ export function composersBehind(node) {
 
 let making = Promise.resolve();         // one "Make this card" after the other: each sets widgets and puts them back
 
-/** Queue one run of some Composers for one card of their deck. Gives what app.queuePrompt gives. */
+/**
+ * Queue one run of some Composers for one card of their deck. For that run their widgets `make` and `card_number` give other
+ * values to ComfyUI than they hold: the workflow itself does not change, so there is nothing in it to undo or to save, and
+ * the next Run makes all cards again. Gives what app.queuePrompt gives.
+ */
 function makeCard(composers, cardNumber) {
   const run = async () => {
     const wanted = { make: C.MAKE[1], card_number: cardNumber };
     const set = composers.flatMap((n) => n.widgets.filter((w) => Object.hasOwn(wanted, w.name)))
-      .map((widget) => ({ widget, before: widget.value, hook: widget.afterQueued }));
-    const putBack = () => {
-      for (const { widget, before, hook } of set.splice(0)) {
-        widget.value = before;
-        widget.afterQueued = hook;
-      }
-    };
-    for (const { widget, hook } of set) {
-      widget.value = wanted[widget.name];
-      // ComfyUI calls it when the run has been sent, before it looks at the workflow for its undo.
-      widget.afterQueued = function (...args) { putBack(); return hook?.apply(this, args); };
+      .map((widget) => ({ widget, serializeValue: widget.serializeValue, afterQueued: widget.afterQueued }));
+    const putBack = () => { for (const { widget, ...before } of set.splice(0)) Object.assign(widget, before); };
+    for (const { widget, afterQueued } of set) {
+      widget.serializeValue = () => wanted[widget.name];
+      // ComfyUI calls it as soon as the run has been sent, before it works on the next one.
+      widget.afterQueued = function (...args) { putBack(); return afterQueued?.apply(this, args); };
     }
     // By id, ComfyUI runs only what these nodes need. In a subgraph the ids are others: there the whole workflow runs.
     try { return await app.queuePrompt(0, 1, composers.every((n) => isRoot(n.graph)) ? composers.map((n) => String(n.id)) : undefined); }
@@ -210,7 +209,15 @@ class DeckEditor {
     this.files = this.makeFileBar();
     this.bar.left.append(this.files.el);
     this.build();
+    // ComfyUI does not always call node.onExecuted for a run that was over at once, but the message is there. The ids of a
+    // subgraph are others, so there it is left to onExecuted.
+    const onRun = ({ detail }) => {
+      const isMine = isRoot(node.graph) && String(detail?.node) === String(node.id) && (detail.workflow_id ?? flowOf(node)) === flowOf(node);
+      if (isMine) this.takeRun(detail.output);
+    };
+    app.api.addEventListener("executed", onRun);
     chainCallback(node, "onRemoved", () => {
+      app.api.removeEventListener("executed", onRun);
       clearTimeout(this.rest);
       clearTimeout(this.soon);
       this.sight?.disconnect();
@@ -268,6 +275,12 @@ class DeckEditor {
   async mayReplace(anchor) {
     if (!this.cards.some((card) => Object.values(card).some(Boolean))) return true;
     return await ask(anchor, `Replace the ${counted(this.cards.length, "card")} of this deck?`, ["Replace", "Cancel"]) === "Replace";
+  }
+
+  /** Keep the text that arrived on `json_in` in the last run. */
+  takeRun(output) {
+    const text = output?.itl_card_json_in?.[0];
+    if (typeof text === "string") this.jsonIn = text;
   }
 
   /**
@@ -821,11 +834,7 @@ app.registerExtension({
       });
     });
 
-    // The text that arrived on `json_in` in the last run.
-    chainCallback(nodeType.prototype, "onExecuted", function (message) {
-      const text = message?.itl_card_json_in?.[0];
-      if (typeof text === "string" && this._cardDeckEditor) this._cardDeckEditor.jsonIn = text;
-    });
+    chainCallback(nodeType.prototype, "onExecuted", function (message) { this._cardDeckEditor?.takeRun(message); });
 
     chainCallback(nodeType.prototype, "onConnectionsChange", function () { this._cardRedraw?.(); });
   },
