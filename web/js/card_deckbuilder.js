@@ -65,7 +65,7 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-main.table{flex-direction:row}
   .itl-card-deck-main.table .itl-card-deck-side{flex:none;width:${DRAFT_WIDTH}px;flex-direction:column;gap:6px}
   .itl-card-deck-main.table .itl-card-deck-side.none{width:110px}
-  .itl-card-deck-list{position:relative;min-width:0;max-height:620px;overflow:auto;overscroll-behavior:contain}
+  .itl-card-deck-list{position:relative;min-width:0;max-height:620px;overflow:auto;overscroll-behavior:contain;outline:none}
   .itl-card-deck-main.table .itl-card-deck-list{flex:1}
   .itl-card-deck-piece{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
   .itl-card-deck-card{position:relative;display:flex;gap:9px;padding:9px;background:#262625;border:1px solid #3d3d3b;border-radius:8px}
@@ -365,6 +365,12 @@ class DeckEditor {
     this.side.append(frame, this.about, this.noLayout);
     this.list = el("div", "itl-card-deck-list");
     this.list.addEventListener("wheel", (e) => this.wheel(e), { passive: true });
+    // ComfyUI's new node design leaves the wheel to an element with this mark that holds the focus, as its own text boxes do.
+    this.list.dataset.captureWheel = "true";
+    this.list.tabIndex = -1;
+    this.list.addEventListener("pointerdown", (e) => {
+      if (!e.target.closest("input,select,textarea,button")) this.list.focus({ preventScroll: true });
+    });
     this.main.append(this.side, this.list);
     this.foot = el("div", "itl-card-hint itl-card-deck-foot");
     this.actions = el("div", "itl-card-deck-row");
