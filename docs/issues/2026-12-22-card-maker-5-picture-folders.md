@@ -112,5 +112,6 @@ names it. Numbers and `X` in braces stay number discs drawn by code.
 In "ITL Card Deck": the Pictures part, where the copies go, ⟳, file names and match by name, icons by file name.
 
 ## Out of scope
+Moving and zooming a picture inside its box: that is issue 11, built right after this one.
 A live link to a folder. Subfolders. Pictures from the web. Making the missing art from the deck (a list of prompts
 for the cards without a picture): a good next step, its own issue after this milestone.

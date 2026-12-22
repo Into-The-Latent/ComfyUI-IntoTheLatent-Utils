@@ -15,13 +15,17 @@ One workflow, laid out left to right in numbered groups, each with a note of two
 | Group | Holds | The note says |
 |---|---|---|
 | 1 Layout | ITL Card Layout with `creature-duel` open | Where things sit. Drag a box, or open another starter. |
-| 2 Pictures | A note, and three Load Image nodes with the sample pictures | Your art, icons and frames come from your own picture workflows. Save them into three folders and pick those in step 3. |
+| 2 Pictures | A note only | Your art, icons and frames come from your own picture workflows. Save them into three folders and pick those in step 3. Until then the cards use the sample pictures of the pack. |
 | 3 Cards | ITL Card Deck with the sample deck | One row per card. Type, or read a CSV. "Make this card" redoes one card. |
 | 4 Compose | ITL Card Composer and a preview | One run makes all cards and saves them under their names. |
-| 5 Print | ITL Card Print Sheet | Nine cards a page with cut marks, as a PDF. |
+| 5 Print | ITL Card Print Sheet, and a second ITL Card Composer with the starter layout `card-back` wired into `back` | Nine cards a page with cut marks, as a PDF or as pictures. The back is any picture you wire in; here a second Composer makes it. |
 
-- It runs as it is on a fresh install of the pack: no model, no other custom node, no file to fetch. The first run ends
-  in a few seconds with three cards and one PDF page.
+- It runs as it is on a fresh install of the pack: no model, no other custom node, no file to fetch, and no Load Image
+  (that node needs a file in ComfyUI's `input` folder, which a fresh install does not have). The first run ends in a
+  few seconds with three cards, one page of fronts and one page of backs.
+- **A sixth starter layout, `card-back`,** comes with this issue: two borders on a dark gradient and one line of text
+  that takes the column `game`. The layout file and its one-card deck exist already with the other starter files
+  (`11_milestone/starter-files`). It also shows that a back can be made by the card nodes themselves.
 - The groups carry the numbers in their titles and one colour each.
 - The workflow is saved from a running ComfyUI, not written by hand, and loaded once more before it is committed.
 

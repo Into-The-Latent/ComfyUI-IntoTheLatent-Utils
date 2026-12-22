@@ -24,6 +24,19 @@ the text, which cannot be corrected and differs from card to card.
 | A button on top, "How to support me" (named the most important point) | Issue 1: it ships with the first node and sits on every card node from then on |
 | "A good concept, but it feels incomplete" | Table view and CSV (4), the deck check and the report (6), the print sheet (7), the frame from the layout (8), the example workflow in numbered steps (9), own fonts (10) |
 
+Asked on mock-up 3, the same day:
+
+| Question or wish | Where it lands |
+|---|---|
+| "a press on the run button would save the PDF? or where is that executed from?" | Rule 6 below, and "When the files are written" in issue 7 |
+| "where do the card backs come from?" | Issue 7, "Backs": a picture wired into `back` |
+| "why cant the user choos his own cut marks" | Issue 7: four kinds of marks, with length, width and colour, and a free gap |
+| "what is letter?" | Issue 7: the paper names say their size, and there is a custom paper |
+| "Why cant we save as Images?" | Issue 7: `save_as` with PDF, PNG pages, or both |
+| "Why does the print sheet has output nodes" | Issue 7: the path output is dropped; `pages` stays and is explained |
+| "how are the Nodes connected?" | "How the nodes are wired" below, and the picture in mock-up 3 |
+| "the card deck misses a move Image around thing" for a 16:9 picture in a 4:3 box | Issue 11 |
+
 ## The nodes
 Category `Into The Latent/cards`. All four are schema nodes (`io.ComfyNode`), as the rest of the pack.
 
@@ -32,10 +45,25 @@ Category `Into The Latent/cards`. All four are schema nodes (`io.ComfyNode`), as
 | ITL Card Layout | `ITLCardLayout` | nothing | `layout` (STRING), from issue 8 also `sketch` (IMAGE) and `frame_boxes` (STRING) |
 | ITL Card Deck | `ITLCardDeck` | `layout`, optional `json_in` | `deck` (STRING), `count` (INT) |
 | ITL Card Composer | `ITLCardComposer` | `layout`, `deck`, optional `art` and `frame` (IMAGE) | `cards` (IMAGE), `mask`, `report`, from issue 6 also `filenames` |
-| ITL Card Print Sheet | `ITLCardPrintSheet` | `cards`, `layout`, optional `deck` and `back` | `pages` (IMAGE), `pdf` (STRING) |
+| ITL Card Print Sheet | `ITLCardPrintSheet` | `cards`, `layout`, optional `deck` and `back` | `pages` (IMAGE), optional to use |
 
 `layout` and `deck` travel as JSON text on purpose: a text node or a language model can feed a deck, and the formats are
 documented.
+
+### How the nodes are wired
+```
+ITL Card Layout ──layout──► ITL Card Deck ──deck──► ITL Card Composer ──cards──► ITL Card Print Sheet
+       │                          │                        ▲                          ▲   ▲   ▲
+       ├──────────layout──────────┼────────────────────────┘                          │   │   │
+       └──────────layout──────────┼───────────────────────────────────────────────────┘   │   │
+                                  └───────────deck (optional, for copies)─────────────────┘   │
+                                                     Load Image ──back (optional)─────────────┘
+```
+- **Three wires are needed to make cards:** the layout into the Deck and into the Composer, the deck into the Composer.
+- **Two more for printing:** the cards and the layout into the Print Sheet.
+- **Pictures are not wired.** Art, frames and icons come from the folders picked in the Deck (issue 5). The optional
+  `art` and `frame` inputs of the Composer are for trying one picture on one card.
+- **The Composer and the Print Sheet save their files themselves** and need no save node after them.
 
 ## The issues, in build order
 One issue is one pull request. After each one there is something to use and to judge on screen.
@@ -52,9 +80,11 @@ One issue is one pull request. After each one there is something to use and to j
 | 8 | [A frame from the layout](2026-12-22-card-maker-8-frame-from-layout.md) | 2 | Let Ideogram or Qwen draw a frame whose panels sit where the layout wants them. |
 | 9 | [Example workflow and README chapter](2026-12-22-card-maker-9-example-and-readme.md) | 1 to 7 | Open one workflow that walks through the steps 1 to 5. |
 | 10 | [Your own fonts in a card layout](2026-12-22-card-maker-10-own-fonts.md) | 2 | Bring in a font file and use it on the cards. |
+| 11 | [Place a picture in its box](2026-12-22-card-maker-11-place-picture.md) | 5 | Move and zoom a card's art, for a 16:9 picture in a 4:3 box. Build it right after issue 5. |
 
 Issue 3 and issue 4 do not need each other, and neither do 7, 8 and 10. The order of 1 to 6 is the order of the owner's
-wishes. Issues 1 to 6 give a deck of finished cards; 7 to 10 round it off.
+wishes, and issue 11 belongs between 5 and 6 (it was asked for last, so it has the last number). Issues 1 to 6 and 11
+give a deck of finished cards; 7 to 10 round it off.
 
 ## Rules for every issue of this milestone
 
@@ -76,9 +106,9 @@ wishes. Issues 1 to 6 give a deck of finished cards; 7 to 10 round it off.
 6. **Draft in the browser, truth in Python.** While you edit, the node shows a draft drawn by the browser with the same
    font files and the same fitting rule. The finished card is drawn by Python (Pillow). Where the two disagree, Python
    is right, and its report is what the deck shows after a run.
-   **Files are written by a run only.** ComfyUI's Run button makes all cards and the PDF and writes them into
+   **Files are written by a run only.** ComfyUI's Run button makes all cards and the print sheet and writes them into
    ComfyUI's `output` folder; the Composer and the Print Sheet are output nodes. "Make this card" (Deck) and "Make the
-   PDF" (Print Sheet) queue only their part of the workflow. Every node that wrote something says where.
+   print sheet" (Print Sheet) queue only their part of the workflow. Every node that wrote something says where.
 7. **Core without ComfyUI.** Formats, fitting and drawing go into `nodes/card_core.py`, which imports nothing from
    ComfyUI and is tested on its own. Logic the front-end needs too is mirrored in `web/js/card_core.js`, and both files
    say so, as `image_batch_core.py` and `image_batch_core.js` do.
