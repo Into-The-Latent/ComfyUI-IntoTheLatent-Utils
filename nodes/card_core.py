@@ -38,10 +38,16 @@ _MARK = re.compile(rf"\*\*\*{_INNER}\*\*\*|\*\*{_INNER}\*\*|\*{_INNER}\*|" r"\{(
 _ICON = re.compile(r"\{([^{}]*[^{}\s][^{}]*)\}")
 _BLANK = " \t"               # what a line can be broken at; a non-breaking space keeps two words together
 _WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
+_STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
 # ---------- small helpers ----------
+def half_up(x):
+    """The nearest whole number, exact halves up as ``Math.round`` in the browser. Python's own rounds them to even."""
+    return math.floor(x + 0.5)
+
+
 def _load_json(raw, what):
     try:
         return json.loads(raw.lstrip("\ufeff"))
@@ -203,11 +209,17 @@ def pick(by, card, default):
     return (by.get("map") or {}).get(_as_text(card.get(by.get("col")))) or default
 
 
+def stat_part(text):
+    """A stat as a part of its bar, 0 to 1 (a decimal comma counts), or ``None`` when it is not a number."""
+    m = _STAT.fullmatch(text)
+    return min(100.0, max(0.0, float(m.group(1).replace(",", ".")))) / 100 if m else None
+
+
 def card_px(layout, dpi=None):
     """Width and height of a card in pixels, at the layout's DPI or the one given."""
     size = layout["size"]
     dpi = dpi or size["dpi"]
-    return max(1, round(size["width_mm"] / 25.4 * dpi)), max(1, round(size["height_mm"] / 25.4 * dpi))
+    return max(1, half_up(size["width_mm"] / 25.4 * dpi)), max(1, half_up(size["height_mm"] / 25.4 * dpi))
 
 
 # ---------- colours ----------
@@ -288,9 +300,9 @@ def read_deck(raw):
 
 
 def card_label(card, index):
-    """The name a report uses for a card: its name, title or id, else its number in the deck."""
+    """The name a report uses for a card, on one line: its name, title or id, else its number in the deck."""
     for column in ("name", "title", "id"):
-        text = _as_text(card.get(column)).strip()
+        text = re.sub(r"[ \t\r\n]+", " ", _as_text(card.get(column))).strip(" ")
         if text:
             return text
     return f"card {index + 1}"

@@ -158,6 +158,9 @@ def test_stat_bar_fill_is_the_value_between_0_and_100():
     full, half, none = ([draw(lay, {"power": v})[0].getpixel((x, 20)) for x in (45, 75)] for v in ("250", 50, "strong"))
     red = (255, 0, 0, 255)
     assert full == [red, red] and half[0] == red and half[1] != red and red not in none
+    no_number = [w for w in draw(lay, {"power": "strong"})[1] if w["message"].endswith("is not a number from 0 to 100")]
+    assert [w["kind"] for w in no_number] == ["text"]
+    assert draw(lay, {"power": "7,5"})[1] == [] and draw(lay, {"power": ""})[1] == []
 
 
 def test_a_word_wider_than_its_box_is_reported():

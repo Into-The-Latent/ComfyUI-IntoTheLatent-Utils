@@ -214,3 +214,18 @@ def test_a_group_wider_than_the_box_is_broken_between_its_parts():
     # 4 + 4 + 2 letters without a space, in a box of 6: the parts are placed one by one
     r = C.fit_block(C.split_paragraphs("a **bbbb***cccc*dd"), 60, 200, 20, 20, 0.25, half_em)
     assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["a ", "bbbb"], ["cccc", "dd"]]
+
+
+def test_whole_pixels_round_halves_up():
+    assert [C.half_up(v) for v in (0.5, 1.5, 2.5, 412.5, 2.4999, -0.5)] == [1, 2, 3, 413, 2, 0]
+    layout = C.read_layout({"format": "itl-card-layout", "size": {"width_mm": 69.85, "height_mm": 95.25}, "fields": []})
+    assert C.card_px(layout, 150)[0] == 413          # 69.85 / 25.4 * 150 is exactly 412.5; round() gave 412
+
+
+def test_a_card_label_is_one_line():
+    assert C.card_label({"name": "Two\nLines  here"}, 0) == "Two Lines here"
+
+
+def test_stat_part():
+    assert [C.stat_part(v) for v in ("88", " 12 ", "7,5", "7.5", "0", "150", "-3")] == [0.88, 0.12, 0.075, 0.075, 0.0, 1.0, 0.0]
+    assert [C.stat_part(v) for v in ("", "strong", "88%", "88/100", "1e3", "nan", "1.2.3")] == [None] * 7

@@ -423,11 +423,11 @@ class _Card:
     def draw_statbar(self, w, h):
         field, grey = self.field, core.parse_colour("#333333")
         value = core.field_text(field, self.card).strip()
-        try:
-            part = min(100.0, max(0.0, float(value))) / 100
-        except ValueError:
+        part = core.stat_part(value)
+        if part is None:
             part = 0.0
-        part = 0.0 if math.isnan(part) else part
+            if value:
+                self.warn_text("is not a number from 0 to 100")
         layer, draw = self.text_layer(w, h, grey)
         role, px = self.role("sans", "body"), h * 0.5
         label_w, number_w, gap = w * 0.34, w * 0.14, w * 0.03
