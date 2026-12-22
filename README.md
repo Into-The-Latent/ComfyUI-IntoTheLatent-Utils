@@ -623,8 +623,9 @@ line. Wire `deck` into the ITL Card Composer.
   click anywhere in a card chooses it.
 - **+ Add card** puts an empty card at the end. The two buttons on a card duplicate and remove it, and in "Cards" the grip
   ⠿ under its number drags it to another place. **Search** shows only the cards that hold your words in any text.
-- **▶ Make this card** runs only the ITL Card Composer, for the chosen card: the quick look after a changed word. ComfyUI's
-  Run still makes the whole deck.
+- **▶ Make this card** runs only the ITL Card Composer, for the chosen card: the quick look after a changed word. It does not
+  change the Composer's own `make` and `card_number`: they keep showing what the next Run of ComfyUI does, which is the whole
+  deck unless you set them otherwise.
 - **Another layout** never costs you a text. A column that the layout does not read stays in the deck, and a line under
   the list names it.
 
@@ -700,7 +701,7 @@ node shows them when they are done.
 | `dpi` | `as in the layout`, `150`, `300` or `600`. |
 | `corners` | `square`, or `round, see-through` with the corner radius of the layout. |
 | `edge` | `cut size`, or `with bleed`: the same card with its own edge mirrored outwards by the bleed of the layout on every side, so the picture is bigger and nothing on the card moves. Needs `square` corners, because such a card is cut later. |
-| `make` | `all cards`, or `only the chosen card`. "Make this card" on the ITL Card Deckbuilder sets it for one run. |
+| `make` | `all cards`, or `only the chosen card`. "Make this card" on the ITL Card Deckbuilder makes one card and leaves this as it is. |
 | `card_number` | Which card that is, counted from 1. |
 
 | Output | What it is |

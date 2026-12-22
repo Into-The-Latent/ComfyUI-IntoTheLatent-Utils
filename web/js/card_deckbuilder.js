@@ -24,7 +24,7 @@ import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
-import { downstreamNodes, flowOf, isRoot } from "./ideogram4_prompt_builder.js";
+import { downstreamNodes, flowOf, isRoot, rootGraph } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardDeckbuilder", LAYOUT_ID = "ITLCardLayout", COMPOSER_ID = "ITLCardComposer";
@@ -126,15 +126,38 @@ export const deckbuildersBehind = (layoutNode) => downstreamNodes(layoutNode)
   .filter((n) => isOfType(n, NODE_ID) && upstreamLayoutNode(n) === layoutNode);
 
 /**
- * The ITL Card Composer nodes that make the cards of this node's "deck" output, without the muted and bypassed ones. The
- * deck may go through other nodes on its way; a Composer that hangs behind this node with another deck is none of them.
+ * The ITL Card Composer nodes that make the cards of this node's "deck" output, without the muted and bypassed ones;
+ * `resting` gives those instead. The deck may go through other nodes on its way; a Composer that hangs behind this node with
+ * another deck is none of them.
  */
-export function composersBehind(node) {
+export function composersBehind(node, { resting = false } = {}) {
   const behind = downstreamNodes(node), isComposer = (n) => isOfType(n, COMPOSER_ID);
   return behind.filter((n) => {
-    const source = isComposer(n) && ![NEVER, BYPASS].includes(n.mode) ? sourceOf(n, "deck") : null;
+    const source = isComposer(n) && [NEVER, BYPASS].includes(n.mode) === resting ? sourceOf(n, "deck") : null;
     return source === node || (behind.includes(source) && !isComposer(source));
   });
+}
+
+/** Whether a wire says which cards a Composer makes: what its widgets hold, or give in their place, does not count then. */
+const isMadeByWire = (composer) => Boolean(composer.inputs?.some((i) => ["make", "card_number"].includes(i.name) && i.link != null));
+
+/**
+ * The names the server has for a node: its id, and in a subgraph the ids of the subgraph nodes that lead to it in front of
+ * it, as in "6:3". There is one for every place where the subgraph is used, and none when it cannot be found.
+ */
+function serverNames(node) {
+  if (isRoot(node.graph)) return [String(node.id)];
+  const names = [];
+  const look = (graph, ids, within) => {
+    for (const n of graph?.nodes ?? []) {
+      const inner = n.isSubgraphNode?.() ? n.subgraph : null, path = [...ids, n.id];
+      if (!inner || within.includes(inner)) continue;
+      if (inner === node.graph) names.push([...path, node.id].join(":"));
+      else look(inner, path, [...within, inner]);
+    }
+  };
+  look(node.graph.rootGraph ?? rootGraph(), [], []);
+  return names;
 }
 
 let making = Promise.resolve();         // one "Make this card" after the other: each sets widgets and puts them back
@@ -142,22 +165,29 @@ let making = Promise.resolve();         // one "Make this card" after the other:
 /**
  * Queue one run of some Composers for one card of their deck. For that run their widgets `make` and `card_number` give other
  * values to ComfyUI than they hold: the workflow itself does not change, so there is nothing in it to undo or to save, and
- * the next Run makes all cards again. Gives what app.queuePrompt gives.
+ * the next Run makes all cards again. Gives "made", or why it was not: "refused" by the server, or "busy", when ComfyUI was
+ * still sending another run. Then this one waits in ComfyUI's line and cannot be taken out of it; the values are put back
+ * before its turn, or the other run would get them too, so it makes all cards.
  */
 function makeCard(composers, cardNumber) {
   const run = async () => {
     const wanted = { make: C.MAKE[1], card_number: cardNumber };
     const set = composers.flatMap((n) => n.widgets.filter((w) => Object.hasOwn(wanted, w.name)))
       .map((widget) => ({ widget, serializeValue: widget.serializeValue, afterQueued: widget.afterQueued }));
+    let isAsked = false;                                    // whether ComfyUI has read a value for this run
     const putBack = () => { for (const { widget, ...before } of set.splice(0)) Object.assign(widget, before); };
     for (const { widget, afterQueued } of set) {
-      widget.serializeValue = () => wanted[widget.name];
+      widget.serializeValue = () => { isAsked = true; return wanted[widget.name]; };
       // ComfyUI calls it as soon as the run has been sent, before it works on the next one.
       widget.afterQueued = function (...args) { putBack(); return afterQueued?.apply(this, args); };
     }
-    // By id, ComfyUI runs only what these nodes need. In a subgraph the ids are others: there the whole workflow runs.
-    try { return await app.queuePrompt(0, 1, composers.every((n) => isRoot(n.graph)) ? composers.map((n) => String(n.id)) : undefined); }
-    finally { putBack(); }
+    // By name, ComfyUI runs only what these nodes need; without a name for each of them the whole workflow runs.
+    const names = composers.map(serverNames);
+    try {
+      const answer = await app.queuePrompt(0, 1, names.every((some) => some.length) ? names.flat() : undefined);
+      if (answer !== false) return "made";
+      return isAsked ? "refused" : "busy";
+    } finally { putBack(); }
   };
   making = making.then(run, run);
   return making;
@@ -468,11 +498,25 @@ class DeckEditor {
   }
 
   async makeChosen() {
-    const composers = composersBehind(this.node), number = this.node._cardChosen + 1;
+    const behind = composersBehind(this.node), composers = behind.filter((n) => !isMadeByWire(n)), number = this.node._cardChosen + 1;
     if (!this.cards.length) { this.status.say("There is no card to make. Add one first.", "warn"); return; }
-    if (!composers.length) { this.status.say("No ITL Card Composer is wired to this deck yet.", "warn"); return; }
-    this.status.say(`Card ${number} is being made.`);
-    try { await makeCard(composers, number); } catch (e) { this.status.say(`Card ${number} could not be queued: ${e.message}`, "error"); }
+    if (!composers.length) {
+      this.status.say(behind.length ? "The ITL Card Composer behind this deck takes make or card_number through a wire, so the card cannot be chosen here. Use Run."
+        : composersBehind(this.node, { resting: true }).length ? "Every ITL Card Composer behind this deck is muted or bypassed."
+          : "No ITL Card Composer was found behind this deck. One inside a subgraph is not seen from outside it: use Run there.", "warn");
+      return;
+    }
+    const leftOut = composers.length < behind.length ? " A Composer that takes make or card_number through a wire was left out." : "";
+    this.status.say(`Card ${number} is being made.${leftOut}`);
+    try {
+      const outcome = await makeCard(composers, number);
+      if (outcome === "busy") {
+        this.status.say("ComfyUI was still sending another run, so this press was put in line behind it and makes all cards. "
+          + `Press again for card ${number} alone.${leftOut}`, "warn");
+      } else if (outcome === "refused") {
+        this.status.say(`ComfyUI did not take the run for card ${number}. Its message says why.${leftOut}`, "error");
+      }
+    } catch (e) { this.status.say(`Card ${number} could not be queued: ${e.message}`, "error"); }
   }
 
   copyCard(card) {
