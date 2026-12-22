@@ -408,7 +408,8 @@ function recalled(state) {
  *   preview        (text, element) => void, draws the small picture of an entry; optional
  *   importers      [{ label, hint, accept, read: (text, fileName) => ({ ok, text, name, error }) }]. The first one reads
  *                  the files the bar saves: nothing it refuses is opened or saved.
- *   exporters      [{ label, hint, fileName: () => string, text: () => string }]
+ *   exporters      [{ label, hint, fileName: () => string, text: () => string, said: () => string }]; said, optional, is what
+ *                  the status line says after it
  *   remember       (state) => void and
  *   recall         () => state: keeps { name, origin } with the node (node.properties)
  *   say            (text, kind) => void, the node's status line
@@ -667,7 +668,7 @@ export function fileBar(opts) {
   }
   function exportWith(exporter) {
     download(exporter.fileName(), exporter.text());
-    say(`Exported ${exporter.fileName()}.`, "ok");
+    say(exporter.said?.() ?? `Exported ${exporter.fileName()}.`, "ok");
   }
 
   function button(text, hint, run) {

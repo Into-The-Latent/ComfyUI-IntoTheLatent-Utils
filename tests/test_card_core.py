@@ -508,7 +508,7 @@ def test_csv_in_from_a_spreadsheet():
     assert C.read_csv("") == [] and C.read_csv("id,name\n") == []
     assert C.read_csv("id,name\n1\n") == [{"id": "1", "name": ""}]                          # a short line
     assert C.read_csv(" id , name \n1,2\n") == [{"id": "1", "name": "2"}]                   # names are trimmed
-    assert C.read_csv("id,name,name,\n1,a,b,c\n") == [{"id": "1", "name": "a", "name_2": "b"}]
+    assert C.read_csv("id,name,name,\n1,a,b,\n") == [{"id": "1", "name": "a", "name_2": "b"}]
     assert C.read_csv('<b>,"a""b",__proto__\n1,2,3\n') == [{"<b>": "1", 'a"b': "2", "__proto__": "3"}]
     assert C.read_csv('id;rules\n1;"a;b\nc"\n') == [{"id": "1", "rules": "a;b\nc"}]
 
@@ -525,7 +525,7 @@ def test_csv_is_read_as_in_the_browser(case):
 
 def test_csv_is_written_as_in_the_browser():
     for case in CASES["csv_out"]:
-        assert C.write_csv(case["columns"], case["cards"]) == case["text"]
+        assert C.write_csv(case["columns"], case["cards"], case.get("separator", ",")) == case["text"]
         assert [{c: v for c, v in card.items() if v} for card in C.read_csv(case["text"])] == case["cards"]
 
 

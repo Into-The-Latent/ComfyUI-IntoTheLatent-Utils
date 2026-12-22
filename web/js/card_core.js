@@ -93,6 +93,7 @@ const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
 const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
 const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
+const MOST_QUOTED = 60;                 // characters of a cell that a sentence about it shows
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
 const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
 
@@ -652,20 +653,37 @@ function csvNames(header) {
   });
 }
 
+// Refuses a text that no column would take. A cell with nothing but blanks is none: Excel writes empty ones.
+function checkCsvRow(row, number, header, places) {
+  row.forEach((cell, i) => {
+    if (places.has(i) || !cell.replace(CSV_NAME_EDGE, "")) return;
+    const [start, isCut] = cutText(cell, MOST_QUOTED), shown = isCut ? `${start}...` : start;
+    throw new Refused(i >= header
+      ? `Row ${number} of the sheet has a text beyond its last column: "${shown}". A text that holds the separator needs quotes around it.`
+      : `Row ${number} of the sheet has a text in column ${i + 1}, which has no name in the first line: "${shown}". Give the column a name, or empty it.`);
+  });
+}
+
 /**
  * The cards of a sheet, or { ok: false, error }: the first line holds the names of the columns, every other line is a
- * card. The separator is found in the first line. A line without any text is no card, a short line has empty texts at its
- * end, and what stands in a column without a name is left out.
+ * card. The separator is found in the first line. A line without any text is no card, and a short line has empty texts at
+ * its end. A text that stands in no column with a name is refused. The sentence counts the rows as a spreadsheet does:
+ * empty ones too, and a text of several lines is in one row.
  */
 export function readCsv(raw) {
   return guarded(() => {
     const text = raw.replace(/^\ufeff+/, ""), cards = [];
-    let names = null, count = 0;
+    let names = null, header = 0, places, count = 0, number = 0;
     for (const row of csvRows(text, csvSeparator(text.replace(/^[\r\n]+/, "")))) {
+      number++;
       if (!names) {
-        if (row.length > 1 || row[0]) names = csvNames(row);
+        if (row.length > 1 || row[0]) {
+          [names, header] = [csvNames(row), row.length];
+          places = new Set(names.map(([i]) => i));
+        }
         continue;
       }
+      checkCsvRow(row, number, header, places);
       const card = Object.fromEntries(names.map(([i, name]) => [name, row[i] ?? ""]));
       if (Object.values(card).some(Boolean) && ++count <= MOST_CARDS) cards.push(checkCard(card, count - 1));
     }
@@ -674,13 +692,19 @@ export function readCsv(raw) {
   });
 }
 
-/** A sheet for a spreadsheet and for readCsv: commas, "\r\n", and a byte order mark, so that Excel reads umlauts. */
-export function writeCsv(columns, cards) {
-  const quoted = (text, marks) => (marks.test(text) || /^[ \t]|[ \t]$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
-  // Names with a semicolon or a tab are quoted too: the separator is found in the first line.
-  const lines = [columns.map((column) => quoted(column, /[,"\r\n;\t]/)),
-    ...cards.map((card) => columns.map((column) => quoted(cellText(card, column), /[,"\r\n]/)))];
-  return "\ufeff" + lines.map((line) => line.join(",") + "\r\n").join("");
+/** Whether a column can stand in a sheet: one whose name is empty there could not be read back. */
+export const isSheetColumn = (column) => column.replace(CSV_NAME_EDGE, "") !== "";
+
+/**
+ * A sheet for a spreadsheet and for readCsv: "\r\n", and a byte order mark, so that Excel reads umlauts. `separator` is a
+ * comma or a semicolon. A column without a name is not written.
+ */
+export function writeCsv(columns, cards, separator = ",") {
+  // Any separator is quoted: which one a sheet has is found in its first line.
+  const quoted = (text) => (/[,;\t"\r\n]|^ | $/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  const written = columns.filter(isSheetColumn);
+  const lines = [written.map(quoted), ...cards.map((card) => written.map((column) => quoted(cellText(card, column))))];
+  return "\ufeff" + lines.map((line) => line.join(separator) + "\r\n").join("");
 }
 
 /** The name a report uses for a card, on one line: its name, title or id, else its number in the deck. */

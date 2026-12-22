@@ -101,6 +101,7 @@ _STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
 _NUMBER = re.compile(r"[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*")
 _WHOLE_NAME = re.compile(r"0|[1-9][0-9]*")
 _CSV_NAME_EDGE = " \t\r\n\u00a0"                             # what is stripped from the name of a column in a sheet
+_MOST_QUOTED = 60                                             # characters of a cell that a sentence about it shows
 _CSV_SEPARATORS = ",;\t"                                      # the first one wins a tie
 _CSV_END = {sep: re.compile(rf"[{sep}\r\n]") for sep in ("".join(_CSV_SEPARATORS), *_CSV_SEPARATORS)}
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
@@ -649,19 +650,36 @@ def _csv_names(header):
     return out
 
 
+def _check_csv_row(row, number, header, places):
+    """Raises for a text that no column would take. A cell with nothing but blanks is none: Excel writes empty ones."""
+    for i, cell in enumerate(row):
+        if i in places or not cell.strip(_CSV_NAME_EDGE):
+            continue
+        shown = cell if len(cell) <= _MOST_QUOTED else cell[:_MOST_QUOTED] + "..."
+        if i >= header:
+            raise ValueError(f'Row {number} of the sheet has a text beyond its last column: "{shown}". '
+                             "A text that holds the separator needs quotes around it.")
+        raise ValueError(f'Row {number} of the sheet has a text in column {i + 1}, which has no name in the first line: '
+                         f'"{shown}". Give the column a name, or empty it.')
+
+
 def read_csv(text):
     """The cards of a sheet: the first line holds the names of the columns, every other line is a card.
 
-    The separator is found in the first line. A line without any text is no card, a short line has empty texts at its end,
-    and what stands in a column without a name is left out. Raises ``ValueError`` as ``read_deck`` does.
+    The separator is found in the first line. A line without any text is no card, and a short line has empty texts at its
+    end. Raises ``ValueError`` as ``read_deck`` does, and for a text that stands in no column with a name. The sentence
+    counts the rows as a spreadsheet does: empty ones too, and a text of several lines is in one row.
     """
     text = text.lstrip("\ufeff")
     first = len(text) - len(text.lstrip("\r\n"))              # empty lines above the first one
     names, cards, count = None, [], 0
-    for row in _csv_rows(text, _csv_separator(text[first:])):
+    for number, row in enumerate(_csv_rows(text, _csv_separator(text[first:])), 1):
         if names is None:
-            names = _csv_names(row) if row != [""] else None
+            if row != [""]:
+                names, header = _csv_names(row), len(row)
+                places = {i for i, _ in names}
             continue
+        _check_csv_row(row, number, header, places)
         card = {name: row[i] if i < len(row) else "" for i, name in names}
         if any(card.values()):
             count += 1
@@ -671,15 +689,18 @@ def read_csv(text):
     return cards
 
 
-def write_csv(columns, cards):
-    """A sheet for a spreadsheet and for ``read_csv``: commas, ``\\r\\n``, and a byte order mark, so that Excel reads umlauts."""
-    def quoted(text, marks):
-        needs = any(mark in text for mark in marks) or text != text.strip(" \t")
+def write_csv(columns, cards, separator=","):
+    """A sheet for a spreadsheet and for ``read_csv``: ``\\r\\n``, and a byte order mark, so that Excel reads umlauts.
+
+    ``separator`` is a comma or a semicolon. A column without a name is not written: it could not be read back.
+    """
+    def quoted(text):           # any separator is: which one a sheet has is found in its first line
+        needs = any(mark in text for mark in ',;\t"\r\n') or text != text.strip(" \t")
         return '"' + text.replace('"', '""') + '"' if needs else text
 
-    # Names with a semicolon or a tab are quoted too: the separator is found in the first line.
-    lines = [",".join(quoted(column, ',"\r\n;\t') for column in columns)]
-    lines += [",".join(quoted(_as_text(card.get(column)), ',"\r\n') for column in columns) for card in cards]
+    columns = [column for column in columns if column.strip(_CSV_NAME_EDGE)]
+    lines = [separator.join(quoted(column) for column in columns)]
+    lines += [separator.join(quoted(_as_text(card.get(column))) for column in columns) for card in cards]
     return "\ufeff" + "".join(line + "\r\n" for line in lines)
 
 

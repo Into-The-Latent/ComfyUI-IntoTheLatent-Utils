@@ -667,10 +667,30 @@ deck works all the same.
   there, after a question.
 - **A CSV sheet** has the names of the columns in its first line and one card in every other line. The separator can be a
   comma, a semicolon or a tab; the node finds out by itself. In Excel, save as "CSV UTF-8", or letters such as ü are lost.
+  A text that stands in no column with a name is refused with its row, so nothing is lost without a word.
 - **Export ▾** writes the deck as JSON, or as CSV for a spreadsheet, with all columns, also the ones the layout does not read.
+  A column without a name is left out of a sheet, and the node says so.
 - **Read from JSON** appears when something is wired into `json_in`: a text node, or a language model that you asked to write
   cards as a JSON list. When the text is only made in a run, run the workflow once and then press the button.
 - A deck can have up to 5,000 cards with 200 columns each.
+
+#### CSV and Excel
+
+**Export ▾** has two entries for a sheet, and the one that fits your browser's language comes first:
+
+- **Deck as CSV, semicolons** for an Excel where numbers are written `1,5` (German, French, Spanish ...).
+- **Deck as CSV, commas** for an Excel where numbers are written `1.5`, and for Google Sheets.
+
+With the wrong one, Excel puts every line into one column. Import reads both.
+
+**A double-click on the file lets Excel change your texts.** `001` becomes `1`, `1/2` and `3-4` become dates, a text that
+starts with `=`, `+` or `-` is taken for a formula, and long numbers lose digits. The node cannot bring back what Excel
+changed. This way keeps every text as you typed it:
+
+1. In an empty Excel sheet, choose Data > From Text/CSV and pick the file.
+2. Press "Transform Data" and set every column to Text. When the top line says Column1, Column2 ..., press "Use First Row as
+   Headers". Then load it.
+3. When you are done, save as "CSV UTF-8", and read that file with **Import ▾**.
 
 ### ITL Card Composer
 

@@ -276,8 +276,22 @@ class DeckEditor {
     ];
     const sheet = () => {
       const { cards } = C.readDeck(widget.value).deck ?? { cards: [] };
-      return C.writeCsv(C.allColumns(upstreamLayout(node), cards).flat(), cards);
+      return { cards, columns: C.allColumns(upstreamLayout(node), cards).flat() };
     };
+    // Excel splits a sheet at the separator of its own language: the one of this browser's numbers is offered first.
+    const asSheet = (label, hint, separator) => ({
+      label, hint, fileName: () => `${this.files.name()}.csv`,
+      text: () => { const { cards, columns } = sheet(); return C.writeCsv(columns, cards, separator); },
+      said: () => {
+        const { cards, columns } = sheet(), nameless = columns.filter((name) => !C.isSheetColumn(name)).length;
+        return `Exported ${counted(cards.length, "card")} as ${this.files.name()}.csv. Opened by double-click, Excel changes texts like `
+          + `001 or 1/2: see "CSV and Excel" in the README.`
+          + (nameless ? ` ${counted(nameless, "column")} without a name ${nameless === 1 ? "is" : "are"} not in the sheet.` : "");
+      },
+    });
+    const sheets = [asSheet("Deck as CSV, semicolons", "for Excel where numbers are written 1,5 (German, French, Spanish ...)", ";"),
+      asSheet("Deck as CSV, commas", "for Excel where numbers are written 1.5, and for Google Sheets", ",")];
+    if (!new Intl.NumberFormat().format(1.5).includes(",")) sheets.reverse();
     return fileBar({
       label: "deck", dir: DECKS_DIR, starters: starterDecks, starterNames: C.STARTER_DECKS,
       current: () => widget.value,
@@ -292,7 +306,7 @@ class DeckEditor {
       mayImport: (anchor) => this.mayReplace(anchor),
       exporters: [
         { label: "Deck as JSON", hint: "the file this node saves", fileName: () => `${this.files.name()}.json`, text: () => widget.value },
-        { label: "Deck as CSV", hint: "for a spreadsheet; Import reads it back", fileName: () => `${this.files.name()}.csv`, text: sheet },
+        ...sheets,
       ],
       remember: (state) => {
         node.properties.cardFile = state;

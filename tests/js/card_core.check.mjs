@@ -435,8 +435,9 @@ t("CSV in and out", () => {
     if (c.error) assert.deepEqual(C.readCsv(c.text), { ok: false, error: c.error }, c.text);
     else sameCards(C.readCsv(c.text), c.cards, JSON.stringify(c.text));
   }
+  assert.deepEqual(["", " \u00a0", "id", " a"].map(C.isSheetColumn), [false, false, true, true]);
   for (const c of CASES.csv_out) {
-    assert.equal(C.writeCsv(c.columns, c.cards), c.text);
+    assert.equal(C.writeCsv(c.columns, c.cards, c.separator), c.text);
     sameCards(C.readCsv(c.text).map((card) => Object.fromEntries(Object.entries(card).filter(([, v]) => v))), c.cards);
   }
 });
