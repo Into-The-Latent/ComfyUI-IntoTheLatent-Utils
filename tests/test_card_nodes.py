@@ -18,7 +18,7 @@ def temp_dir(tmp_path, monkeypatch):
 
 def run(**kw):
     from nodes.card_nodes import ITLCardComposer
-    kw = {"starter": "creature-duel", "deck": "", "dpi": "as in the layout", "corners": "square", **kw}
+    kw = {"starter": "creature-duel", "deck": "", "dpi": "as in the layout", "corners": "square", "make": "all cards", "card_number": 1, **kw}
     return ITLCardComposer.execute(**kw).result
 
 
@@ -88,7 +88,7 @@ def test_the_node_is_registered_under_its_schema_id():
     from nodes.card_nodes import ITLCardComposer
     schema = ITLCardComposer.define_schema()
     assert schema.node_id == "ITLCardComposer" and schema.is_output_node
-    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners", "edge"]
+    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners", "edge", "make", "card_number"]
     assert [o.display_name for o in schema.outputs] == ["cards", "mask", "report"]
 
 
@@ -167,3 +167,76 @@ def test_the_bleed_counts_for_the_memory_and_for_the_fingerprint():
         run(layout=json.dumps(lay), edge="with bleed")
     assert N.fingerprint_inputs(edge="cut size") != N.fingerprint_inputs(edge="with bleed")
     assert N.fingerprint_inputs() == N.fingerprint_inputs(edge="cut size")
+
+
+QUIZ = (Path(__file__).resolve().parent.parent / "web" / "cards" / "layouts" / "party-quiz.json").read_text(encoding="utf-8")
+
+
+def test_the_deckbuilder_hands_its_deck_on():
+    from nodes.card_nodes import ITLCardDeckbuilder
+    deck = {"format": "itl-card-deck", "version": 1, "name": "d", "layout": "party-quiz",
+            "cards": [{"id": "1", "category": "Nature", "question": "Why?", "answer": "so"}, {"id": "2"}]}
+    out = ITLCardDeckbuilder.execute(layout=QUIZ, json_in='[{"id": "9"}]', deck_json=json.dumps(deck))
+    text, count = out.result
+    assert count == 2 and json.loads(text)["cards"][0]["question"] == "Why?"
+    assert out.ui["itl_card_json_in"] == ['[{"id": "9"}]']
+    assert ITLCardDeckbuilder.execute(deck_json="").result[1] == 0
+    with pytest.raises(ValueError, match="not valid JSON"):
+        ITLCardDeckbuilder.execute(deck_json="{nope")
+
+
+def test_the_deckbuilder_is_registered_and_runs_again_only_for_another_deck():
+    from nodes.card_nodes import ITLCardDeckbuilder as N
+    schema = N.define_schema()
+    assert schema.node_id == "ITLCardDeckbuilder" and schema.display_name == "ITL Card Deckbuilder"
+    assert not schema.is_output_node and getattr(schema, "has_intermediate_output", True)
+    assert [i.id for i in schema.inputs] == ["layout", "json_in", "deck_json"] and [o.display_name for o in schema.outputs] == ["deck", "count"]
+    assert N.execute(deck_json="[]").ui["itl_card_json_in"] == [""]
+    assert N.fingerprint_inputs(deck_json="[]") == N.fingerprint_inputs(layout=None, json_in=None, deck_json="[]")
+    assert N.fingerprint_inputs(deck_json="[]") != N.fingerprint_inputs(deck_json="[{}]")
+
+
+def test_the_composer_makes_the_deck_or_one_card():
+    deck = json.dumps([{"id": str(i), "category": "Nature", "question": f"Q{i}", "answer": "a"} for i in (1, 2, 3)])
+    cards, _, report = run(layout=QUIZ, deck=deck, make="all cards")
+    assert cards.shape[0] == 3 and len(report.splitlines()) == 3
+    all_of_them = cards
+    cards, _, report = run(layout=QUIZ, deck=deck, make="only the chosen card", card_number=2)
+    assert cards.shape[0] == 1 and report.splitlines() == ["\u2713 2"]
+    assert torch.equal(cards[0], all_of_them[1])
+    with pytest.raises(ValueError, match="3 cards"):
+        run(layout=QUIZ, deck=deck, make="only the chosen card", card_number=7)
+
+
+def test_the_chosen_card_keeps_its_number_and_its_picture():
+    three = torch.zeros((3, 8, 8, 3))
+    for i in range(3):
+        three[i, ..., i] = 1.0
+    deck = json.dumps([{"title": ""}] * 3)
+    cards, _, report = run(starter="oracle-deck", deck=deck, art=three, make="only the chosen card", card_number=3)
+    assert cards.shape[0] == 1 and cards[0, 5, 5, 2] > 0.9 and "card 3" in report
+    with pytest.raises(ValueError, match="2 pictures.*art.*3 cards"):
+        run(starter="oracle-deck", deck=deck, art=three[:2], make="only the chosen card", card_number=3)
+    # the sample deck of a starter, and only the memory of the one card counts
+    assert run(make="only the chosen card", card_number=2)[2].splitlines() == ["\u2713 Lantern of the Hollow"]
+    many = json.dumps([{"id": str(i)} for i in range(400)])
+    assert run(deck=many, dpi="600", make="only the chosen card", card_number=400)[0].shape[0] == 1
+
+
+def test_the_chosen_card_gets_the_frame_of_its_place():
+    three = torch.zeros((3, 8, 8, 3))
+    for i in range(3):
+        three[i, ..., i] = 1.0
+    lay = json.dumps({"format": "itl-card-layout", "version": 1, "size": {"width_mm": 63.5, "height_mm": 88.9}, "background": "#ffffff",
+                      "fields": [{"kind": "picture", "takes": "frame", "fit": "fill", "box": [0, 0, 1, 1]}]})
+    for number in (1, 2, 3):
+        cards, _, _ = run(layout=lay, deck=json.dumps([{}] * 3), frame=three, make="only the chosen card", card_number=number)
+        assert cards.shape[0] == 1 and [round(float(v)) for v in cards[0, 500, 300]] == [int(i == number - 1) for i in range(3)]
+
+
+def test_make_and_the_card_number_count_for_the_fingerprint():
+    from nodes.card_nodes import ITLCardComposer as N
+    one = dict(make="only the chosen card", card_number=1)
+    assert N.fingerprint_inputs() == N.fingerprint_inputs(make="all cards", card_number=1) != N.fingerprint_inputs(**one)
+    assert N.fingerprint_inputs(**one) != N.fingerprint_inputs(**{**one, "card_number": 2})
+    assert N.fingerprint_inputs(card_number=5) == N.fingerprint_inputs(card_number=1)       # it does not count for all cards

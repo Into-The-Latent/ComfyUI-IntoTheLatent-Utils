@@ -1,7 +1,8 @@
 # Card Maker core — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
-# layout uses, units and the file of own sizes, colours and fills, text runs, and fitting text into a box.
+# layout uses, decks as CSV, the cards a run makes, units and the file of own sizes, colours and fills, text
+# runs, and fitting text into a box.
 # Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
 #
@@ -13,6 +14,7 @@ import math
 import re
 
 LAYOUT_FORMAT = "itl-card-layout"
+DECK_FORMAT = "itl-card-deck"
 SIZES_FORMAT = "itl-card-sizes"
 FORMAT_VERSION = 1
 
@@ -48,6 +50,14 @@ _MOST_FIELDS = 200
 _LONG_KEYS = ("takes", "showIf", "label", "name")
 _MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
 MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
+
+# A deck can come from a file or from another node; more than this is typed by no one and only makes the page stand still.
+MOST_CARDS = 5000
+MOST_COLUMNS = 200          # of one card
+MOST_COLUMN_NAME = 200      # characters
+MOST_VALUE = 100_000        # characters of one text of a card
+
+MAKE = ("all cards", "only the chosen card")                # what a run of the Composer makes
 
 SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
 MOST_SIZES = 100            # of the file of own sizes
@@ -89,6 +99,11 @@ _BLANK = " \t"               # what a line can be broken at; a non-breaking spac
 _WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
 _STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
 _NUMBER = re.compile(r"[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*")
+_WHOLE_NAME = re.compile(r"0|[1-9][0-9]*")
+_CSV_NAME_EDGE = " \t\r\n\u00a0"                             # what is stripped from the name of a column in a sheet
+_MOST_QUOTED = 60                                             # characters of a cell that a sentence about it shows
+_CSV_SEPARATORS = ",;\t"                                      # the first one wins a tie
+_CSV_END = {sep: re.compile(rf"[{sep}\r\n]") for sep in ("".join(_CSV_SEPARATORS), *_CSV_SEPARATORS)}
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -486,11 +501,29 @@ def parse_fill(fill):
 
 
 # ---------- deck ----------
+def _check_count(count):
+    if count > MOST_CARDS:
+        raise ValueError(f"The deck has {count} cards; it can have at most {MOST_CARDS}.")
+
+
+def _check_card(card, index):
+    """The card, a dict of texts, when it keeps the limits."""
+    where = f"The deck has a problem in card {index + 1}:"
+    if len(card) > MOST_COLUMNS:
+        raise ValueError(f"{where} it has {len(card)} columns; a card can have at most {MOST_COLUMNS}.")
+    for column, value in card.items():
+        if len(column) > MOST_COLUMN_NAME:
+            raise ValueError(f"{where} the name of a column can have at most {MOST_COLUMN_NAME} characters.")
+        if len(value) > MOST_VALUE:
+            raise ValueError(f'{where} the text in "{column}" has more than {MOST_VALUE} characters.')
+    return card
+
+
 def read_deck(raw):
     """A deck: a deck file, a list of cards, or one card. Every value of a card becomes text.
 
     Returns ``{"name", "layout", "pictures", "cards"}`` plus the unknown keys of a deck file. An empty
-    text is a deck without cards.
+    text is a deck without cards. Raises ``ValueError`` with one sentence when it is no deck or above the limits.
     """
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         raw = []
@@ -501,17 +534,174 @@ def read_deck(raw):
         raise ValueError("This is not a deck: write one card as an object, a list of cards, or a deck file.")
     elif isinstance(data.get("cards"), list):
         _check_version(data, "The deck")
+    elif data.get("format") == DECK_FORMAT:
+        raise ValueError('The deck needs "cards", a list of cards.')
+    elif data.get("format") in (LAYOUT_FORMAT, SIZES_FORMAT):
+        raise ValueError(f'This is not a deck: the file says "format": "{data["format"]}".')
     else:
         data = {"cards": [data]}
+    _check_count(len(data["cards"]))
     cards = []
     for i, card in enumerate(data["cards"]):
         if not isinstance(card, dict):
             raise ValueError(f"The deck has a problem in card {i + 1}: a card must be an object of "
                              'columns, e.g. {"name": "Drake"}.')
-        cards.append({str(column): _as_text(value) for column, value in card.items()})
+        cards.append(_check_card({str(column): _as_text(value) for column, value in card.items()}, i))
     pictures = data.get("pictures")
     return {**data, "name": _as_text(data.get("name")), "layout": _as_text(data.get("layout")),
             "pictures": pictures if isinstance(pictures, dict) else {}, "cards": cards}
+
+
+def write_deck(deck):
+    """The text of a deck file. Unknown keys of the deck are kept, and ``pictures`` is left out while it is empty."""
+    known = {"format": DECK_FORMAT, "version": FORMAT_VERSION, "name": deck["name"], "layout": deck["layout"]}
+    if deck.get("pictures"):
+        known["pictures"] = deck["pictures"]
+    more = {key: value for key, value in deck.items() if key not in known and key not in ("pictures", "cards")}
+    return json.dumps({**known, **more, "cards": deck["cards"]}, indent=2, ensure_ascii=False) + "\n"
+
+
+def all_columns(layout, cards):
+    """``(shown, unused)``: the columns the layout reads, and the others the cards have. Without a layout all are shown.
+
+    The others come in the order of their first use, but names that are whole numbers come first, by their value. That is
+    on purpose: a browser lists such keys of an object first, whatever the file says, and both must give the same order.
+    """
+    shown = layout_columns(layout) if layout else []
+    known = set(shown)
+    found = list(dict.fromkeys(column for card in cards for column in card if column not in known))
+    numbers = sorted(filter(_WHOLE_NAME.fullmatch, found), key=lambda name: (len(name), name))
+    others = numbers + [name for name in found if not _WHOLE_NAME.fullmatch(name)]
+    return (shown, others) if layout else (others, [])
+
+
+def select_cards(cards, make, card_number):
+    """The cards a run makes, as ``[(index, card), ...]``. ``card_number`` counts from 1."""
+    if not cards:
+        raise ValueError("The deck has no cards - add one first.")
+    if make != MAKE[1]:
+        return list(enumerate(cards))
+    if not 1 <= card_number <= len(cards):
+        raise ValueError(f"There is no card {card_number}: the deck has {len(cards)} card{'' if len(cards) == 1 else 's'}.")
+    return [(card_number - 1, cards[card_number - 1])]
+
+
+# ---------- a deck as a sheet (CSV) ----------
+def _csv_cell(text, at, end):
+    """One cell that starts at ``at``: ``(its text, where it ends)``. ``end`` finds what a cell without quotes ends at.
+
+    Quotes count at the start of a cell only, as in RFC 4180; what follows the closing quote belongs to the cell.
+    """
+    parts = []
+    if text.startswith('"', at):
+        start = at
+        while True:
+            close = text.find('"', at + 1)
+            if close < 0:
+                line = len(re.findall(r"\r\n|\r|\n", text[:start])) + 1
+                raise ValueError(f"The sheet has a quoted cell that does not end. It starts in line {line}.")
+            parts.append(text[at + 1:close])
+            at = close + 1
+            if not text.startswith('"', at):
+                break
+            parts.append('"')
+    m = end.search(text, at)
+    stop = m.start() if m else len(text)
+    return "".join(parts) + text[at:stop], stop
+
+
+def _csv_separator(text):
+    """The one of comma, semicolon and tab that the first line holds most often outside quotes."""
+    counts, at = dict.fromkeys(_CSV_SEPARATORS, 0), 0
+    while True:
+        _, at = _csv_cell(text, at, _CSV_END[_CSV_SEPARATORS])
+        if at == len(text) or text[at] in "\r\n":
+            return max(_CSV_SEPARATORS, key=counts.get)     # the first of equals
+        counts[text[at]] += 1
+        at += 1
+
+
+def _csv_rows(text, separator):
+    at, row = 0, []
+    while at < len(text) or row:
+        cell, at = _csv_cell(text, at, _CSV_END[separator])
+        row.append(cell)
+        if text.startswith(separator, at):
+            at += 1
+            continue
+        yield row
+        row, at = [], at + (2 if text.startswith("\r\n", at) else 1)
+
+
+def _csv_names(header):
+    """``[(place in the row, name of the column), ...]`` of the first line. A cell without a name is no column."""
+    names = [(i, cell.strip(_CSV_NAME_EDGE)) for i, cell in enumerate(header)]
+    names = [(i, name) for i, name in names if name]
+    if len(names) > MOST_COLUMNS:
+        raise ValueError(f"The sheet has {len(names)} columns; a card can have at most {MOST_COLUMNS}.")
+    given, used, out = {name for _, name in names}, set(), []
+    for i, name in names:
+        own, count = name, 1
+        while own in used or (count > 1 and own in given):  # "name", "name": the second one is "name_2"
+            count += 1
+            own = f"{name}_{count}"
+        used.add(own)
+        out.append((i, own))
+    return out
+
+
+def _check_csv_row(row, number, header, places):
+    """Raises for a text that no column would take. A cell with nothing but blanks is none: Excel writes empty ones."""
+    for i, cell in enumerate(row):
+        if i in places or not cell.strip(_CSV_NAME_EDGE):
+            continue
+        shown = cell if len(cell) <= _MOST_QUOTED else cell[:_MOST_QUOTED] + "..."
+        if i >= header:
+            raise ValueError(f'Row {number} of the sheet has a text beyond its last column: "{shown}". '
+                             "A text that holds the separator needs quotes around it.")
+        raise ValueError(f'Row {number} of the sheet has a text in column {i + 1}, which has no name in the first line: '
+                         f'"{shown}". Give the column a name, or empty it.')
+
+
+def read_csv(text):
+    """The cards of a sheet: the first line holds the names of the columns, every other line is a card.
+
+    The separator is found in the first line. A line without any text is no card, and a short line has empty texts at its
+    end. Raises ``ValueError`` as ``read_deck`` does, and for a text that stands in no column with a name. The sentence
+    counts the rows as a spreadsheet does: empty ones too, and a text of several lines is in one row.
+    """
+    text = text.lstrip("\ufeff")
+    first = len(text) - len(text.lstrip("\r\n"))              # empty lines above the first one
+    names, cards, count = None, [], 0
+    for number, row in enumerate(_csv_rows(text, _csv_separator(text[first:])), 1):
+        if names is None:
+            if row != [""]:
+                names, header = _csv_names(row), len(row)
+                places = {i for i, _ in names}
+            continue
+        _check_csv_row(row, number, header, places)
+        card = {name: row[i] if i < len(row) else "" for i, name in names}
+        if any(card.values()):
+            count += 1
+            if count <= MOST_CARDS:                         # the others are only counted
+                cards.append(_check_card(card, count - 1))
+    _check_count(count)
+    return cards
+
+
+def write_csv(columns, cards, separator=","):
+    """A sheet for a spreadsheet and for ``read_csv``: ``\\r\\n``, and a byte order mark, so that Excel reads umlauts.
+
+    ``separator`` is a comma or a semicolon. A column without a name is not written: it could not be read back.
+    """
+    def quoted(text):           # any separator is: which one a sheet has is found in its first line
+        needs = any(mark in text for mark in ',;\t"\r\n') or text != text.strip(" \t")
+        return '"' + text.replace('"', '""') + '"' if needs else text
+
+    columns = [column for column in columns if column.strip(_CSV_NAME_EDGE)]
+    lines = [separator.join(quoted(column) for column in columns)]
+    lines += [separator.join(quoted(_as_text(card.get(column))) for column in columns) for card in cards]
+    return "\ufeff" + "".join(line + "\r\n" for line in lines)
 
 
 def card_label(card, index):

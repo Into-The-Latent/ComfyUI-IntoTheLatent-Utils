@@ -491,3 +491,140 @@ def test_no_text_of_a_starter_crosses_the_safe_edge():
     for name in STARTERS:
         lay = _layout(name)
         assert not [f for f in lay["fields"] if C.crosses_safe_edge(f, lay)], name
+
+
+def test_csv_out_and_back():
+    cards = [{"id": "001", "name": 'Drake, the "Red"', "rules": "line one\nline two"}, {"id": "002", "name": "\u00dcmlaut", "rules": ""}]
+    text = C.write_csv(["id", "name", "rules"], cards)
+    assert text.startswith("\ufeffid,name,rules\r\n") and text.endswith("\r\n")
+    assert C.read_csv(text) == cards
+    assert C.write_csv(["id", "missing"], [{"id": "1"}]) == "\ufeffid,missing\r\n1,\r\n"
+
+
+def test_csv_in_from_a_spreadsheet():
+    assert C.read_csv("id;name\r\n1;Drake\r\n2;Tide\r\n") == [{"id": "1", "name": "Drake"}, {"id": "2", "name": "Tide"}]
+    assert C.read_csv("id\tname\n1\tDrake\n") == [{"id": "1", "name": "Drake"}]
+    assert C.read_csv("id,name\n1,Drake\n\n,\n") == [{"id": "1", "name": "Drake"}]          # empty lines are no cards
+    assert C.read_csv("") == [] and C.read_csv("id,name\n") == []
+    assert C.read_csv("id,name\n1\n") == [{"id": "1", "name": ""}]                          # a short line
+    assert C.read_csv(" id , name \n1,2\n") == [{"id": "1", "name": "2"}]                   # names are trimmed
+    assert C.read_csv("id,name,name,\n1,a,b,\n") == [{"id": "1", "name": "a", "name_2": "b"}]
+    assert C.read_csv('<b>,"a""b",__proto__\n1,2,3\n') == [{"<b>": "1", 'a"b': "2", "__proto__": "3"}]
+    assert C.read_csv('id;rules\n1;"a;b\nc"\n') == [{"id": "1", "rules": "a;b\nc"}]
+
+
+@pytest.mark.parametrize("case", CASES["csv"], ids=lambda case: json.dumps(case["text"])[:60])
+def test_csv_is_read_as_in_the_browser(case):
+    if "error" in case:
+        with pytest.raises(ValueError) as e:
+            C.read_csv(case["text"])
+        assert str(e.value) == case["error"]
+    else:
+        assert C.read_csv(case["text"]) == case["cards"]
+
+
+def test_csv_is_written_as_in_the_browser():
+    for case in CASES["csv_out"]:
+        assert C.write_csv(case["columns"], case["cards"], case.get("separator", ",")) == case["text"]
+        assert [{c: v for c, v in card.items() if v} for card in C.read_csv(case["text"])] == case["cards"]
+
+
+def test_a_sheet_has_the_limits_of_a_deck():
+    assert len(C.read_csv("id\n" + "1\n" * 5000)) == 5000
+    with pytest.raises(ValueError, match="^The deck has 5001 cards; it can have at most 5000.$"):
+        C.read_csv("id\n" + "1\n" * 5001)
+    with pytest.raises(ValueError, match="^The sheet has 201 columns; a card can have at most 200.$"):
+        C.read_csv(",".join(["a"] * 201) + "\n1\n")
+    assert list(C.read_csv(",".join(["a"] * 200) + "\n1\n")[0])[-1] == "a_200"
+    with pytest.raises(ValueError, match="card 1: the name of a column can have at most 200"):
+        C.read_csv("a" * 201 + "\n1\n")
+    with pytest.raises(ValueError, match='card 2: the text in "id" has more than 100000'):
+        C.read_csv("id\n1\n" + "1" * 100001)
+
+
+def test_columns_shown_and_columns_kept():
+    lay = _layout("party-quiz")
+    shown, unused = C.all_columns(lay, [{"id": "1", "question": "q", "rarity": "rare"}, {"artist": "me", "category": "Nature"}])
+    assert shown == ["category", "id", "question", "answer"] and unused == ["rarity", "artist"]
+    assert C.all_columns(None, [{"b": "1", "a": "2"}, {"c": "3"}]) == (["b", "a", "c"], [])
+
+
+@pytest.mark.parametrize("case", CASES["columns"], ids=lambda case: json.dumps(case["takes"]))
+def test_columns_come_in_the_order_of_the_browser(case):
+    lay = None if case["takes"] is None else {"fields": [{"kind": "text", "takes": takes} for takes in case["takes"]]}
+    assert C.all_columns(lay, case["cards"]) == (case["shown"], case["unused"])
+
+
+def test_which_cards_a_run_makes():
+    cards = [{"id": "1"}, {"id": "2"}, {"id": "3"}]
+    assert C.select_cards(cards, "all cards", 2) == [(0, cards[0]), (1, cards[1]), (2, cards[2])]
+    assert C.select_cards(cards, "only the chosen card", 2) == [(1, cards[1])]
+    assert C.select_cards(cards, "only the chosen card", 3) == [(2, cards[2])]
+    for number in (0, 4):
+        with pytest.raises(ValueError, match="3 cards"):
+            C.select_cards(cards, "only the chosen card", number)
+    with pytest.raises(ValueError, match="no cards"):
+        C.select_cards([], "all cards", 1)
+    assert C.MAKE == ("all cards", "only the chosen card")
+
+
+@pytest.mark.parametrize("case", CASES["select"], ids=lambda case: f"{case['make']}, {case['number']} of {case['cards']}")
+def test_cards_are_chosen_as_in_the_browser(case):
+    cards = [{"id": str(i)} for i in range(case["cards"])]
+    if "error" in case:
+        with pytest.raises(ValueError) as e:
+            C.select_cards(cards, case["make"], case["number"])
+        assert str(e.value) == case["error"]
+    else:
+        assert C.select_cards(cards, case["make"], case["number"]) == [(i, cards[i]) for i in case["picked"]]
+
+
+def test_a_deck_written_and_read_again():
+    deck = C.read_deck({"format": "itl-card-deck", "version": 1, "name": "d", "layout": "creature-duel", "x": 1,
+                        "cards": [{"id": "1", "<b>": "y"}]})
+    assert json.loads(C.write_deck(deck)) == {"format": "itl-card-deck", "version": 1, "name": "d", "layout": "creature-duel",
+                                              "x": 1, "cards": [{"id": "1", "<b>": "y"}]}
+    assert json.loads(C.write_deck(C.read_deck([{"a": 1}])))["cards"] == [{"a": "1"}]
+
+
+def test_the_text_of_a_deck_file():
+    deck = C.read_deck({"x": {"y": []}, "cards": [{"id": "\u00fc"}], "pictures": {"art": {"folder": "a"}}, "name": "d", "layout": "l"})
+    assert C.write_deck(deck) == """{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "d",
+  "layout": "l",
+  "pictures": {
+    "art": {
+      "folder": "a"
+    }
+  },
+  "x": {
+    "y": []
+  },
+  "cards": [
+    {
+      "id": "\u00fc"
+    }
+  ]
+}
+"""
+    for name in SAMPLE_DECKS.values():
+        text = (CARDS / "decks" / f"{name}.json").read_text(encoding="utf-8")
+        assert json.loads(C.write_deck(C.read_deck(text))) == json.loads(text)
+
+
+def _made_deck(cards, columns, name, value, letter):
+    card = {letter * name: letter * value, **{f"c{i}": "" for i in range(1, columns)}}
+    return json.dumps([card] * cards)
+
+
+@pytest.mark.parametrize("case", CASES["deck_errors"], ids=lambda case: str(case.get("make") or case["raw"])[:90])
+def test_a_deck_that_cannot_be_used_says_why(case):
+    raw = _made_deck(**case["make"]) if "make" in case else case["raw"]
+    if case["error"] is None:
+        assert C.read_deck(raw)["cards"]
+        return
+    with pytest.raises(ValueError) as e:
+        C.read_deck(raw)
+    assert str(e.value) == case["error"]

@@ -366,18 +366,76 @@ def crosses_safe_edge(field: dict, layout: dict) -> bool    # a text, text block
 
 ### Plan 04
 ```python
-def read_csv(text: str) -> list[dict[str, str]]
-def write_csv(columns: list[str], cards: list[dict]) -> str
+MOST_CARDS = 5000; MOST_COLUMNS = 200; MOST_COLUMN_NAME = 200; MOST_VALUE = 100_000   # of a deck; the same in card_core.js
+MAKE = ("all cards", "only the chosen card")
+def read_csv(text: str) -> list[dict[str, str]]             # raises ValueError with a sentence
+def write_csv(columns: list[str], cards: list[dict], separator: str = ",") -> str   # "," or ";"
 def all_columns(layout: dict, cards: list[dict]) -> tuple[list[str], list[str]]   # (shown, not used by the layout)
-def select_cards(cards: list[dict], make: str, card_number: int) -> list[tuple[int, dict]]
-def write_deck(deck: dict) -> str                           # JS: writeDeck
+def select_cards(cards: list[dict], make: str, card_number: int) -> list[tuple[int, dict]]   # (place in the deck from 0, card)
+def read_deck(raw) -> dict                                  # {"name", "layout", "pictures", "cards"} and the unknown keys; pictures is {} when there is none
+def write_deck(deck: dict) -> str                           # JS: writeDeck; "pictures" is left out while it is empty
+# nodes/card_draw.py: report_lines(cards, warnings, places=None)   # places: of the cards in their deck, when not all are made
 class ITLCardDeckbuilder(io.ComfyNode)   # inputs layout, json_in, deck_json (hidden); outputs "deck", "count"
+# ITLCardComposer: its inputs end with make, card_number (after edge)
 ```
 ```js
-// web/js/card_deckbuilder.js keeps on the node: node._cardDeck (the deck object), node._cardChosen (index)
-export function upstreamLayout(node)           // the layout object of the ITL Card Layout wired into "layout", or null
-export function composersBehind(node)          // the ITL Card Composer nodes wired to this node's "deck"
+// web/js/card_core.js: readCsv and selectCards give the plain list, or { ok: false, error }; allColumns gives [shown, unused].
+// Only in JavaScript: cellKind(layout, column) -> "line" | "long" | "choice" | "picture" | "icons", choices(layout, column),
+//   filterCards(cards, query), moveCard(cards, from, to), blankCard(columns), cellText(card, name), setCell(card, name, value),
+//   isSheetColumn(name)
+// web/js/card_deckbuilder.js keeps on the node:
+//   node._cardDeck (the deck object, or null), node._cardChosen (index), node._cardDeckEditor (class DeckEditor),
+//   node._cardDeckChanged(reason), node._cardRedraw(), node._cardLayoutSaved(name, before)
+export function upstreamLayoutNode(node)       // the ITL Card Layout node wired into "layout", or null
+export function upstreamLayout(node)           // its layout object, or null
+export function deckbuildersBehind(layoutNode) // the Deckbuilders that take their layout from it, nearest first
+export function composersBehind(node, { resting = false } = {})   // the Composers that make this node's deck; resting: the muted and bypassed ones
+// web/js/card_ui.js: numberField({ read, take, parse, allowed, format, held, putBack, done }), isTextField(el), claimKey(e);
+//   fileBar has the settings named(text, name), saved(name, before), opened(), mayImport(anchor); an exporter may have said();
+//   the bar gives importText(importer, text, fileName, anchor)
+// web/js/card_draw.js: drawCard(root, layout, card, width, pictures, { quick = false } = {})   // quick: only for the Open lists
 ```
+
+**What the build and the two reviews of plan 04 settled** (merged 2026-12-22):
+
+- **A deck has limits, the same in both languages:** 5,000 cards, 200 columns, column names of 200 characters, texts of
+  100,000 characters, an import of 20 MB. Each is refused with a sentence.
+- **A cell is read with `cellText` and set with `setCell`,** never by plain assignment: a column may be called
+  `__proto__`.
+- **A text with a line break gets a text box,** whatever its column is (`cellColumn`). A browser takes line breaks out
+  of a one-line input, and the next key would write the text back without them.
+- **Changing the deck from code:** `editor.edit(change, reason)` or `node._cardDeckChanged(reason)`. With any reason
+  but `"typing"`, every built card shows what the deck holds afterwards (`showCells`), a cell that is being typed in
+  keeps the focus, and the list is put together anew.
+- **Steps of ComfyUI's undo.** ComfyUI looks at the graph before a click does its work. So a card node tells it when a
+  change is complete (`keepStep`: the canvas's `emitBeforeChange()` and `emitAfterChange()`, guarded): after every
+  change made by a button, when a typed cell is left (`change`), and after Open, New and Import (the file bar's
+  `opened`). Without it a change lands in the step of whatever is clicked next.
+- **Delete and Backspace never remove a card node from inside its editor.** A `keydown` listener on `window` in the
+  capture phase, taken away in `onRemoved`; a text field keeps its keys (`isTextField`); otherwise `claimKey(e)`.
+- **The wheel in ComfyUI's new node design** goes to an element only when it carries `data-capture-wheel="true"` and
+  holds the focus or the element that has it. A list that scrolls gets the mark, `tabIndex = -1`, and the focus on a
+  `pointerdown` that lands on nothing else.
+- **One card through the Composer:** the values go to ComfyUI through the widgets' `serializeValue` for one run and
+  are never written into the widgets. A node inside a subgraph is named for the server by the ids that lead to it
+  (`6:3`). `app.queuePrompt` gives `false` without an error both for a refused run and when it was still sending
+  another one; the node says which it was.
+- **CSV:** the separator (comma, semicolon or tab) is found in the first line that has text. Export writes `;` or `,`,
+  a byte order mark and `\r\n`, and quotes a cell with any separator, a quote, `\r` or `\n`. A text that stands in no
+  column with a name is refused with its row. What counts as blank is the pack's own list (space, tab, `\r`, `\n`,
+  U+00A0), never `strip()` or `trim()`.
+- **What Excel changes in a sheet cannot be brought back** (`001` to `1`, `1/2` to a date). The README says how to
+  import a sheet so it does not happen. No mark is put in front of texts that start with `=`, `+` or `-`.
+- **A small card picture is drawn quickly only where that is asked for** (`quick: true`, the Open lists), never by a
+  guess from its width.
+- **The layout a deck names is a hint.** The deck follows its layout to a new name when the layout is saved under
+  one, and the line that names another layout has a button that ends it.
+- **"Read from JSON" after a run that found nothing changed** works through `has_intermediate_output`, set only where
+  this ComfyUI knows the word.
+- **Known and left:** an import into a deck that is not saved asks two questions. A Composer inside a subgraph is not
+  found from a Deckbuilder outside it. A column name with a blank at its start or end comes back from a sheet without
+  it. Typing in a very long text gets slow, because the draft looks for the text size at every key (about 0.07 s per
+  key at 600 characters, 0.18 s at 1,000).
 
 ### Plan 05
 ```python
@@ -502,3 +560,6 @@ def missing_fonts(layout: dict, present: list[str]) -> list[str]
    when a step needs them; a queued graph needs an output node.
 6. Say in the pull request which steps of the issue's "Check in the browser" you did and what you saw. A step you
    could not do (a real folder dialog, a printed page) is named as not done, for the owner to do.
+7. **When the BenQ is the only screen that is on** (it is then the primary one, at X = 0, and the owner works on it):
+   open no window. Run the same Playwright script with `headless=True` and say in the report that it ran without a
+   window. Seen on 2026-12-22, in the middle of a review: the LG went off and every later check ran this way.

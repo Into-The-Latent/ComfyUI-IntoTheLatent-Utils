@@ -12,7 +12,7 @@ from .nodes.moss_image_style_wizard import ITLMossImageStyleWizard
 from .nodes.resolution_selector import ITLResolutionSelector
 from .nodes.prompt_batch import ITLPromptBatch
 from .nodes.image_batch import ITLImageBatch
-from .nodes.card_nodes import ITLCardComposer, ITLCardLayout
+from .nodes.card_nodes import ITLCardComposer, ITLCardDeckbuilder, ITLCardLayout
 from .nodes.image_edit import ITLIdeogram46ImageEdit, ITLImageEditProtect
 from .nodes.save_civitai_metadata import ITLSaveCivitaiMetadata, ITLSaveCivitaiMetadataAdvanced
 from .nodes.multi_image_loader import ITLMultiImageLoader, ITLMultiImageLoaderAdvanced
@@ -29,6 +29,7 @@ NODE_CLASS_MAPPINGS = {
     "ITLPromptBatch": ITLPromptBatch,
     "ITLImageBatch": ITLImageBatch,
     "ITLCardLayout": ITLCardLayout,
+    "ITLCardDeckbuilder": ITLCardDeckbuilder,
     "ITLCardComposer": ITLCardComposer,
     "ITLIdeogram46ImageEdit": ITLIdeogram46ImageEdit,
     "ITLImageEditProtect": ITLImageEditProtect,
@@ -51,6 +52,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ITLPromptBatch": "ITL Prompt Batch",
     "ITLImageBatch": "ITL Image Batch",
     "ITLCardLayout": "ITL Card Layout",
+    "ITLCardDeckbuilder": "ITL Card Deckbuilder",
     "ITLCardComposer": "ITL Card Composer",
     "ITLIdeogram46ImageEdit": "ITL Ideogram 4.6 Image Edit",
     "ITLImageEditProtect": "ITL Image Edit Protect",

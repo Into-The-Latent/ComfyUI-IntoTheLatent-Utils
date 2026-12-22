@@ -11,17 +11,21 @@
  * saves. On the page, for the other card nodes:
  *   node._cardLayout                   the layout as an object, or null while the text in the widget cannot be read
  *   node._cardLayoutChanged(reason)    call it after a change of that object: writes the widget, keeps a step for undo
- *                                      and draws. The reasons are "typing" (the step is kept after a rest, or when an
- *                                      input of the card size is left, and the settings are left alone), "setting" (the
- *                                      settings are left alone), and none
+ *                                      and draws. The reasons are "typing" (the step is kept after a rest, or when
+ *                                      the input of a number is left, and the settings are left alone), "setting"
+ *                                      (the settings are left alone), and none
  *   node._cardSample                   { cards, index }: the cards the draft can show. A column that a card does not
- *                                      have shows its own name
+ *                                      have shows its own name. They are the cards of the first ITL Card Deckbuilder
+ *                                      that `layout` is wired to, else those of the starter the layout came from
+ * Every change of the layout is told to the Deckbuilders behind the node (node._cardRedraw), and so is the name it was
+ * saved under (node._cardLayoutSaved).
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { ask, askName, assetUrl, claimKey, el, fileBar, files, injectStyle, isAsking, loadFonts, statusLine } from "./card_ui.js";
+import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, isTextField, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
+import { deckbuildersBehind } from "./card_deckbuilder.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardLayout";
@@ -53,7 +57,6 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout input:not([type=checkbox]),.itl-card-layout select{box-sizing:border-box;width:100%;min-width:0;height:26px;
     background:#1e1e1e;color:#e6e6e6;border:1px solid #4b4b4b;border-radius:5px;font:12.5px ${FONT};padding:3px 6px}
   .itl-card-layout input:focus,.itl-card-layout select:focus{outline:none;border-color:#e0a030}
-  .itl-card-layout input.bad{border-color:#ff6060;background:#3a2020}
   .itl-card-layout input[type=color]{padding:2px}
   .itl-card-layout-lbl{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:#9a9;margin:0 0 3px}
   .itl-card-layout-lbl span{text-transform:none;letter-spacing:0;color:#777;margin-left:4px}
@@ -105,24 +108,12 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-four .itl-card-btn{flex:1}
 `);
 
-// ---------- what the pack ships: read once ----------
-const once = (read) => { let kept = null; return () => (kept ??= read().catch((e) => { kept = null; throw e; })); };
-async function shippedFiles(folder, names) {
-  return Promise.all(names.map(async (name) => {
-    const answer = await fetch(assetUrl(`${folder}/${name}.json`));
-    if (!answer.ok) throw new Error(`${name}.json of the pack could not be read (${answer.status}).`);
-    return { name, text: await answer.text() };
-  }));
-}
-const starters = once(() => shippedFiles("layouts", C.STARTERS));
-const starterDecks = once(async () => (await shippedFiles("decks", C.STARTER_DECKS)).map((d) => C.readDeck(d.text).deck));
-
 // The sample cards of a layout: those of the starter it came from. A starter's name stays in the file, so this also
 // finds them for a copy that was saved, exported or loaded with a workflow. Any other layout gets one empty card.
 async function sampleCards(layout) {
   try {
-    const starter = (await starters()).find((s) => layout.name && C.readLayout(s.text).layout.name === layout.name);
-    const deck = starter && (await starterDecks()).find((d) => d.layout === starter.name);
+    const starter = (await starterLayouts()).find((s) => layout.name && C.readLayout(s.text).layout.name === layout.name);
+    const deck = starter && (await starterDecks()).map((d) => C.readDeck(d.text).deck).find((d) => d.layout === starter.name);
     if (deck?.cards.length) return deck.cards;
   } catch (e) { console.warn("[ITL Card Layout]", e); }
   return [{}];
@@ -138,8 +129,6 @@ const emptyLayout = () => C.readLayout({
 
 const fieldName = (f) => f.name || f.label || f.takes || KIND_LOOK[f.kind][0];
 const hex = ([r, g, b]) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
-const isTextField = (e) => e instanceof HTMLElement
-  && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
 const roundTo = (value, places) => Number(value.toFixed(places));
 const option = (words, value, isDisabled = false) => { const o = new Option(words, value); o.disabled = isDisabled; return o; };
 
@@ -157,13 +146,14 @@ async function previewLayout(text, element) {
   const [cards] = await Promise.all([sampleCards(layout), loadFonts(layout)]);
   const card = el("div"), { width_mm, height_mm } = layout.size;
   element.append(card);
-  drawCard(card, layout, filledCard(layout, cards[0]), Math.min(40, 52 * width_mm / height_mm), samplePictures);
+  drawCard(card, layout, filledCard(layout, cards[0]), Math.min(40, 52 * width_mm / height_mm), samplePictures, { quick: true });
 }
 
 // ---------- the editor of one node ----------
 class LayoutEditor {
   constructor(node, widget) {
-    Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [] });
+    Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [],
+      ownSample: [{}] });                                   // the sample cards while no Deckbuilder is wired
     node._cardLayout = null;
     node._cardSample = { cards: [{}], index: 0 };
     node._cardLayoutChanged = (reason) => this.changed(reason);
@@ -176,7 +166,7 @@ class LayoutEditor {
     const line = statusLine(this.inner);
     this.status = { say: (text, kind) => { this.said = text; line.say(text, kind); } };
     this.files = fileBar({
-      label: "layout", dir: LAYOUTS_DIR, starters, starterNames: C.STARTERS,
+      label: "layout", dir: LAYOUTS_DIR, starters: starterLayouts, starterNames: C.STARTERS,
       current: () => widget.value,
       open: (text) => { widget.value = text; this.rebuild(); },
       blank: () => C.writeLayout(emptyLayout()),
@@ -184,8 +174,10 @@ class LayoutEditor {
       importers: [{ label: "A layout file (.json)", hint: "", accept: ".json",
         read: (text) => { const read = C.readLayout(text); return read.ok ? { ok: true, text } : read; } }],
       exporters: [{ label: "Layout as JSON", hint: "", fileName: () => `${this.files.name()}.json`, text: () => widget.value }],
-      remember: (state) => { node.properties.cardFile = state; },
+      remember: (state) => { node.properties.cardFile = state; this.tellDecks(); },
       recall: () => node.properties.cardFile,
+      // The decks made with this layout follow it to its new name: a starter can only be saved under another one.
+      saved: (name, before) => { for (const deckNode of deckbuildersBehind(node)) deckNode._cardLayoutSaved?.(name, before); },
       say: this.status.say,
     });
     this.bar.left.append(this.files.el);
@@ -292,43 +284,36 @@ class LayoutEditor {
     return UNITS.includes(cardUnit) ? cardUnit : UNITS[0];
   }
 
+  /** An input for a number of the layout (numberField); all that is typed in it is one step of undo. */
+  numberInput(title, opts) {
+    const field = numberField({ parse: C.parseNumber, format: String, done: () => this.endTyping(), ...opts });
+    field.el.title = title;
+    field.el.addEventListener("focus", () => this.endTyping());                 // what was typed elsewhere is a step of its own
+    return field;
+  }
+
   buildSizeInputs() {
-    // The card follows what is typed. A text that is no number, or none that is allowed, turns the input red and puts the
-    // size back that the card had when the input got the focus: "500" goes through "50", which is allowed. `sizeWith` gives
-    // the size of the layout with the number, or null.
-    const input = (title, sizeWith) => {
-      const box = el("input", "", null, title);
-      let before, typed;                                    // the size that is put back, and the one this input made last
-      box.inputMode = "decimal";
-      box.addEventListener("focus", () => {
-        this.endTyping();                                   // what was typed elsewhere is a step of its own
-        before = typed = this.layout?.size;
-      });
-      box.addEventListener("input", () => {
-        const value = C.parseNumber(box.value), size = value === null ? null : sizeWith(value);
-        box.classList.toggle("bad", !size);
-        if (this.layout?.size !== typed) before = this.layout?.size;            // something else has changed it meanwhile
-        if (!size && this.layout?.size === before) return;
-        this.edit(() => { this.layout.size = size ?? before; }, "typing");
-        typed = this.layout?.size;
+    // The card follows what is typed. `sizeWith` gives the size of the layout with the number, or null.
+    const input = (title, read, sizeWith) => {
+      const setSize = (size) => {
+        this.edit(() => { this.layout.size = size; }, "typing");
         if (!this.layout) return;
         this.drawPixels();
         this.drawSettings();                                // its millimetres follow the size of the card
-      });
-      box.addEventListener("change", () => { if (!box.classList.contains("bad")) this.drawSize(); });
-      box.addEventListener("blur", () => {
-        this.endTyping();                                   // all that was typed here is one step
-        if (box.classList.contains("bad")) this.drawSize();
-      });
-      return box;
+      };
+      const field = this.numberInput(title, { read, allowed: (value) => sizeWith(value) !== null, take: (value) => setSize(sizeWith(value)),
+        held: () => this.layout?.size, putBack: setSize });
+      field.el.addEventListener("change", () => { if (!field.el.classList.contains("bad")) this.drawSize(); });
+      return field;
     };
-    const side = (key, title) => input(title, (value) => {
+    const side = (key, title) => input(title, () => this.shownSide(key), (value) => {
       const layout = this.shown(), { size } = layout, sides = { width_mm: size.width_mm, height_mm: size.height_mm };
       sides[key] = roundTo(C.toMm(value, this.unit, size.dpi), 3);
       // Each side by itself: a file may hold a larger one.
       return C.sizeOk(sides[key], sides[key]) ? C.setCustomSize(layout, sides.width_mm, sides.height_mm).size : null;
     });
-    const margin = (key, title) => input(title, (value) => (value < 0 ? null : { ...this.shown().size, [key]: value }));
+    const margin = (key, title) => input(title, () => this.shown().size[key],
+      (value) => (value < 0 ? null : { ...this.shown().size, [key]: value }));
     const limits = `From ${C.SIZE_LIMITS_MM.join(" to ")} mm`;
     this.sides = { width_mm: side("width_mm", limits), height_mm: side("height_mm", limits) };
     this.margins = {
@@ -344,8 +329,14 @@ class LayoutEditor {
     const { width_mm, height_mm } = this.sides, { corner_mm, bleed_mm, safe_mm } = this.margins;
     for (const [words, box] of [["Width", width_mm], ["Height", height_mm], ["Unit", this.unitBox], ["DPI", this.dpi],
       ["Corner", corner_mm], ["Bleed", bleed_mm], ["Safe edge", safe_mm], ["", el("span", "", "in mm")]]) {
-      this.sizeGrid.append(el("span", "", words), box);
+      this.sizeGrid.append(el("span", "", words), box.el ?? box);
     }
+  }
+
+  /** Width or height in the unit of the node, as it is shown. */
+  shownSide(key) {
+    const { size } = this.shown();
+    return roundTo(C.fromMm(size[key], this.unit, size.dpi), this.unit === "in" ? 3 : 2);
   }
 
   chooseSize(choice) {
@@ -449,18 +440,33 @@ class LayoutEditor {
     this.node._cardLayout = read.ok ? read.layout : null;   // a text that cannot be read is left as it is
     this.status.say(read.ok ? "" : read.error, read.ok ? "" : "error");
     this.chosen = read.ok ? read.layout.fields.length - 1 : -1;
-    this.node._cardSample = { cards: [{}], index: 0 };
+    this.ownSample = [{}];
+    this.node._cardSample = { cards: this.ownSample, index: 0 };
     clearTimeout(this.typing);
     this.typing = 0;
     this.history = C.makeHistory(STATES);
     this.keepStep();
     this.draw();
+    this.tellDecks();
     const load = ++this.loads, layout = this.shown();
     Promise.all([sampleCards(layout), loadFonts(layout)]).then(([cards]) => {
       if (load !== this.loads) return;
-      this.node._cardSample = { cards, index: 0 };
-      this.drawCard();
+      this.ownSample = cards;
+      this.takeSample();
     });
+  }
+
+  /** The Deckbuilders behind this node follow the layout: its columns, and its file name. */
+  tellDecks() {
+    for (const deckNode of deckbuildersBehind(this.node)) deckNode._cardRedraw?.();
+  }
+
+  /** Show the chosen card of the first Deckbuilder behind this node, or a card of its own. */
+  takeSample() {
+    const deckNode = deckbuildersBehind(this.node)[0], cards = deckNode?._cardDeck?.cards ?? [];
+    if (cards.length) this.node._cardSample = { cards, index: deckNode._cardChosen };
+    else if (this.node._cardSample.cards !== this.ownSample) this.node._cardSample = { cards: this.ownSample, index: 0 };
+    this.drawCard();
   }
 
   shown() { return this.layout ?? emptyLayout(); }
@@ -470,8 +476,9 @@ class LayoutEditor {
     this.write(C.writeLayout(this.layout));
     if (reason === "typing") {
       clearTimeout(this.typing);
-      // An input of the card size keeps its one step when it is left, not after a rest.
-      this.typing = this.sizeGrid.contains(document.activeElement) ? -1 : setTimeout(() => this.endTyping(), TYPING_REST);
+      // The input of a number keeps its one step when it is left, not after a rest.
+      const at = document.activeElement, isInNumber = this.root.contains(at) && at.classList.contains("itl-card-number");
+      this.typing = isInNumber ? -1 : setTimeout(() => this.endTyping(), TYPING_REST);
       this.showSteps();
     } else this.keepStep();
     if (reason) { this.drawCard(); this.drawList(); } else this.draw();
@@ -540,13 +547,14 @@ class LayoutEditor {
       const by = C.mmToBox(way.concat(0, 0).map((v) => v * (e.shiftKey ? BIG_NUDGE_MM : NUDGE_MM)), this.layout);
       field.box = C.moveBox(field.box, by[0], by[1]);
       this.changed(e.repeat ? "typing" : "setting");
-      this.showBox(field);
+      this.showBox();
     }
   }
 
   write(text) {
     this.widget.value = text;
     this.files.refresh();
+    this.tellDecks();
     this.node.setDirtyCanvas?.(true, true);
   }
 
@@ -634,12 +642,8 @@ class LayoutEditor {
       option("Custom\u2026", "custom"));
     this.size.value = choice;
     this.turn.classList.toggle("on", size.width_mm > size.height_mm);
-    const show = (input, value) => { input.value = value; input.classList.remove("bad"); };
-    for (const [key, input] of Object.entries(this.sides)) {
-      show(input, roundTo(C.fromMm(size[key], this.unit, size.dpi), this.unit === "in" ? 3 : 2));
-      input.disabled = choice !== "custom";
-    }
-    for (const [key, input] of Object.entries(this.margins)) show(input, size[key]);
+    for (const field of [...Object.values(this.sides), ...Object.values(this.margins)]) field.show();
+    for (const field of Object.values(this.sides)) field.el.disabled = choice !== "custom";
     this.unitBox.value = this.unit;
     this.dpi.replaceChildren(...(DPIS.includes(size.dpi) ? DPIS : [...DPIS, size.dpi]).map((dpi) => option(dpi, dpi)));
     this.dpi.value = size.dpi;
@@ -790,19 +794,7 @@ class LayoutEditor {
       box.addEventListener("change", () => set(key, read(box.value), "setting"));
       return box;
     };
-    // An input for a number: what is none leaves the field as it was and turns the input red.
-    const numberInput = (label, value, isAllowed, use) => {
-      const l = el("label", "", label), input = el("input");
-      input.inputMode = "decimal";
-      input.value = value;
-      input.addEventListener("input", () => {
-        const v = C.parseNumber(input.value), good = v !== null && isAllowed(v);
-        input.classList.toggle("bad", !good);
-        if (good) use(v);
-      });
-      l.append(input);
-      return l;
-    };
+    const labelled = (words, input) => { const l = el("label", "", words); l.append(input.el); return l; };
     const four = (...content) => { const box = el("span", "itl-card-layout-four"); box.append(...content); return box; };
     // A colour the picker can show; the part of a colour that makes it see-through is kept.
     const colourInput = (key, standard) => {
@@ -824,9 +816,14 @@ class LayoutEditor {
       row("Font", select("font", roles, used));
     }
     if (is("textblock")) {
-      const most = field.max ?? 30, isSize = (v) => v > 0 && v <= C.MOST_TEXT_PX;
-      row("Size", four(numberInput("largest", most, isSize, (v) => set("max", v)),
-        numberInput("smallest", field.min ?? Math.min(14, most), isSize, (v) => set("min", v))));
+      const textSize = (words, key, read) => {
+        const input = this.numberInput("", { read, allowed: (v) => v > 0 && v <= C.MOST_TEXT_PX,
+          take: (v) => set(key, v), held: () => field[key], putBack: (v) => set(key, v) });
+        input.show();
+        return labelled(words, input);
+      };
+      const most = () => field.max ?? 30;
+      row("Size", four(textSize("largest", "max", most), textSize("smallest", "min", () => field.min ?? Math.min(14, most()))));
     }
     if (is("text", "textblock", "icons")) row("Align", select("align", ["left", "center", "right"].map((a) => [a, a]), field.align || "left"));
     if (is("text", "textblock", "list", "statbar")) {
@@ -847,16 +844,21 @@ class LayoutEditor {
     if (is("picture")) row("Fit", select("fit", Object.entries(FIT_WORDS), field.fit === "fill" ? "fill" : "cover"));
     // A typed place is held on the card, a typed size is taken as it is, up to twice the card.
     const partOf = (mm, i) => C.mmToBox([mm, mm, mm, mm], layout)[i];
-    this.boxInputs = C.boxToMm(field.box, layout).map((v, i) => numberInput("XYWH"[i], v,
-      (mm) => i < 2 || (partOf(mm, i) > 0 && partOf(mm, i) <= MOST_TYPED), (mm) => this.edit(() => {
-        const to = partOf(mm, i), box = [...field.box];
-        if (i < 2) field.box = C.moveBox(box, i ? 0 : to - box[0], i ? to - box[1] : 0);
-        else { box[i] = to; field.box = box; }
-      }, "typing")));
-    for (const label of this.boxInputs) {                    // left with a number: show where the card has held it
-      label.addEventListener("change", () => { if (!label.querySelector(".bad")) this.showBox(field); });
+    const setBox = (box) => this.edit(() => { field.box = box; }, "typing");
+    this.boxInputs = [..."XYWH"].map((_, i) => this.numberInput("", {
+      read: () => C.boxToMm(field.box, layout)[i],
+      allowed: (mm) => i < 2 || (partOf(mm, i) > 0 && partOf(mm, i) <= MOST_TYPED),
+      take: (mm) => {
+        const to = partOf(mm, i), { box } = field;
+        setBox(i < 2 ? C.moveBox(box, i ? 0 : to - box[0], i ? to - box[1] : 0) : box.with(i, to));
+      },
+      held: () => field.box, putBack: setBox,
+    }));
+    for (const input of this.boxInputs) {
+      input.show();                                         // and left with a number: show where the card has held it
+      input.el.addEventListener("change", () => { if (!input.el.classList.contains("bad")) this.showBox(); });
     }
-    row("Box, mm", four(...this.boxInputs));
+    row("Box, mm", four(...this.boxInputs.map((input, i) => labelled("XYWH"[i], input))));
     this.near.hidden = !C.crossesSafeEdge(field, layout);
     rows.push(this.near);
     const turns = [0, 90, 180, 270], turn = field.rotate ?? 0;
@@ -890,7 +892,7 @@ class LayoutEditor {
       const [x, y, w, h] = this.snap ? C.snapBox(box, this.layout, SNAP_MM) : box;
       field.box = resize ? C.holdBox([start[0], start[1], w, h]) : C.moveBox(start, x - start[0], y - start[1]);
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { this.drawCard(); this.showBox(field); });
+      frame = requestAnimationFrame(() => { this.drawCard(); this.showBox(); });
     };
     const end = (ev) => {
       if (ev.pointerId !== id) return;
@@ -901,12 +903,8 @@ class LayoutEditor {
     for (const [type, run] of [["pointermove", move], ["pointerup", end], ["pointercancel", end]]) this.card.addEventListener(type, run);
   }
 
-  showBox(field) {
-    C.boxToMm(field.box, this.layout).forEach((v, i) => {
-      const input = this.boxInputs[i].querySelector("input");
-      input.value = v;
-      input.classList.remove("bad");
-    });
+  showBox() {
+    for (const input of this.boxInputs) input.show();
   }
 }
 
@@ -961,6 +959,11 @@ app.registerExtension({
         this._cardLayoutEditor?.files.reload();
         this._cardLayoutEditor?.readSizes();
       });
+    });
+
+    // A Deckbuilder was wired to this node or taken off.
+    chainCallback(nodeType.prototype, "onConnectionsChange", function () {
+      setTimeout(() => this._cardLayoutEditor?.takeSample(), 0);
     });
   },
 });

@@ -423,4 +423,131 @@ t("text over the safe edge", () => {
   }
 });
 
+// JSON.stringify where a card can have a column "__proto__": a literal with that key would set the prototype instead.
+const sameCards = (got, want, about) => assert.equal(JSON.stringify(got), JSON.stringify(want), about);
+
+t("CSV in and out", () => {
+  const cards = [{ id: "001", name: 'Drake, the "Red"', rules: "line one\nline two" }, { id: "002", name: "\u00dcmlaut", rules: "" }];
+  const text = C.writeCsv(["id", "name", "rules"], cards);
+  assert.ok(text.startsWith("\ufeffid,name,rules\r\n") && text.endsWith("\r\n"));
+  assert.deepEqual(C.readCsv(text), cards);
+  for (const c of CASES.csv) {
+    if (c.error) assert.deepEqual(C.readCsv(c.text), { ok: false, error: c.error }, c.text);
+    else sameCards(C.readCsv(c.text), c.cards, JSON.stringify(c.text));
+  }
+  assert.deepEqual(["", " \u00a0", "id", " a"].map(C.isSheetColumn), [false, false, true, true]);
+  for (const c of CASES.csv_out) {
+    assert.equal(C.writeCsv(c.columns, c.cards, c.separator), c.text);
+    sameCards(C.readCsv(c.text).map((card) => Object.fromEntries(Object.entries(card).filter(([, v]) => v))), c.cards);
+  }
+});
+
+t("a sheet has the limits of a deck", () => {
+  assert.equal(C.readCsv("id\n" + "1\n".repeat(5000)).length, 5000);
+  assert.equal(C.readCsv("id\n" + "1\n".repeat(5001)).error, "The deck has 5001 cards; it can have at most 5000.");
+  assert.equal(C.readCsv(Array(201).fill("a").join(",") + "\n1\n").error, "The sheet has 201 columns; a card can have at most 200.");
+  assert.equal(Object.keys(C.readCsv(Array(200).fill("a").join(",") + "\n1\n")[0]).at(-1), "a_200");
+  assert.match(C.readCsv("a".repeat(201) + "\n1\n").error, /card 1: the name of a column can have at most 200/);
+  assert.match(C.readCsv("id\n1\n" + "1".repeat(100001)).error, /card 2: the text in "id" has more than 100000/);
+});
+
+t("columns shown and columns kept", () => {
+  assert.deepEqual(C.allColumns(layout("party-quiz"), [{ id: "1", question: "q", rarity: "rare" }, { artist: "me", category: "Nature" }]),
+    [["category", "id", "question", "answer"], ["rarity", "artist"]]);
+  for (const c of CASES.columns) {
+    const lay = c.takes && { fields: c.takes.map((takes) => ({ kind: "text", takes })) };
+    assert.deepEqual(C.allColumns(lay, c.cards), [c.shown, c.unused], JSON.stringify(c));
+  }
+});
+
+t("which cards a run makes", () => {
+  for (const c of CASES.select) {
+    const cards = Array.from({ length: c.cards }, (_, i) => ({ id: String(i) })), got = C.selectCards(cards, c.make, c.number);
+    assert.deepEqual(got, c.error ? { ok: false, error: c.error } : c.picked.map((i) => [i, cards[i]]), JSON.stringify(c));
+  }
+});
+
+t("a deck written and read again", () => {
+  const raw = { format: "itl-card-deck", version: 1, name: "d", layout: "creature-duel", x: 1, cards: [{ id: "1", "<b>": "y" }] };
+  assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck(raw).deck)), raw);
+  assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck([{ a: 1 }]).deck)).cards, [{ a: "1" }]);
+  assert.equal(C.writeDeck(C.readDeck({ x: { y: [] }, cards: [{ id: "\u00fc" }], pictures: { art: { folder: "a" } }, name: "d", layout: "l" }).deck),
+    `{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "d",
+  "layout": "l",
+  "pictures": {
+    "art": {
+      "folder": "a"
+    }
+  },
+  "x": {
+    "y": []
+  },
+  "cards": [
+    {
+      "id": "\u00fc"
+    }
+  ]
+}
+`);
+  const odd = '{"__proto__":"deck","cards":[{"__proto__":"card","constructor":"c"}]}';
+  const back = JSON.parse(C.writeDeck(C.readDeck(odd).deck));
+  assert.ok(Object.hasOwn(back, "__proto__"));
+  sameCards(back.cards, JSON.parse(odd).cards);
+  for (const name of C.STARTER_DECKS) {
+    const text = file(`web/cards/decks/${name}.json`);
+    assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck(text).deck)), JSON.parse(text), name);
+  }
+});
+
+t("a deck that cannot be used says why", () => {
+  const made = ({ cards, columns, name, value, letter }) => JSON.stringify(Array(cards).fill(Object.fromEntries(
+    [[letter.repeat(name), letter.repeat(value)], ...Array.from({ length: columns - 1 }, (_, i) => [`c${i + 1}`, ""])])));
+  for (const c of CASES.deck_errors) {
+    const read = C.readDeck(c.make ? made(c.make) : c.raw);
+    assert.equal(read.ok ? null : read.error, c.error, JSON.stringify(c));
+  }
+});
+
+t("how a cell is edited, search, moving, a blank card", () => {
+  const duel = layout("creature-duel"), stat = layout("stat-battle");
+  assert.deepEqual(["frame", "art", "name", "cost", "rules", "power", "nothing"].map((c) => C.cellKind(duel, c)),
+    ["picture", "picture", "line", "icons", "long", "line", "line"]);
+  assert.equal(C.cellKind(stat, "team"), "choice");
+  assert.deepEqual(C.choices(stat, "team"), ["Fire", "Forest", "Sea"]);
+  assert.equal(C.cellKind(layout("monster-battle"), "attacks"), "long");
+  const cards = [{ name: "Cinderwing Drake" }, { name: "Tide", rules: "a drake appears" }, { name: "Lantern" }];
+  assert.deepEqual(C.filterCards(cards, " DRAKE "), [0, 1]);
+  assert.deepEqual(C.filterCards(cards, ""), [0, 1, 2]);
+  assert.deepEqual(C.moveCard(cards, 2, 0).map((c) => c.name), ["Lantern", "Cinderwing Drake", "Tide"]);
+  assert.deepEqual(C.moveCard(cards, 0, 2).map((c) => c.name), ["Tide", "Lantern", "Cinderwing Drake"]);
+  assert.equal(cards[0].name, "Cinderwing Drake");                                  // the given list is not changed
+  assert.deepEqual(C.blankCard(["id", "name"]), { id: "", name: "" });
+  assert.deepEqual(C.MAKE, ["all cards", "only the chosen card"]);
+});
+
+t("a column that only decides whether or how a field is shown is no picture and no long text", () => {
+  const lay = { fields: [{ kind: "picture", takes: "art", showIf: "power" }, { kind: "picture", takes: "[id]-back" },
+    { kind: "textblock", takes: "[rules]\n[flavour]", showIf: "mood", colorBy: { col: "tone", map: { a: "#111", constructor: "#222" } } },
+    { kind: "text", takes: "id" }, { kind: "shape", fillBy: { col: "tone", map: { b: "#333", a: "#444" } } }] };
+  assert.deepEqual(["art", "power", "id", "rules", "flavour", "mood", "tone", "toString"].map((c) => C.cellKind(lay, c)),
+    ["picture", "line", "line", "long", "long", "line", "choice", "line"]);
+  assert.deepEqual([C.choices(lay, "tone"), C.choices(lay, "id"), C.choices(null, "tone")], [["a", "constructor", "b"], [], []]);
+  assert.equal(C.cellKind(null, "art"), "line");                                    // no layout is wired
+});
+
+t("odd column names are plain keys of a card", () => {
+  const card = C.blankCard(["__proto__", "constructor"]);
+  assert.deepEqual(Object.keys(card), ["__proto__", "constructor"]);
+  const other = {};
+  C.setCell(other, "__proto__", "x");
+  C.setCell(other, "id", "1");
+  C.setCell(other, "id", "2");
+  assert.deepEqual(Object.entries(other), [["__proto__", "x"], ["id", "2"]]);
+  assert.deepEqual([C.cellText(other, "__proto__"), C.cellText(other, "constructor"), C.cellText({ a: "b" }, "a")], ["x", "", "b"]);
+  assert.deepEqual(C.filterCards([other, {}], "x"), [0]);
+});
+
 console.log(`\n${n} checks passed`);

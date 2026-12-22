@@ -1,11 +1,11 @@
 /*
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
- * What the card nodes share on the page: elements and styles, pop-overs and small questions, the status line, the
- * files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
+ * What the card nodes share on the page: elements and styles, pop-overs and small questions, the status line, inputs for
+ * typed numbers, the files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
  * layout, and the file bar (New, Open, Save, Save as, Import, Export, JSON), used for layouts and for decks.
  */
-import { isListedName, isSafeName, safeName, sameJson } from "./card_core.js";
+import { isListedName, isSafeName, safeName, sameJson, STARTER_DECKS, STARTERS } from "./card_core.js";
 const { app } = window.comfyAPI.app;
 
 // ---------- elements and styles ----------
@@ -35,6 +35,7 @@ injectStyle("itl-card-ui-style", `
     font:11.5px/1.4 ${FONT};white-space:nowrap}
   .itl-card-btn:hover{background:#2c2c2c;border-color:#777}
   .itl-card-btn:disabled{opacity:.4;cursor:default}
+  input.itl-card-number.bad{border-color:#ff6060!important;background:#3a2020!important}
   .itl-card-hint{color:#999;font-size:11.5px;line-height:1.4}
   .itl-card-hint code{background:#333;padding:1px 4px;border-radius:3px;font:11px Consolas,monospace}
   .itl-card-status{min-height:18px;font:12px/1.5 ${FONT};color:#8a8a8a;overflow-wrap:anywhere}
@@ -75,6 +76,19 @@ injectStyle("itl-card-ui-style", `
 // ---------- what the pack ships ----------
 /** The URL of a file under web/cards/. */
 export const assetUrl = (rel) => new URL("../cards/" + rel.split("/").map(encodeURIComponent).join("/"), import.meta.url).href;
+
+// The files of a folder there as [{ name, text }], read once. What fails throws an Error, and the next call tries again.
+function shipped(folder, names) {
+  let kept = null;
+  const read = () => Promise.all(names.map(async (name) => {
+    const answer = await fetch(assetUrl(`${folder}/${name}.json`));
+    if (!answer.ok) throw new Error(`${name}.json of the pack could not be read (${answer.status}).`);
+    return { name, text: await answer.text() };
+  }));
+  return () => (kept ??= read().catch((e) => { kept = null; throw e; }));
+}
+export const starterLayouts = shipped("layouts", STARTERS);
+export const starterDecks = shipped("decks", STARTER_DECKS);
 
 // ---------- fonts ----------
 const loading = new Map();              // font file -> the promise of its loading
@@ -240,7 +254,50 @@ export function statusLine(parent) {
   return { say(text, kind = "") { line.textContent = text; line.dataset.kind = kind; } };
 }
 
+// ---------- typed numbers ----------
+/**
+ * An input for a number that takes effect while it is typed. A text that is no number, or none that is allowed, turns it
+ * red and puts back what was there when it got the focus: "500" goes through "50", which is allowed. When it is left, a
+ * refused text gives way to the number that counts.
+ *
+ *   read()          the number that counts now
+ *   take(number)    uses one that is allowed
+ *   parse(text)     -> the number, or null
+ *   allowed(number) -> whether it can be taken
+ *   format(number)  -> its text
+ *   held()          what `take` changes: a value, or an object that `take` replaces (it is compared, not looked into)
+ *   putBack(held)   sets that again
+ *   done()          the input was left: one edit is over, and an editor keeps its step of undo
+ *
+ * Gives { el, show() }; show() writes the number that counts into it.
+ */
+export function numberField({ read, take, parse, allowed, format, held, putBack, done }) {
+  const input = el("input", "itl-card-number");
+  let before, last;                     // what is put back, and what this input left behind last
+  input.inputMode = "decimal";
+  const show = () => { input.value = format(read()); input.classList.remove("bad"); };
+  input.addEventListener("focus", () => { before = last = held(); });
+  input.addEventListener("input", () => {
+    const value = parse(input.value), isGood = value !== null && allowed(value);
+    input.classList.toggle("bad", !isGood);
+    const now = held();
+    if (now !== last) before = now;                         // something else has changed it meanwhile
+    if (isGood) take(value);
+    else if (now !== before) putBack(before);
+    last = held();
+  });
+  input.addEventListener("blur", () => {
+    if (input.classList.contains("bad")) show();
+    done();
+  });
+  return { el: input, show };
+}
+
 // ---------- keys ----------
+/** Whether an element takes typed text: every key pressed there belongs to it. */
+export const isTextField = (e) => e instanceof HTMLElement
+  && ((e.tagName === "INPUT" && e.type !== "checkbox") || e.tagName === "TEXTAREA" || e.isContentEditable);
+
 const claimed = new WeakSet();
 
 /**
@@ -351,16 +408,25 @@ function recalled(state) {
  *   preview        (text, element) => void, draws the small picture of an entry; optional
  *   importers      [{ label, hint, accept, read: (text, fileName) => ({ ok, text, name, error }) }]. The first one reads
  *                  the files the bar saves: nothing it refuses is opened or saved.
- *   exporters      [{ label, hint, fileName: () => string, text: () => string }]
+ *   exporters      [{ label, hint, fileName: () => string, text: () => string, said: () => string }]; said, optional, is what
+ *                  the status line says after it
  *   remember       (state) => void and
  *   recall         () => state: keeps { name, origin } with the node (node.properties)
  *   say            (text, kind) => void, the node's status line
+ *   named          (text, name) => the text as the node holds it when its file has this name; only for a kind of file that
+ *                  has its own name in it. It is what Save writes, and what the node's text is compared with
+ *   saved          (name, before) => void, after Save or Save as has written the file: its name, and the one the bar showed
+ *                  before; optional
+ *   opened         () => void, after Open, New or an import has put another text into the node and the state is
+ *                  remembered; optional
+ *   mayImport      async (anchor) => false when the node's text should not be replaced by an import; optional
  *
- * Gives { el, name(), setName(name, origin), refresh(), reload() }. Call refresh() after every change of the text,
- * and reload() after a workflow has put another text and another state into the node.
+ * Gives { el, name(), setName(name, origin), refresh(), reload(), importText(importer, text, fileName, anchor) }. Call
+ * refresh() after every change of the text, and reload() after a workflow has put another text and another state into the
+ * node. importText does what Import does with a file, for a text that comes from elsewhere; it gives true when it was taken.
  */
 export function fileBar(opts) {
-  const { label, dir, say, starterNames = [] } = opts;
+  const { label, dir, say, starterNames = [], named = (text) => text } = opts;
   const shownPath = (name) => `${dir}/${name}.json`;                  // for texts only
   // The path of a file. Everything that is read, written or removed goes through here, and nothing leaves the folder. A
   // file is written under a safe name only; one that is in the list is read and removed under the name it has.
@@ -371,7 +437,7 @@ export function fileBar(opts) {
   let name = "untitled", origin = "new";
   let isNamed = true;           // false: nothing is written under this name (it came with a workflow or is an odd one of the
                                 // list), so Save asks for one
-  let saved = null;             // the text of the open file, as last opened or saved; null: there is no such file
+  let saved = null;             // the text of the open file, as last opened or saved (see opts.named); null: there is no such file
   let known = false;            // false until `saved` has been looked up
   let mineOnDisk = null;        // the text of the open file as this node last read it into itself or wrote it; null: not
                                 // since the workflow was loaded
@@ -392,7 +458,8 @@ export function fileBar(opts) {
   }
   function setState(newName, newOrigin, text) {
     turn++;
-    [name, origin, isNamed, saved, known, mineOnDisk] = [newName, newOrigin, isSafeName(newName), text, true, text];
+    [name, origin, isNamed, known, mineOnDisk] = [newName, newOrigin, isSafeName(newName), true, text];
+    saved = text === null ? null : named(text, name);
     opts.remember({ name, origin });
     refresh();
   }
@@ -411,7 +478,8 @@ export function fileBar(opts) {
     } catch { /* the file cannot be read now, so nothing says that the node's text is saved */ }
     if (mine !== turn) return;
     // A workflow brings its own text: a file that holds another one was never read into this node, so Save asks first.
-    [saved, known, mineOnDisk] = [text, true, text !== null && sameJson(inNode, text) ? text : null];
+    saved = text === null ? null : named(text, name);
+    [known, mineOnDisk] = [true, text !== null && sameJson(inNode, saved) ? text : null];
     refresh();
   }
 
@@ -424,6 +492,7 @@ export function fileBar(opts) {
   function open(text, newName, newOrigin) {
     opts.open(text, newName, newOrigin);
     setState(newName, newOrigin, newOrigin === "import" ? null : text);
+    opts.opened?.();
   }
 
   // ----- save -----
@@ -432,10 +501,12 @@ export function fileBar(opts) {
   const isOver = (job) => job.turn !== turn;
   async function write(job, newName) {
     if (isOver(job)) return false;
-    await files.write(path(newName), job.text);
+    const text = named(job.text, newName), before = name;
+    await files.write(path(newName), text);
     if (isOver(job)) return false;
-    setState(newName, "mine", job.text);
+    setState(newName, "mine", text);
     say(`Saved: ${shownPath(newName)}`, "ok");
+    opts.saved?.(newName, before);
     return true;
   }
   const mayOverwrite = async (job, question) => !isOver(job)
@@ -588,19 +659,22 @@ export function fileBar(opts) {
       box.append(row);
     }
   }
+  async function importText(importer, text, fileName, anchor) {
+    let read;
+    try { read = importer.read(text, fileName); } catch (e) { read = { ok: false, error: e.message }; }
+    if (!read.ok) { say(`${fileName}: ${read.error}`, "error"); return false; }
+    if ((opts.mayImport && !await opts.mayImport(anchor)) || !await mayLeave(anchor)) return false;
+    open(read.text, safeName(read.name || fileName.replace(/\.[^.]*$/, "")), "import");
+    say(`Imported ${fileName}. Save keeps it in ${dir}.`, "ok");
+    return true;
+  }
   async function importWith(importer) {
     const picked = await pickFile(importer.accept);
-    if (!picked) return;
-    let read;
-    try { read = importer.read(await picked.text(), picked.name); } catch (e) { read = { ok: false, error: e.message }; }
-    if (!read.ok) { say(`${picked.name}: ${read.error}`, "error"); return; }
-    if (!await mayLeave(importButton)) return;
-    open(read.text, safeName(read.name || picked.name.replace(/\.[^.]*$/, "")), "import");
-    say(`Imported ${picked.name}. Save keeps it in ${dir}.`, "ok");
+    if (picked) await importText(importer, await picked.text(), picked.name, importButton);
   }
   function exportWith(exporter) {
     download(exporter.fileName(), exporter.text());
-    say(`Exported ${exporter.fileName()}.`, "ok");
+    say(exporter.said?.() ?? `Exported ${exporter.fileName()}.`, "ok");
   }
 
   function button(text, hint, run) {
@@ -619,5 +693,5 @@ export function fileBar(opts) {
   button("{ } JSON", "Show the file as text", (b) => showText(b, `The ${label} file`, origin === "mine" ? shownPath(name) : `${name}.json`, opts.current()));
   refresh();
 
-  return { el: bar, name: () => name, setName, refresh, reload };
+  return { el: bar, name: () => name, setName, refresh, reload, importText };
 }
