@@ -1017,6 +1017,9 @@ class DeckEditor {
     search.placeholder = "Search the pictures";
     search.style.marginTop = 0;
     search.addEventListener("input", show);
+    search.addEventListener("keydown", (e) => {             // the first picture; "(no picture)" only when nothing else is there
+      if (e.key === "Enter" && !e.isComposing) (tiles.children[1] ?? tiles.children[0]).click();
+    });
     box.dataset.captureWheel = "true";  // see the list of the cards
     tiles.tabIndex = -1;
     box.append(search, tiles, count);

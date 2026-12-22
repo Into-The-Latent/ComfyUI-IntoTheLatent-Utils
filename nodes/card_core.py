@@ -115,7 +115,7 @@ _CSV_SEPARATORS = ",;\t"                                      # the first one wi
 _CSV_END = {sep: re.compile(rf"[{sep}\r\n]") for sep in ("".join(_CSV_SEPARATORS), *_CSV_SEPARATORS)}
 # Uploads write over what is there, so a deck may only name a place that is one of the pictures of a deck.
 _SUBFOLDER = re.compile(r"itl_cards/[A-Za-z0-9_-]{1,80}/[A-Za-z0-9_-]{1,80}")
-_RUN = re.compile(r"[0-9]+|[^0-9]+")
+_PIECE = re.compile(r"[0-9]+|[^0-9]")                         # of a name that is sorted
 _BRACES = re.compile(r"\{([^{}]*)\}")                         # finds the icons of a long text in one pass
 _NO_ICON = re.compile(r"[0-9]+|X|")                           # what stands in braces and is drawn by code, or is nothing
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
@@ -760,9 +760,12 @@ def card_label(card, index):
 # A deck remembers the pictures of its folders: deck["pictures"][<column or "icons">] is {"folder": <its name on the
 # PC>, "subfolder": <where the copies are in ComfyUI's input folder>, "files": [{"name", "size", "modified"}]}.
 def is_picture_name(name):
-    """Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture."""
+    """Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture.
+
+    ComfyUI shows no file with two dots in a row in its name, so that is none.
+    """
     return (isinstance(name, str) and 1 <= len(name) <= _MOST_PICTURE_NAME and name.lower().endswith(PICTURE_EXTS)
-            and not name.startswith(".") and not any(c in "/\\" or c < " " for c in name))
+            and not name.startswith(".") and ".." not in name and not any(c in "/\\" or c < " " for c in name))
 
 
 def is_picture_subfolder(text):
@@ -777,15 +780,16 @@ def stem(name):
 
 
 def natural_key(name):
-    """The key that sorts names with ``2.png`` before ``10.png``, in any case.
+    """The key that sorts names with ``a.png`` before ``a1.png`` and ``2.png`` before ``10.png``, in any case.
 
-    Runs of digits go by their value and come before other runs, those go by code point, and equal names in the end by the
-    names as they are. A browser's own order follows its language; this one is the same everywhere.
+    Names are compared piece by piece, a run of digits or one other character: two runs by their value, everything else by
+    code point, where a run counts as the digit 0. Equal names go in the end by the names as they are. A browser's own order
+    follows its language; this one is the same everywhere.
     """
-    def key(run):
-        digits = run.lstrip("0")
-        return (0, len(digits), digits) if run[0] in "0123456789" else (1, run)
-    return [key(run) for run in _RUN.findall(name.lower())], name
+    def key(piece):
+        digits = piece.lstrip("0")
+        return (0x30, len(digits), digits) if piece[0] in "0123456789" else (ord(piece), 0, "")
+    return [key(piece) for piece in _PIECE.findall(name.lower())], name
 
 
 def folder_pictures(paths):

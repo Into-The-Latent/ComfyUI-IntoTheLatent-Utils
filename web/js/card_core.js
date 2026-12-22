@@ -104,7 +104,7 @@ export const MOST_QUOTED = 60;          // characters of a cell or a name that a
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
 const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;    // no folder can have such a name on Windows
 const SUBFOLDER = /^itl_cards\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}$/;
-const RUN = /[0-9]+|[^0-9]+/g;
+const PIECE = /[0-9]+|[^0-9]/gu;        // of a name that is sorted
 const BRACES = /\{([^{}]*)\}/g;         // finds the icons of a long text in one pass
 const NO_ICON = /^(?:[0-9]+|X|)$/;      // what stands in braces and is drawn by code, or is nothing
 const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
@@ -763,9 +763,12 @@ export function cardLabel(card, index) {
 // subfolder: <where the copies are in ComfyUI's input folder>, files: [{ name, size, modified }] }.
 const isPictureEnding = (name) => PICTURE_EXTS.some((ending) => name.toLowerCase().endsWith(ending));
 
-/** Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture. */
+/**
+ * Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture. ComfyUI shows no
+ * file with two dots in a row in its name, so that is none.
+ */
 export const isPictureName = (name) => typeof name === "string" && name !== "" && !cutText(name, MOST_PICTURE_NAME)[1]
-  && isPictureEnding(name) && !name.startsWith(".") && !/[\/\\\x00-\x1f]/.test(name);
+  && isPictureEnding(name) && !name.startsWith(".") && !name.includes("..") && !/[\/\\\x00-\x1f]/.test(name);
 
 /** Whether a value is a place where a deck keeps the copies of a folder: `itl_cards/<deck>/<folder>`, and nothing else. */
 export const isPictureSubfolder = (text) => typeof text === "string" && SUBFOLDER.test(text);
@@ -786,16 +789,19 @@ function compareText(a, b) {
   }
 }
 
+// A piece of a name: [the code point it is compared by, the digits of a run without leading zeros].
+const pieceKey = (piece) => (/^[0-9]/.test(piece) ? [0x30, piece.replace(/^0+/, "")] : [piece.codePointAt(0), ""]);
+
 /**
- * The order of names with `2.png` before `10.png`, in any case (natural_key in Python). Runs of digits go by their value
- * and come before other runs, those go by code point, and equal names in the end by the names as they are.
+ * The order of names with `a.png` before `a1.png` and `2.png` before `10.png`, in any case (natural_key in Python). Names are
+ * compared piece by piece, a run of digits or one other character: two runs by their value, everything else by code point,
+ * where a run counts as the digit 0. Equal names go in the end by the names as they are.
  */
 export function naturalCompare(a, b) {
-  const [left, right] = [a, b].map((name) => name.toLowerCase().match(RUN) ?? []), isDigits = (run) => /^[0-9]/.test(run);
+  const [left, right] = [a, b].map((name) => name.toLowerCase().match(PIECE) ?? []);
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    if (isDigits(left[i]) !== isDigits(right[i])) return isDigits(left[i]) ? -1 : 1;
-    const [x, y] = isDigits(left[i]) ? [left[i], right[i]].map((run) => run.replace(/^0+/, "")) : [left[i], right[i]];
-    const order = (isDigits(left[i]) ? x.length - y.length : 0) || compareText(x, y);
+    const [x, digits] = pieceKey(left[i]), [y, others] = pieceKey(right[i]);
+    const order = x - y || digits.length - others.length || compareText(digits, others);
     if (order) return order;
   }
   return left.length - right.length || compareText(a, b);
