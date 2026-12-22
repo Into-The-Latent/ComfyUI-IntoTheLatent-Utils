@@ -190,3 +190,82 @@ def test_a_picture_file_that_cannot_be_read_is_a_sentence(tmp_path):
     with pytest.raises(ValueError, match="broken.png.*cannot be read"):
         draw(lay, {"art": "broken"}, pictures=D.Pictures(samples_dir=str(tmp_path)))
     assert draw(lay, {"art": "../art/broken"}, pictures=D.Pictures(samples_dir=str(tmp_path)))[1][0]["kind"] == "picture"
+
+
+PLAYING_CARD = {"width_mm": 63.5, "height_mm": 88.9, "dpi": 300}        # 750 x 1050 pixels
+
+
+def ink(picture, box=(0, 0, 1, 1)):
+    """Where a part of a picture differs from the black background: (left, top, right, bottom), or None."""
+    (w, h), (x, y, bw, bh) = picture.size, box
+    return picture.convert("RGB").crop((round(x * w), round(y * h), round((x + bw) * w), round((y + bh) * h))).getbbox()
+
+
+def too_long(warnings):
+    return [w["kind"] for w in warnings if w["message"].endswith("is too long for its box")]
+
+
+def test_a_line_in_a_narrow_box_is_drawn():
+    box = [0.1, 0.1, 0.12, 0.2]
+    img, warnings = draw(tiny([{"kind": "text", "takes": "name", "box": box, "color": "#ffffff"}], **PLAYING_CARD), {"name": "7"})
+    assert ink(img, box) and warnings == []
+
+
+@pytest.mark.parametrize("kind", ["text", "textblock", "list", "icons", "statbar"])
+def test_a_text_without_room_is_reported(kind):
+    for box in ([0.1, 0.1, 0, 0.2], [0.1, 0.1, 0.2, 0], [0.1, 0.1, 0.0001, 0.2]):
+        lay = tiny([{"kind": kind, "takes": "name", "box": box}], **PLAYING_CARD)
+        warnings = draw(lay, {"name": "7"})[1]
+        assert len(warnings) == 1 and too_long(warnings) == ["text"], box
+        assert draw(lay, {"name": " "})[1] == []
+
+
+def test_list_columns():
+    box = [0.1, 0.1, 0.8, 0.4]
+
+    def row(cols):
+        lay = tiny([{"kind": "list", "takes": "moves", "box": box, "color": "#ffffff", "cols": cols}], **PLAYING_CARD)
+        return draw(lay, {"moves": "A | Fire | 30"})
+
+    img, warnings = row([0.5, 0.3])                                     # the third column gets the rest
+    assert warnings == [] and ink(img, [0.1 + 0.8 * 0.8, 0.1, 0.8 * 0.2, 0.4])
+    assert row([0.5])[0].tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()          # two columns share it
+    _, warnings = row([0.3, 0, 0.7])                                    # no room for the middle cell
+    assert len(warnings) == 1 and too_long(warnings) == ["text"]
+    img, warnings = row([2, 1, 1])                                      # brought down to a sum of 1
+    assert warnings == [] and ink(img, [0.1 + 0.8 * 0.75, 0.1, 0.8 * 0.25, 0.4])
+    assert img.tobytes() == row([0.5, 0.25, 0.25])[0].tobytes()
+
+
+def test_a_line_width_of_0_draws_no_line():
+    white = D.Pictures(wired={"art": Image.new("RGB", (40, 40), (255, 255, 255))})
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"},
+                {"kind": "picture", "takes": "art", "box": [0.1, 0.1, 0.3, 0.3], "line": "#000000", "lineW": 0},
+                {"kind": "shape", "box": [0.5, 0.5, 0.3, 0.3], "fill": "#ffffff", "border": "#000000", "borderW": 0}])
+    assert draw(lay, {"art": "x"}, pictures=white)[0].getcolors() == [(100 * 100, (255, 255, 255, 255))]
+    for field, key in ((lay["fields"][1], "lineW"), (lay["fields"][2], "borderW")):
+        field[key] = None                                               # without a width there is the default line
+        assert len(draw(lay, {"art": "x"}, pictures=white)[0].getcolors()) > 1
+        field[key] = 0
+
+
+def test_a_small_max_is_kept(monkeypatch):
+    seen, real = [], C.fit_block
+
+    def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
+        seen.append((max_px, min_px))
+        return real(paragraphs, width, height, max_px, min_px, step, measure)
+
+    monkeypatch.setattr(D.core, "fit_block", fit_block)
+    for limits in ({"max": 10}, {}, {"max": 20, "min": 18}):
+        draw(tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], **limits}], dpi=300), {"rules": "Short."})
+    assert seen == [(10, 10), (30, 14), (20, 18)]
+
+
+def test_bold_words_are_never_lighter_than_their_field():
+    fonts = D.Fonts(layout("creature-duel"), [FONT_DIR])
+
+    def width(kind, weight):
+        return fonts.run_font("title", kind, 40, weight).getlength("Cinderwing")
+
+    assert width("bold", 800) == width("text", 800) > width("bold", 500) == width("bold", None)

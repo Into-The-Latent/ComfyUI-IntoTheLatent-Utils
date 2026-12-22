@@ -17,7 +17,10 @@ CARDS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web",
 PICTURE_ENDINGS = (".png", ".jpg", ".jpeg", ".webp")
 COVER_POINT = (0.5, 0.45)           # which part of a picture stays when it is cut to its box: across, down
 BLOCK_PAD = 0.022                   # the space around a text block, as a part of the card width
-LINE_PAD = 0.22                     # the space beside a single line, as a part of its box height
+LINE_PAD = 0.22                     # the space beside a single line, as a part of its box height ...
+LINE_PAD_MOST = 0.12                # ... and at most this part of its box width, so a narrow box keeps room for its text
+LIST_COLS = (0.3, 0.5, 0.2)         # the widths of the three columns of a list without "cols"
+WORD_KINDS = ("text", "textblock", "icons", "statbar", "list")      # the kinds that show what a card says
 DISC_DARK, DISC_LIGHT = "#2a1d10", "#d9ccb0"
 MAX_FIELD_AREA = 16                 # a field bigger than this many cards is a mistake in the layout
 
@@ -83,10 +86,12 @@ class Fonts:
         return self._cache[key]
 
     def run_font(self, role, kind, px, weight=None):
-        """The font of a run: ``bold`` at weight 700, ``italic`` from the italic file, ``text`` as it is."""
+        """The font of a run: ``bold`` at weight 700 or the field's own if that is larger, ``italic`` from the
+        italic file, ``text`` as it is."""
+        weight = weight or REGULAR_WEIGHT
         if kind == "bold":
-            return self.get(role, px, BOLD_WEIGHT)
-        return self.get(role, px, weight or REGULAR_WEIGHT, italic=kind == "italic")
+            return self.get(role, px, max(BOLD_WEIGHT, weight))
+        return self.get(role, px, weight, italic=kind == "italic")
 
     def measure(self, role, weight=None):
         """A measuring function ``(kind, text, px) -> width`` for ``fit_line`` and ``fit_block``."""
@@ -212,6 +217,25 @@ def _over(canvas, layer, x, y):
 
 
 # ---------- one card ----------
+def _number(field, key, default):
+    """A number of a field; the default only when the key is missing or null, never because the number is 0."""
+    value = field.get(key)
+    return default if value is None else value
+
+
+def _list_cols(field):
+    """The widths of the three columns of a list as parts of its box: missing ones share the rest of 1."""
+    cols = field.get("cols")
+    if cols is None:
+        return list(LIST_COLS)
+    cols = cols[:3]
+    missing = 3 - len(cols)
+    if missing:
+        cols = cols + [max(0.0, 1 - sum(cols)) / missing] * missing
+    total = sum(cols)
+    return [c / total for c in cols] if total > 1 else cols
+
+
 class _Card:
     """Draws the fields of one card. Each ``draw_<kind>`` returns a layer and how far it reaches out of the box."""
 
@@ -234,6 +258,11 @@ class _Card:
     def warn_text(self, words):
         field = self.field
         self.warn("text", f'"{field.get("name") or field.get("label") or field.get("takes")}" {words}')
+
+    def warn_no_room(self):
+        """For a field whose box has no width or height: what the card says there is missing on it."""
+        if self.field["kind"] in WORD_KINDS and core.field_text(self.field, self.card).strip():
+            self.warn_text("is too long for its box")
 
     def role(self, *wanted):
         """The font role of the field, else the first of ``wanted`` the layout has, else its first role."""
@@ -312,7 +341,10 @@ class _Card:
     def cell(self, layer, draw, text, x, w, h, top, start_px, role, colour, *, kind="text", weight=None, align="left"):
         """One line of plain text in a part of a field."""
         text = " ".join(text.split())
-        if not text or w <= 0:
+        if not text:
+            return
+        if w <= 0:
+            self.warn_text("is too long for its box")
             return
         measure = self.fonts.measure(role, weight)
         px, shrunk = core.fit_line(text, w, start_px, lambda _, t, p: measure(kind, t, p))
@@ -330,10 +362,10 @@ class _Card:
     def draw_text(self, w, h):
         field, colour = self.field, self.colour()
         align = field.get("align") or "left"
-        pad = 0 if align == "center" else h * LINE_PAD
+        pad = 0 if align == "center" else min(h * LINE_PAD, w * LINE_PAD_MOST)
         layer, draw = self.text_layer(w, h, colour)
-        self.cell(layer, draw, core.field_text(field, self.card), pad, w - 2 * pad, h, 0, h * (field.get("scale") or 0.62),
-                  self.role("body"), colour, kind="italic" if field.get("italic") else "text",
+        self.cell(layer, draw, core.field_text(field, self.card), pad, w - 2 * pad, h, 0,
+                  h * _number(field, "scale", 0.62), self.role("body"), colour, kind="italic" if field.get("italic") else "text",
                   weight=field.get("weight"), align=align)
         return layer, 0
 
@@ -350,8 +382,9 @@ class _Card:
             self.warn_text("is too long for its box")
             return layer, 0
         measure = self.fonts.measure(role, weight)
-        block = core.fit_block(paragraphs, inner_w, inner_h, (field.get("max") or 30) * self.k,
-                               (field.get("min") or 14) * self.k, 0.25 * self.k, measure)
+        most = _number(field, "max", 30)
+        least = _number(field, "min", min(14, most))
+        block = core.fit_block(paragraphs, inner_w, inner_h, most * self.k, least * self.k, 0.25 * self.k, measure)
         px, lines = block["px"], block["lines"]
         widths = [core.line_width(line["units"], px, measure) for line in lines]
         if not block["fits"]:
@@ -395,9 +428,10 @@ class _Card:
             part_w, part_h = min(w / scale, picture.width), min(h / scale, picture.height)
             left, top = (picture.width - part_w) * COVER_POINT[0], (picture.height - part_h) * COVER_POINT[1]
             shown = picture.resize((w, h), Image.LANCZOS, box=(left, top, left + part_w, top + part_h))
-        if not field.get("line"):
+        line_w = _number(field, "lineW", 1.5)
+        if not field.get("line") or not line_w:
             return shown, 0
-        out = max(1, round((field.get("lineW") or 1.5) * self.k))       # the line runs around the box, not over the picture
+        out = max(1, round(line_w * self.k))                            # the line runs around the box, not over the picture
         layer = Image.new("RGBA", (w + 2 * out, h + 2 * out), core.parse_colour(field["line"]))
         layer.paste((0, 0, 0, 0), (out, out, out + w, out + h))
         layer.alpha_composite(shown, (out, out))
@@ -452,7 +486,7 @@ class _Card:
         rows = [row for row in core.field_text(field, self.card).splitlines() if row.strip()]
         if not rows:
             return layer, 0
-        cols = (list(field.get("cols") or []) + [0.3, 0.5, 0.2][len(field.get("cols") or []):])[:3]
+        cols = _list_cols(field)
         row_h = h / len(rows)
         px = h / max(2, len(rows)) * 0.3
         measure = self.fonts.measure(role, weight)
@@ -478,14 +512,15 @@ class _Card:
 
     def draw_shape(self, w, h):
         field = self.field
-        radius = (field.get("radius") or 0) / 100 * self.size[0]
+        radius = _number(field, "radius", 0) / 100 * self.size[0]
         mask = _round_mask(w, h, radius)
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         fill = core.pick(field.get("fillBy"), self.card, field.get("fill") or ("#555555" if field.get("fillBy") else ""))
         if fill:
             layer.alpha_composite(_fill_layer(w, h, fill, mask))
-        if field.get("border"):
-            line = max(1, round((field.get("borderW") or 2) * self.k))
+        border_w = _number(field, "borderW", 2)
+        if field.get("border") and border_w:
+            line = max(1, round(border_w * self.k))
             ring = mask
             if w > 2 * line and h > 2 * line:
                 hole = Image.new("L", (w, h), 0)
@@ -499,6 +534,7 @@ class _Card:
         self.field = field
         x, y, w, h = field["box"]
         if w <= 0 or h <= 0:
+            self.warn_no_room()
             return
         if w * h > MAX_FIELD_AREA or max(map(abs, field["box"])) > 100:
             raise ValueError(f'The box of the field "{field.get("name") or field.get("takes") or field["kind"]}" is far '
@@ -506,11 +542,12 @@ class _Card:
         left, top = round(x * self.size[0]), round(y * self.size[1])
         right, bottom = round((x + w) * self.size[0]), round((y + h) * self.size[1])
         if right <= left or bottom <= top:
+            self.warn_no_room()
             return
         layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
         if layer is None:
             return
-        turn = (field.get("rotate") or 0) % 360
+        turn = _number(field, "rotate", 0) % 360
         if turn:
             layer = layer.rotate(-turn, Image.BICUBIC, expand=True)
             left += round((right - left - layer.width) / 2)
