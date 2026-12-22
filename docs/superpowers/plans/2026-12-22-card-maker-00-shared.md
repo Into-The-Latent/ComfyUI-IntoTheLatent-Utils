@@ -326,10 +326,20 @@ def from_mm(mm: float, unit: str, dpi: int) -> float
 def parse_number(text: str) -> float | None                 # accepts a decimal comma
 def read_sizes(raw: str) -> tuple[list[dict], str]          # (sizes, problem sentence or "")
 def write_sizes(sizes: list[dict]) -> str
-def edge_sides(field: dict, layout: dict) -> set[str]       # the card edges a field reaches: "left", "top", ...
-def card_px(layout, dpi=None, bleed=False) -> tuple[int, int]      # gains "bleed"
+def size_ok(width_mm: float, height_mm: float) -> bool      # both sides inside SIZE_LIMITS_MM
+def bleed_px(layout: dict, dpi: int | None = None) -> int   # the bleed on one side, in whole pixels
+def card_px(layout, dpi=None, bleed=False) -> tuple[int, int]      # with bleed: the cut size plus bleed_px on every side
+def crosses_safe_edge(field: dict, layout: dict) -> bool    # a text, text block, list or icons field closer to the cut than safe_mm
 # render_card gains: edge: str = "cut"   ("cut" or "bleed")
+# web/js/card_core.js also has: setCustomSize, setOwnSize, addSize, removeSize, sizeChoice, isSizeNameTaken,
+#                               readSizes -> { sizes, problem }, cardPx(layout, dpi, { bleed: true })
 ```
+- **How a card with bleed is made (decided 2026-12-22, after the first build):** the card is drawn exactly as at cut
+  size, then its own edge is mirrored outwards by `bleed_px` on every side. The cut-size card lies unchanged in the
+  middle, at exactly (`bleed_px`, `bleed_px`). No field is widened and there is no warning about the bleed. A first
+  rule that stretched edge fields into the bleed made frame pictures grow away from their texts; `edge_sides` went
+  with it. Plan 07 takes the bleed in pixels from `bleed_px`, never by rounding the whole size.
+- The Composer's inputs end with `edge` (`cut size`, `with bleed`).
 
 ### Plan 04
 ```python

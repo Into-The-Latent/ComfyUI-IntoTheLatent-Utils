@@ -299,3 +299,73 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-size
 gh pr create --base feature/card-maker --title "Card size: your own sizes, bleed and safe edge" --body-file <a file with the report>
 ```
+
+---
+
+### Task 5: The bleed is the card's own edge, mirrored
+
+Added on 2026-12-22, after Tasks 1 to 4 were built (pull request 34). The builder showed that the rule of Task 2 gives a wrong card: a field that reaches an edge was widened by the bleed, so the frame picture of `creature-duel` grew from 750 x 1050 to 820 x 1120 px while the texts stayed, and its panels no longer sat under them. A text at the edge moved into the strip that is cut off. The rule is replaced. Same branch, same pull request.
+
+**Decided:** with `edge="bleed"` the card is drawn exactly as with `edge="cut"` and square corners. Then the picture grows by `bleed_px(layout, dpi)` on every side, and the new strip is the card's own edge mirrored outwards: the pixel at distance d outside the cut line is the pixel at distance d inside it (the edge row itself is seen twice). The corners of the strip are mirrored both ways. A bleed wider than the card goes on mirroring. Reason: nothing on the card may move or change its size, whatever the layout holds, and a print shop only needs the edge to run on.
+
+What goes with it:
+- No field is widened, and no kind of field is treated differently. `edge_sides` (Python and its twin `edgeSides`), `into_bleed` and everything that only they use are removed, with their tests and their list `edges` in `tests/card_cases.json` when nothing else reads it. `crosses_safe_edge` and what it needs stay: the editor's hint uses them.
+- The warning kind `bleed` is gone: a side that "nothing reaches" no longer exists. The report of a card with bleed has the same lines as at cut size.
+- `nodes/card_nodes.py`: the input `edge`, the memory check with the pixels with bleed and the fingerprint stay as built.
+- The editor (`web/js/card_layout.js`) is not changed by this task: the guides show where the bleed ends, the draft shows the card at cut size.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`, `nodes/card_draw.py`
+- Modify: `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/card_cases.json`, `tests/js/card_core.check.mjs`, `README.md`
+
+- [ ] **Step 1: Replace the tests of Task 2 for the drawing** (`tests/test_card_draw.py`; `tiny` makes a card of 100 x 100 px, and `bleed_mm=2.54` is 10 px)
+
+```python
+def test_a_card_with_bleed_holds_the_cut_size_card_in_its_middle():
+    for fields in ([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "linear-gradient(90deg, #ff0000, #0000ff)"},
+                    {"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "color": "#ffffff"}],
+                   [{"kind": "shape", "box": [0, 0, 1, 0.5], "fill": "#ff0000", "rotate": 180},
+                    {"kind": "shape", "box": [0.25, 0.25, 0.5, 0.5], "fill": "#0000ff"}]):
+        lay = tiny(fields, bleed_mm=2.54)
+        cut, cut_warnings = draw(lay, {"name": "Edge"})
+        bled, warnings = draw(lay, {"name": "Edge"}, edge="bleed")
+        assert bled.size == (120, 120) and warnings == cut_warnings
+        assert bled.crop((10, 10, 110, 110)).tobytes() == cut.tobytes()
+
+
+def test_the_bleed_is_the_cards_own_edge_mirrored():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "linear-gradient(135deg, #ff0000, #00ff00 50%, #0000ff)"}], bleed_mm=2.54)
+    bled = draw(lay, edge="bleed")[0]
+    for d in range(10):                                    # d pixels outside the cut line is d pixels inside it
+        for at in (10, 37, 60, 109):
+            assert bled.getpixel((9 - d, at)) == bled.getpixel((10 + d, at))          # left
+            assert bled.getpixel((110 + d, at)) == bled.getpixel((109 - d, at))       # right
+            assert bled.getpixel((at, 9 - d)) == bled.getpixel((at, 10 + d))          # top
+            assert bled.getpixel((at, 110 + d)) == bled.getpixel((at, 109 - d))       # bottom
+    assert bled.getpixel((0, 0)) == bled.getpixel((19, 19)) and bled.getpixel((119, 0)) == bled.getpixel((100, 19))   # corners, both ways
+
+
+def test_a_bleed_wider_than_the_card_and_no_bleed():
+    lay = tiny([{"kind": "shape", "box": [0, 0, 1, 0.5], "fill": "#ff0000"}], bleed_mm=38.1)       # 150 px around a card of 100
+    bled = draw(lay, edge="bleed")[0]
+    assert bled.size == (400, 400) and bled.crop((150, 150, 250, 250)).tobytes() == draw(lay)[0].tobytes()
+    assert draw(tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"}], bleed_mm=0), edge="bleed")[0].size == (100, 100)
+    with pytest.raises(ValueError, match="bleed"):
+        draw(tiny([]), edge="bleed", corners="round")
+```
+
+Take out the tests of Task 2 that pinned the widening and the warning (`test_bleed_grows_the_card_and_edge_fields_reach_into_it`, `test_a_side_without_an_edge_field_gets_the_background_and_a_line`, `test_a_turned_edge_field_is_stretched_by_its_box_on_the_card`, `test_bleed_zero_and_round_corners`, and whatever else tests `edge_sides`, `into_bleed` or the kind `bleed`). `test_cards_with_bleed` in `tests/test_card_nodes.py` stays as it is.
+
+- [ ] **Step 2: Run them to see them fail** with the code as it is (the first one fails on a card whose field reaches an edge).
+
+- [ ] **Step 3: Change `nodes/card_draw.py`:** draw the card as at cut size, then pad it. `numpy.pad(pixels, ((b, b), (b, b), (0, 0)), mode="symmetric")` on the RGBA picture does exactly what is decided above, also for a bleed wider than the card. Remove the widening, `edge_sides`, the warning, in both languages.
+
+- [ ] **Step 4: Two comparisons, both must come out clean**
+  1. With `edge="cut"`: all sample cards of the five starters are pixel for pixel what they are at `2ab5498`.
+  2. With `edge="bleed"`: for all sample cards of the five starters, at the layout's dpi and at 150 and 600, the middle of the picture (without `bleed_px` on each side) is pixel for pixel the cut-size card, and the report is the same.
+
+- [ ] **Step 5: README:** in "Card size, bleed and safe edge" and at the input `edge`: with bleed the card is the same card with its own edge mirrored outwards by the bleed; nothing on it moves. Take out what the text says about fields that reach an edge and about the line in the report.
+
+- [ ] **Step 6: Run everything** (`python -m pytest -q`, all `node tests/js/*.check.mjs`, the tests inside ComfyUI), **commit, push.** `fix(cards): the bleed is the card's own edge mirrored, nothing on the card moves`
+
+- [ ] **Step 7: Check on screen (BenQ):** the Composer with `with bleed` for `creature-duel` and `oracle-deck`: 820 x 1120 px and 897 x 1487 px; the frame's panels sit under their texts as at cut size; the strip shows the frame running on. One screenshot of each card at full size, looked at. Then a comment on pull request 34 (`gh pr comment 34 --body-file <file>`) that says what this task changed, with the test output and the two comparisons. No new pull request, no merge.
