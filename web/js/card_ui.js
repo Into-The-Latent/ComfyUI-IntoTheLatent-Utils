@@ -5,7 +5,7 @@
  * files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
  * layout, and the file bar (New, Open, Save, Save as, Import, Export, JSON), used for layouts and for decks.
  */
-import { safeName, sameJson } from "./card_core.js";
+import { isSafeName, safeName, sameJson } from "./card_core.js";
 const { app } = window.comfyAPI.app;
 
 // ---------- elements and styles ----------
@@ -303,6 +303,18 @@ function download(name, text) {
 }
 
 // ---------- the file bar ----------
+const ORIGINS = ["starter", "mine", "import", "new"];
+
+// What a workflow says about the file of its node, as { name, origin, isNamed }. It can come from anyone: a name that is
+// none for a file and an origin that is not known make it an import that has no name yet, so Save asks for one.
+function recalled(state) {
+  if (state == null) return { name: "untitled", origin: "new", isNamed: true };
+  const { name, origin } = state;
+  if (isSafeName(name) && ORIGINS.includes(origin)) return { name, origin, isNamed: true };
+  const isText = typeof name === "string" || typeof name === "number";
+  return { name: isText ? safeName(String(name)) : "untitled", origin: "import", isNamed: false };
+}
+
 /**
  * The file bar of a card node: the name of the open file with the mark "not saved", and New, Open, Save, Save as,
  * Import, Export, JSON. It knows files and names; what is in a file is the business of `opts`:
@@ -327,8 +339,14 @@ function download(name, text) {
  */
 export function fileBar(opts) {
   const { label, dir, say } = opts;
-  const path = (name) => `${dir}/${name}.json`;
+  const shownPath = (name) => `${dir}/${name}.json`;                  // for texts only
+  // The path of a file. Everything that is read, written or removed goes through here, and nothing leaves the folder.
+  function path(name) {
+    if (!isSafeName(name)) throw new Error(`"${name}" cannot be the name of a ${label} file.`);
+    return shownPath(name);
+  }
   let name = "untitled", origin = "new";
+  let isNamed = true;           // false: the name came with a workflow and was none for a file, so Save asks for one
   let saved = null;             // the text of the open file, as last opened or saved; null: there is no such file
   let known = false;            // false until `saved` has been looked up
   let turn = 0;                 // counts what was opened, so an answer that comes late does not count
@@ -342,21 +360,22 @@ export function fileBar(opts) {
   function refresh() {
     title.textContent = `${name}.json`;
     title.title = origin === "starter" ? `A starter ${label} that comes with the pack. Save keeps a copy of your own.`
-      : `ComfyUI's user folder: ${path(name)}`;
+      : `ComfyUI's user folder: ${shownPath(name)}`;
     mark.hidden = !isDirty();
     mark.style.display = mark.hidden ? "none" : "";
   }
   function setState(newName, newOrigin, text) {
     turn++;
-    [name, origin, saved, known] = [newName, newOrigin, text, true];
+    [name, origin, isNamed, saved, known] = [newName, newOrigin, true, text, true];
     opts.remember({ name, origin });
     refresh();
   }
-  const setName = (newName, newOrigin) => setState(newName, newOrigin, newOrigin === "import" ? null : opts.current());
+  const setName = (newName, newOrigin) => setState(safeName(newName), newOrigin, newOrigin === "import" ? null : opts.current());
 
   async function reload() {
-    const mine = ++turn, state = opts.recall() ?? {};
-    [name, origin, known] = [state.name || "untitled", state.origin || "new", false];
+    const mine = ++turn;
+    ({ name, origin, isNamed } = recalled(opts.recall()));
+    known = false;
     refresh();
     let text = null;
     try {
@@ -382,28 +401,32 @@ export function fileBar(opts) {
 
   // ----- save -----
   function canBeSaved() {
-    const checked = opts.importers[0].read(opts.current(), path(name));
+    const checked = opts.importers[0].read(opts.current(), shownPath(name));
     if (!checked.ok) say(`Not saved. ${checked.error}`, "error");
     return checked.ok;
   }
   async function write(newName) {
     const text = opts.current();
-    try { await files.write(path(newName), text); } catch (e) { say(e.message, "error"); return false; }
+    await files.write(path(newName), text);
     setState(newName, "mine", text);
-    say(`Saved: ${path(newName)}`, "ok");
+    say(`Saved: ${shownPath(newName)}`, "ok");
     return true;
   }
   const isStarter = async (wanted) => (await opts.starters()).some((s) => s.name.toLowerCase() === wanted.toLowerCase());
   // Writes under a name, but asks when a file has it already (Windows takes "Duel" and "duel" for one name).
   async function writeAsNew(anchor, wanted) {
-    let there;
-    try { there = await files.list(dir); } catch (e) { say(`Not saved. ${e.message}`, "error"); return false; }
-    const same = there.find((n) => n.toLowerCase() === wanted.toLowerCase());
+    const same = (await files.list(dir)).find((n) => n.toLowerCase() === wanted.toLowerCase());
     if (same && await ask(anchor, `${same}.json exists already. Overwrite it?`, ["Overwrite", "Cancel"]) !== "Overwrite") return false;
     return write(same ?? wanted);
   }
-  async function saveAs(anchor) {
-    if (!canBeSaved()) return false;
+  // Runs a way to save. Whatever goes wrong is said, and the node stays as it is.
+  const saying = (run) => async (anchor) => {
+    try { return canBeSaved() && await run(anchor); } catch (e) {
+      say(`Not saved. ${e.message}`, "error");
+      return false;
+    }
+  };
+  const saveAs = saying(async (anchor) => {
     const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : name;
     const typed = await askName(anchor, `Name of the ${label} file`, proposal);
     if (typed === null) return false;
@@ -413,13 +436,12 @@ export function fileBar(opts) {
       return false;
     }
     return writeAsNew(anchor, wanted);
-  }
-  async function save(anchor) {
-    if (!canBeSaved()) return false;
+  });
+  const save = saying(async (anchor) => {
     if (origin === "mine") return write(name);
-    if (origin === "import" && !await isStarter(name)) return writeAsNew(anchor, name);
+    if (origin === "import" && isNamed && !await isStarter(name)) return writeAsNew(anchor, name);
     return saveAs(anchor);
-  }
+  });
 
   // ----- open -----
   function entry(item, itemOrigin, pop) {
@@ -435,8 +457,8 @@ export function fileBar(opts) {
     row.append(words);
     const choose = async () => {
       pop().close();
-      const checked = item.text === null ? { ok: false, error: `${item.name}.json cannot be read.` }
-        : opts.importers[0].read(item.text, path(item.name));
+      const checked = item.text === null ? { ok: false, error: item.error }
+        : opts.importers[0].read(item.text, shownPath(item.name));
       if (!checked.ok) { say(checked.error, "error"); return; }
       if (!await mayLeave(openButton)) return;
       open(item.text, item.name, itemOrigin);
@@ -461,7 +483,7 @@ export function fileBar(opts) {
       disarm();
       try { await files.remove(path(item.name)); } catch (err) { say(err.message, "error"); return; }
       row.remove();
-      say(`Removed ${path(item.name)}`);
+      say(`Removed ${shownPath(item.name)}`);
       if (origin === "mine" && item.name === name) { saved = null; refresh(); }
     });
     row.append(b);
@@ -481,12 +503,17 @@ export function fileBar(opts) {
     let names;
     try { names = await files.list(dir); } catch (e) { own.append(el("div", "itl-card-hint", e.message)); return; }
     if (!names.length) { own.append(el("div", "itl-card-hint", "None yet. Save keeps one here.")); return; }
-    const texts = await Promise.all(names.map((n) => files.read(path(n)).catch(() => null)));
-    names.forEach((n, i) => {
-      const item = { name: n, text: texts[i] }, row = entry(item, "mine", () => pop);
+    const items = await Promise.all(names.map(async (n) => {
+      try {
+        const text = await files.read(path(n));
+        return { name: n, text, error: `${n}.json cannot be read.` };
+      } catch (e) { return { name: n, text: null, error: e.message }; }
+    }));
+    for (const item of items) {
+      const row = entry(item, "mine", () => pop);
       bin(item, row);
       own.append(row);
-    });
+    }
   }
 
   // ----- import, export -----
@@ -531,7 +558,7 @@ export function fileBar(opts) {
   button("Save as\u2026", "Write it under another name", saveAs);
   const importButton = button("Import" + many(opts.importers), "Read a file from anywhere on this computer", (b) => choose(b, opts.importers, importWith));
   button("Export" + many(opts.exporters), "Download it as a file", (b) => choose(b, opts.exporters, exportWith));
-  button("{ } JSON", "Show the file as text", () => showText(`The ${label} file`, origin === "mine" ? path(name) : `${name}.json`, opts.current()));
+  button("{ } JSON", "Show the file as text", () => showText(`The ${label} file`, origin === "mine" ? shownPath(name) : `${name}.json`, opts.current()));
   refresh();
 
   return { el: bar, name: () => name, setName, refresh, reload };

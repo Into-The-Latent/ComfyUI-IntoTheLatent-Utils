@@ -212,6 +212,17 @@ t("file names: more that Windows does not take", () => {
   }
 });
 
+t("a percent sign cannot stay in a file name", () => {
+  assert.equal(C.safeName("a%2f..%2f..%2fvictim"), "a_2f.._2f.._2fvictim");
+  assert.equal(C.safeName("50% off"), "50_ off");
+  assert.equal(C.safeName("%"), "_");
+});
+
+t("only a name that is safe as it stands is a file's name", () => {
+  for (const name of ["my-duel", "My duel 2", "🐉 drake", "con_"]) assert.equal(C.isSafeName(name), true, name);
+  for (const name of ["../../../victim", "a/b", "a%2fb", "con", "x.json", " x", "", 5, null, { a: 1 }, ["x"]]) assert.equal(C.isSafeName(name), false, JSON.stringify(name));
+});
+
 t("the same JSON with its keys in another order is the same, a list in another order is not", () => {
   assert.ok(C.sameJson('{"a": 1, "b": {"c": null}}', '{"b": {"c": null}, "a": 1.0}'));
   assert.ok(!C.sameJson("[1, 2]", "[2, 1]") && !C.sameJson('{"a": 1}', '{"a": 1, "b": 2}') && !C.sameJson("[]", "{}"));
