@@ -15,6 +15,12 @@ LAYOUT_FORMAT = "itl-card-layout"
 FORMAT_VERSION = 1
 
 KINDS = ("text", "textblock", "picture", "icons", "statbar", "list", "shape")
+ICON_ADVANCE = 1.07         # an icon in a text is this many em wide, the space around it included
+
+LINE_HEIGHT = 1.2           # of a text block, in em
+PARAGRAPH_GAP = 0.45        # between two paragraphs, in em
+FLAVOUR_GAP = 0.8           # on top of that before a flavour paragraph, in em: room for the rule above it
+SMALLEST_LINE_PX = 4        # a single line is never set smaller
 
 # The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 _NUMBER_KEYS = ("weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate")
@@ -25,6 +31,9 @@ _COLUMN = re.compile(r"\[([^\[\]]+)\]")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
 _ANGLE = re.compile(r"(-?\d+(?:\.\d+)?)deg")
+_MARK = re.compile(r"\*\*(.+?)\*\*|\*(.+?)\*|\{([^{}]*[^{}\s][^{}]*)\}")
+_ICON = re.compile(r"\{([^{}]*[^{}\s][^{}]*)\}")
+_WORD = re.compile(r"\S+\s*|\s+")
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -281,3 +290,160 @@ def card_label(card, index):
         if text:
             return text
     return f"card {index + 1}"
+
+
+# ---------- text ----------
+# measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic". The
+# drawing passes one made from real fonts, the tests pass a simple rule.
+def _marked_parts(paragraph):
+    """The outer parts of a paragraph: ``[(kind, text), ...]`` with the kinds text, bold, italic, icon."""
+    parts, at = [], 0
+    for m in _MARK.finditer(paragraph):
+        if m.start() > at:
+            parts.append(("text", paragraph[at:m.start()]))
+        if m.group(1) is not None:
+            parts.append(("bold", m.group(1)))
+        elif m.group(2) is not None:
+            parts.append(("italic", m.group(2)))
+        else:
+            parts.append(("icon", m.group(3).strip()))
+        at = m.end()
+    if at < len(paragraph):
+        parts.append(("text", paragraph[at:]))
+    return parts
+
+
+def parse_runs(paragraph):
+    """``Deal **2** damage {ember}`` -> ``[("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember")]``.
+
+    An icon inside bold or italic words is an icon too. Empty braces and a brace without its partner stay text.
+    """
+    runs = []
+    for kind, text in _marked_parts(paragraph):
+        if kind not in ("bold", "italic"):
+            runs.append((kind, text))
+            continue
+        at = 0
+        for m in _ICON.finditer(text):
+            if m.start() > at:
+                runs.append((kind, text[at:m.start()]))
+            runs.append(("icon", m.group(1).strip()))
+            at = m.end()
+        if at < len(text):
+            runs.append((kind, text[at:]))
+    return runs
+
+
+def split_paragraphs(text):
+    """``[{"runs": [...], "flavour": bool}, ...]``: one per line that is not empty.
+
+    A paragraph that is italic as a whole is flavour text.
+    """
+    paragraphs = []
+    for line in re.split(r"\r\n|\r|\n", text or ""):
+        line = line.strip()
+        if line:
+            flavour = all(kind == "italic" for kind, _ in _marked_parts(line))
+            paragraphs.append({"runs": parse_runs(line), "flavour": flavour})
+    return paragraphs
+
+
+def fit_line(text, width, start_px, measure):
+    """``(px, shrunk_a_lot)``: the size at which one line fits ``width``, at most ``start_px``."""
+    px = float(start_px)
+    while px > SMALLEST_LINE_PX and measure("text", text, px) > width:
+        px = max(float(SMALLEST_LINE_PX), px - 0.5)
+    return px, px < start_px * 0.5
+
+
+def _units(runs):
+    """Runs cut into what a line can be broken between: words with their trailing space, spaces, icons."""
+    units = []
+    for kind, text in runs:
+        if kind == "icon":
+            units.append((kind, text))
+        else:
+            units.extend((kind, word) for word in _WORD.findall(text))
+    return units
+
+
+def _is_space(unit):
+    return unit[0] != "icon" and not unit[1].strip()
+
+
+def unit_width(unit, px, measure, ink=False):
+    """The width of one unit of a line; with ``ink`` without its trailing space."""
+    kind, text = unit
+    if kind == "icon":
+        return ICON_ADVANCE * px
+    if ink:
+        text = text.rstrip()
+    return measure(kind, text, px) if text else 0.0
+
+
+def line_width(units, px, measure):
+    """The width of a line of units, without the space at its end."""
+    if not units:
+        return 0.0
+    return sum(unit_width(u, px, measure) for u in units[:-1]) + unit_width(units[-1], px, measure, ink=True)
+
+
+def _word_starts(units):
+    """Where the words of a line start. Units without a space between them (``**Swift**.``) are one word."""
+    return [i for i, unit in enumerate(units) if not _is_space(unit)
+            and (i == 0 or (units[i - 1][0] != "icon" and units[i - 1][1][-1:].isspace()))]
+
+
+def _break_paragraph(runs, width, px, measure):
+    lines, line, used = [], [], 0.0
+    for unit in _units(runs):
+        if line and used + unit_width(unit, px, measure, ink=True) > width:
+            lines.append(line)
+            line, used = [], 0.0
+        if not line and _is_space(unit):
+            continue
+        line.append(unit)
+        used += unit_width(unit, px, measure)
+    if line:
+        lines.append(line)
+    # No word alone on the last line: the last word of the line before comes down to it.
+    if len(lines) > 1 and len(_word_starts(lines[-1])) == 1:
+        starts = _word_starts(lines[-2])
+        if len(starts) > 1:
+            last = lines[-2][starts[-1]:] + lines[-1]
+            if line_width(last, px, measure) <= width:
+                lines[-2:] = [lines[-2][:starts[-1]], last]
+    return lines
+
+
+def paragraph_gap(paragraph, px):
+    """The space above a paragraph that is not the first."""
+    return (PARAGRAPH_GAP + (FLAVOUR_GAP if paragraph["flavour"] else 0.0)) * px
+
+
+def block_height(lines, paragraphs, px):
+    """The height of broken lines at a size, with the gaps between their paragraphs."""
+    height = len(lines) * LINE_HEIGHT * px
+    for before, line in zip(lines, lines[1:]):
+        if line["paragraph"] != before["paragraph"]:
+            height += paragraph_gap(paragraphs[line["paragraph"]], px)
+    return height
+
+
+def fit_block(paragraphs, width, height, max_px, min_px, step, measure):
+    """Break paragraphs into lines at the largest size, ``max_px`` down to ``min_px``, whose height fits.
+
+    Returns ``{"px", "fits", "lines": [{"paragraph": int, "units": [(kind, text)]}]}``; when nothing
+    fits, the lines at ``min_px`` with ``fits`` false.
+    """
+    low = float(min_px)
+    top = max(float(max_px), low)
+    tries = 0
+    while True:
+        px = max(low, top - tries * step)
+        lines = [{"paragraph": i, "units": units} for i, paragraph in enumerate(paragraphs)
+                 for units in _break_paragraph(paragraph["runs"], width, px, measure)]
+        fits = block_height(lines, paragraphs, px) <= height
+        if fits or px <= low:
+            return {"px": px, "fits": fits, "lines": lines}
+        tries += 1

@@ -131,3 +131,59 @@ def test_card_label():
     assert C.card_label({"title": "The Tide"}, 0) == "The Tide"
     assert C.card_label({"id": "014", "question": "How many legs?"}, 0) == "014"
     assert C.card_label({}, 4) == "card 5"
+
+
+CASES = json.loads((Path(__file__).parent / "card_cases.json").read_text(encoding="utf-8"))
+
+
+def half_em(kind, text, px):
+    return len(text) * px * 0.5
+
+
+def test_parse_runs():
+    assert C.parse_runs("Deal **2** damage {ember} to *all*") == [
+        ("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember"), ("text", " to "), ("italic", "all")]
+    assert C.parse_runs("{ 3 }{X}") == [("icon", "3"), ("icon", "X")]
+    assert C.parse_runs("2 * 3 = 6") == [("text", "2 * 3 = 6")]
+    assert C.parse_runs("a { b {} c { } d") == [("text", "a { b {} c { } d")]      # braces that are no icon stay text
+    assert C.parse_runs("") == []
+
+
+def test_split_paragraphs_marks_flavour_text():
+    p = C.split_paragraphs("**Swift.** Deals 2.\n\n*The sky is not blue.*\n")
+    assert [x["flavour"] for x in p] == [False, True]
+    assert p[1]["runs"] == [("italic", "The sky is not blue.")]
+    assert C.split_paragraphs("") == []
+
+
+@pytest.mark.parametrize("case", CASES["fit_line"])
+def test_fit_line(case):
+    assert C.fit_line(case["text"], case["width"], case["start_px"], half_em) == (case["px"], case["shrunk"])
+
+
+@pytest.mark.parametrize("case", CASES["fit_block"])
+def test_fit_block(case):
+    r = C.fit_block(C.split_paragraphs(case["text"]), case["width"], case["height"], case["max_px"], case["min_px"],
+                    case["step"], half_em)
+    assert (r["px"], r["fits"]) == (case["px"], case["fits"])
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == case["lines"]
+
+
+def test_block_height():
+    paragraphs = C.split_paragraphs("aaaa bbbb cccc\n*dddd*")
+    lines = C.fit_block(paragraphs, 100, 100, 20, 10, 0.25, half_em)["lines"]
+    assert C.block_height(lines, paragraphs, 20) == pytest.approx(97.0)
+
+
+def test_an_icon_inside_bold_or_italic_words_is_an_icon():
+    assert C.parse_runs("**Pay {3}:** draw") == [("bold", "Pay "), ("icon", "3"), ("bold", ":"), ("text", " draw")]
+    p = C.split_paragraphs("*The {ember} never sleeps.*\n{ember} *burns*")
+    assert [x["flavour"] for x in p] == [True, False]
+
+
+def test_the_last_line_rule_moves_a_whole_word():
+    # "bb" and "." are two runs but one word; the line before must keep a word
+    r = C.fit_block(C.split_paragraphs("aaaa **bb**. cccc"), 90, 100, 20, 20, 0.25, half_em)
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["aaaa "], ["bb", ". ", "cccc"]]
+    r = C.fit_block(C.split_paragraphs("aaaa cccc"), 60, 100, 20, 20, 0.25, half_em)
+    assert [[u[1] for u in line["units"]] for line in r["lines"]] == [["aaaa "], ["cccc"]]

@@ -1,0 +1,21 @@
+{
+  "fit_line": [
+    {"text": "aaaaaaaaaa", "width": 300, "start_px": 50, "px": 50.0, "shrunk": false},
+    {"text": "aaaaaaaaaa", "width": 200, "start_px": 50, "px": 40.0, "shrunk": false},
+    {"text": "aaaaaaaaaa", "width": 100, "start_px": 50, "px": 20.0, "shrunk": true},
+    {"text": "aaaaaaaaaa", "width": 5, "start_px": 50, "px": 4.0, "shrunk": true},
+    {"text": "", "width": 100, "start_px": 30, "px": 30.0, "shrunk": false}
+  ],
+  "fit_block": [
+    {"text": "aaaa bbbb cccc\n*dddd*", "width": 100, "height": 100, "max_px": 20, "min_px": 10, "step": 0.25,
+     "px": 20.0, "fits": true, "lines": [["aaaa "], ["bbbb ", "cccc"], ["dddd"]]},
+    {"text": "aaaa bbbb cccc\n*dddd*", "width": 100, "height": 90, "max_px": 20, "min_px": 10, "step": 0.25,
+     "px": 18.5, "fits": true, "lines": [["aaaa "], ["bbbb ", "cccc"], ["dddd"]]},
+    {"text": "aaaa bbbb cccc\n*dddd*", "width": 100, "height": 30, "max_px": 20, "min_px": 10, "step": 0.25,
+     "px": 10.0, "fits": false, "lines": [["aaaa ", "bbbb ", "cccc"], ["dddd"]]},
+    {"text": "aaaaaaaa bb", "width": 100, "height": 100, "max_px": 20, "min_px": 20, "step": 0.25,
+     "px": 20.0, "fits": true, "lines": [["aaaaaaaa "], ["bb"]]},
+    {"text": "{ember} aa", "width": 100, "height": 100, "max_px": 20, "min_px": 20, "step": 0.25,
+     "px": 20.0, "fits": true, "lines": [["ember", " ", "aa"]]}
+  ]
+}
