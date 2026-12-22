@@ -173,7 +173,8 @@ class LayoutEditor {
     this.root.append(this.inner);
     this.bar = supportBar(node);
     this.inner.append(this.bar.el);
-    this.status = statusLine(this.inner);
+    const line = statusLine(this.inner);
+    this.status = { say: (text, kind) => { this.said = text; line.say(text, kind); } };
     this.files = fileBar({
       label: "layout", dir: LAYOUTS_DIR, starters, starterNames: C.STARTERS,
       current: () => widget.value,
@@ -357,11 +358,21 @@ class LayoutEditor {
     });
   }
 
+  /** The file as { sizes, problem }. When nothing is wrong with it any more, the status line stops saying so. */
+  async sizesOnDisk() {
+    const read = C.readSizes(await files.read(SIZES_FILE));
+    if (!read.problem && this.sizesProblem && this.said === this.sizesProblem) this.status.say("");
+    return read;
+  }
+
   /** Read "My sizes" again. What is wrong with the file goes to the status line, but not over what is wrong with the layout. */
   async readSizes() {
     let found = this.sizes, problem;
-    try { ({ sizes: found, problem } = C.readSizes(await files.read(SIZES_FILE))); } catch (e) { problem = e.message; }
-    if (problem && this.layout) this.status.say(problem, "warn");
+    try { ({ sizes: found, problem } = await this.sizesOnDisk()); } catch (e) { problem = e.message; }
+    if (problem && this.layout) {
+      this.sizesProblem = problem;                          // the line as it stands there, to be cleared when the file is mended
+      this.status.say(problem, "warn");
+    }
     this.takeSizes(found);
   }
 
@@ -376,15 +387,24 @@ class LayoutEditor {
     try { await run(); } catch (e) { this.status.say(e.message, "error"); }
   }
 
-  /** The sizes in the file now, or null when a person rather keeps a file that can be read only in part, or not at all. */
+  /** The file now, as { sizes, problem }, or null when a person rather keeps one that can be read only in part, or not at all. */
   async sizesToChange(anchor) {
-    const { sizes, problem } = C.readSizes(await files.read(SIZES_FILE));
-    const isFine = !problem || await ask(anchor, `${problem} Writing it now keeps only the sizes that can be read.`, ["Write it", "Cancel"]) === "Write it";
-    return isFine ? sizes : null;
+    const read = await this.sizesOnDisk();
+    const isFine = !read.problem || await ask(anchor, `${read.problem} Writing it now keeps only the sizes that can be read.`, ["Write it", "Cancel"]) === "Write it";
+    return isFine ? read : null;
   }
 
-  async writeSizes(change) {
-    const sizes = change(C.readSizes(await files.read(SIZES_FILE)).sizes);       // read afresh: a question may have been open for long
+  /**
+   * Change the file as it is now: a question may have been open for long. `agreed` is the problem of the file that a person
+   * was asked about; with any other one nothing is written.
+   */
+  async writeSizes(change, agreed) {
+    const { sizes: found, problem } = await this.sizesOnDisk();
+    if (problem && problem !== agreed) {
+      this.sizesProblem = `${problem} Nothing was saved.`;
+      throw new Error(this.sizesProblem);
+    }
+    const sizes = change(found);
     await files.write(SIZES_FILE, C.writeSizes(sizes));
     this.takeSizes(sizes);
   }
@@ -403,20 +423,21 @@ class LayoutEditor {
     if (name === null) return;
     if (C.cutText(name, C.MOST_SIZE_NAME)[1]) throw new Error(`The name of a size can have at most ${C.MOST_SIZE_NAME} characters.`);
     if (C.isSizeNameTaken(name)) throw new Error(`"${name}" is a name of the size list itself. Take another name.`);
-    const sizes = await this.sizesToChange(this.keepSize);
-    if (!sizes) return;
-    const same = sizes.find((s) => s.name === name);
+    const read = await this.sizesToChange(this.keepSize);
+    if (!read) return;
+    const { sizes, problem } = read, same = sizes.find((s) => s.name === name);
     if (!same && sizes.length >= C.MOST_SIZES) throw new Error(`sizes.json can hold at most ${C.MOST_SIZES} sizes. Remove one first.`);
     if (same && await ask(this.keepSize, `"${name}" exists already, ${sides(same)}. Overwrite it?`, ["Overwrite", "Cancel"]) !== "Overwrite") return;
-    await this.writeSizes((now) => C.addSize(now, name, width_mm, height_mm));
+    await this.writeSizes((now) => C.addSize(now, name, width_mm, height_mm), problem);
     this.nameSize(size, name);
     this.status.say(`Saved in sizes.json: ${name}, ${sides(size)}. It is now in the list for every layout.`, "ok");
   }
 
   async removeSize() {
     const { size } = this.shown(), { name } = size;
-    if (!await this.sizesToChange(this.dropSize)) return;
-    await this.writeSizes((now) => C.removeSize(now, name));
+    const read = await this.sizesToChange(this.dropSize);
+    if (!read) return;
+    await this.writeSizes((now) => C.removeSize(now, name), read.problem);
     if (this.layout?.size.name === name) this.nameSize(size, "Custom");
     this.status.say(`"${name}" removed from sizes.json. This layout keeps its size as a custom size.`, "ok");
   }
