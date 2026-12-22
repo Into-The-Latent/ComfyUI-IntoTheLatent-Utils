@@ -165,8 +165,8 @@ def test_a_word_wider_than_its_box_is_reported():
     assert [w["message"] for w in draw(lay, {"rules": "Unbreakable"})[1]] == ['"rules" is too long for its box']
     lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "font": "body"}])
     assert draw(lay, {"name": "Two\nlines"})[1] == []                       # one line: the break becomes a space
-    lay["fields"][0]["box"] = [0, 0, 0.4, 0.5]
-    assert "shrink a lot" in draw(lay, {"name": "A rather long name"})[1][0]["message"]
+    lay["fields"][0]["box"] = [0, 0, 0.3, 0.2]
+    assert "shrink a lot" in draw(lay, {"name": "A long name"})[1][0]["message"]
 
 
 def test_italic_words_without_an_italic_file_are_reported_once():
