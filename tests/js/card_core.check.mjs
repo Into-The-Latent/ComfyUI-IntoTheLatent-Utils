@@ -2,7 +2,7 @@
 // Checks for web/js/card_core.js, the twin of nodes/card_core.py. Run: node tests/js/card_core.check.mjs
 // The cases are the ones of tests/test_card_core.py, and tests/card_cases.json is read by both.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import * as C from "../../web/js/card_core.js";
 
 const file = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
@@ -137,6 +137,101 @@ t("names of a plain object are no columns and no colours", () => {
   assert.equal(C.pick({ col: "a", map: {} }, { a: "constructor" }, "#111"), "#111");
   assert.equal(C.cardLabel(C.readDeck('{"__proto__": "x", "name": "Drake"}').deck.cards[0], 0), "Drake");
   assert.equal(C.fieldText({ takes: "__proto__" }, C.readDeck('{"__proto__": "x"}').deck.cards[0]), "x");
+});
+
+t("file names are made safe", () => {
+  assert.equal(C.safeName("My duel"), "My duel");
+  assert.equal(C.safeName("a/b\\c:d*e?f\"g<h>i|j"), "a_b_c_d_e_f_g_h_i_j");
+  assert.equal(C.safeName("../../x"), "x");
+  assert.equal(C.safeName("  ..  "), "untitled");
+  assert.equal(C.safeName("con"), "con_");
+  assert.equal(C.safeName("x".repeat(200)).length, 80);
+  assert.equal(C.safeName("layout.json"), "layout");
+});
+
+t("the same JSON in another order of spaces is the same", () => {
+  assert.ok(C.sameJson('{"a": [1, 2]}', '{\n  "a": [1,2]\n}'));
+  assert.ok(!C.sameJson('{"a": 1}', '{"a": 2}') && !C.sameJson("{nope", "{}"));
+});
+
+t("sizes: the six, their label, a standard size and turning", () => {
+  assert.deepEqual(C.STANDARD_SIZES.map((s) => [s.key, s.width_mm, s.height_mm]),
+    [["poker", 63.5, 88.9], ["bridge", 57, 89], ["tarot", 70, 120], ["mini", 44, 63], ["square", 70, 70], ["jumbo", 88.9, 127]]);
+  const lay = layout("creature-duel");
+  assert.equal(C.sizeLabel(lay), "Poker 63.5 x 88.9 mm");
+  const tarot = C.setStandardSize(lay, "tarot");
+  assert.deepEqual([tarot.size.name, tarot.size.width_mm, tarot.size.height_mm], ["Tarot", 70, 120]);
+  assert.equal(lay.size.width_mm, 63.5);                                        // the given layout is not changed
+  const turned = C.turnCard(lay);
+  assert.deepEqual([turned.size.width_mm, turned.size.height_mm], [88.9, 63.5]);
+  assert.equal(C.sizeLabel(turned), "Poker 88.9 x 63.5 mm");
+  assert.equal(C.sizeLabel({ size: { name: "Custom", width_mm: 80, height_mm: 80 } }), "Custom 80 x 80 mm");
+});
+
+t("boxes in millimetres, held on the card, snapped", () => {
+  const lay = layout("creature-duel");
+  assert.deepEqual(C.boxToMm([0.085, 0.568, 0.83, 0.052], lay).map((v) => Math.round(v * 10) / 10), [5.4, 50.5, 52.7, 4.6]);
+  const back = C.mmToBox([5.4, 50.5, 52.7, 4.62], lay);
+  assert.ok(Math.abs(back[0] - 0.085) < 0.001 && Math.abs(back[3] - 0.052) < 0.001);
+  assert.deepEqual(C.holdBox([-0.2, 0.5, 0.5, 0.5]), [0, 0.5, 0.5, 0.5]);
+  assert.deepEqual(C.holdBox([0.9, 0.9, 0.5, 0.5]), [0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual(C.holdBox([0.1, 0.1, 0, -1]), [0.1, 0.1, 0.02, 0.015]);
+  const snapped = C.boxToMm(C.snapBox([0.0861, 0.5699, 0.8312, 0.0529], lay, 0.5), lay);
+  assert.deepEqual(snapped, [5.5, 50.5, 53, 4.5]);
+});
+
+t("a new field of each kind takes a new column", () => {
+  const lay = layout("creature-duel");
+  assert.equal(C.newField("text", lay).takes, "new_text");
+  assert.equal(C.newField("picture", lay).takes, "new_picture");
+  assert.equal(C.newField("shape", lay).takes, undefined);
+  assert.deepEqual(C.newField("textblock", lay).box, [0.25, 0.4, 0.5, 0.2]);
+  assert.deepEqual(C.newField("text", lay).box, [0.25, 0.4, 0.5, 0.08]);
+  const twice = { ...lay, fields: [...lay.fields, C.newField("text", lay)] };
+  assert.equal(C.newField("text", twice).takes, "new_text_2");
+});
+
+t("undo and redo", () => {
+  const h = C.makeHistory(3);
+  for (const s of ["a", "b", "c", "d"]) h.push(s);
+  assert.equal(h.undo(), "c"); assert.equal(h.undo(), "b"); assert.equal(h.undo(), null);   // only 3 are kept
+  assert.equal(h.redo(), "c"); h.push("x");
+  assert.ok(!h.canRedo() && h.canUndo());
+  h.push("x"); assert.equal(h.undo(), "c");                                                 // the same state twice counts once
+});
+
+t("file names: more that Windows does not take", () => {
+  assert.equal(C.safeName("CON"), "CON_");
+  assert.equal(C.safeName("com1.old"), "com1_.old");
+  assert.equal(C.safeName("a\nb"), "a_b");
+  assert.equal(C.safeName(".json"), "untitled");
+  assert.equal(C.safeName("x".repeat(79) + "\u{1F409}y"), "x".repeat(79));      // no half of an emoji at the cut
+  assert.equal(C.safeName(null), "untitled");
+  for (const name of ["My duel", "con", "a/b", "../../x", "com1.old", "x".repeat(200)]) {
+    assert.equal(C.safeName(C.safeName(name)), C.safeName(name), name);         // a safe name stays as it is
+  }
+});
+
+t("the same JSON with its keys in another order is the same, a list in another order is not", () => {
+  assert.ok(C.sameJson('{"a": 1, "b": {"c": null}}', '{"b": {"c": null}, "a": 1.0}'));
+  assert.ok(!C.sameJson("[1, 2]", "[2, 1]") && !C.sameJson('{"a": 1}', '{"a": 1, "b": 2}') && !C.sameJson("[]", "{}"));
+  assert.ok(!C.sameJson('{"a": null}', '{"b": null}') && !C.sameJson("{nope", "{nope"));
+});
+
+t("a turned card stays turned with another standard size", () => {
+  const turned = C.setStandardSize(C.turnCard(layout("creature-duel")), "mini");
+  assert.deepEqual([turned.size.width_mm, turned.size.height_mm, turned.size.dpi], [63, 44, 300]);
+  assert.equal(C.sizeLabel({ size: { name: "Poker", width_mm: 60, height_mm: 88.9 } }), "Custom 60 x 88.9 mm");
+});
+
+t("the pack's fonts and samples that the page names are there", () => {
+  const listing = (dir) => readdirSync(new URL("../../web/cards/" + dir, import.meta.url));
+  for (const files of Object.values(C.PACK_FONTS)) for (const f of Object.values(files)) assert.ok(listing("fonts").includes(f), f);
+  for (const [dir, ending] of [["art", ".jpg"], ["frames", ".jpg"], ["icons", ".png"]]) {
+    assert.deepEqual(C.SAMPLE_NAMES[dir].map((n) => n + ending), listing("samples/" + dir).sort(), dir);
+  }
+  assert.deepEqual(C.STARTERS.map((n) => n + ".json").sort(), listing("layouts").sort());
+  assert.deepEqual(C.STARTER_DECKS.map((n) => n + ".json").sort(), listing("decks").sort());
 });
 
 console.log(`\n${n} checks passed`);

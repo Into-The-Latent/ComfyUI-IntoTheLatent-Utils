@@ -563,3 +563,143 @@ export function fitBlock(paragraphs, width, height, maxPx, minPx, step, measure)
     if (px <= low) return second ?? { px, fits: false, lines };
   }
 }
+
+// ===== only the browser needs what follows: files, sizes, boxes, undo =====
+
+// ---------- what the pack ships under web/cards/ (a page cannot list a folder) ----------
+export const STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"];
+export const STARTER_DECKS = ["latent-realms", "oracle-of-dawn", "beast-battle", "pub-quiz", "wild-drakes"];
+export const SAMPLE_NAMES = {
+  art: ["cinderwing-drake", "dawnblade-paladin", "lantern-of-the-hollow", "mossback-behemoth", "tidecaller-adept"],
+  frames: ["frame-dawn", "frame-dusk-nostats", "frame-ember"],
+  icons: ["dawn", "dusk", "ember", "grove", "tide"],
+};
+/** The font roles of a layout that starts empty. */
+export const PACK_FONTS = {
+  title: { regular: "Cinzel[wght].ttf" },
+  body: { regular: "EBGaramond[wght].ttf", italic: "EBGaramond-Italic[wght].ttf" },
+  display: { regular: "BebasNeue-Regular.ttf" },
+  sans: { regular: "Inter[opsz,wght].ttf" },
+};
+
+// ---------- names and texts ----------
+const NAME_LENGTH = 80;
+const trimName = (name) => name.replace(/^[. ]+|[. ]+$/g, "");
+
+/** A name for a file: never a path, and nothing Windows does not take. Empty becomes "untitled". */
+export function safeName(text) {
+  const parts = String(text ?? "").split(/[\/\\]/).filter((part) => trimName(part));
+  let name = parts.join("_").replace(/\.json[. ]*$/i, "").replace(/[:*?"<>|\x00-\x1f]/g, "_");
+  name = trimName(name).slice(0, NAME_LENGTH);
+  name = trimName(name.replace(/[\ud800-\udbff]$/, ""));                       // half of an emoji at the cut
+  name = name.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?= *(\.|$))/i, "$1_");      // Windows keeps these for devices
+  return name || "untitled";
+}
+
+function sameValue(a, b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  if (!isDict(a) || !isDict(b)) return a === b;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+/** Whether two JSON texts hold the same value. The order of keys does not count; a text that is no JSON is never the same. */
+export function sameJson(a, b) {
+  try { return sameValue(JSON.parse(a), JSON.parse(b)); } catch { return false; }
+}
+
+// ---------- sizes ----------
+export const STANDARD_SIZES = [
+  { key: "poker", name: "Poker", width_mm: 63.5, height_mm: 88.9 },
+  { key: "bridge", name: "Bridge", width_mm: 57, height_mm: 89 },
+  { key: "tarot", name: "Tarot", width_mm: 70, height_mm: 120 },
+  { key: "mini", name: "Mini", width_mm: 44, height_mm: 63 },
+  { key: "square", name: "Square", width_mm: 70, height_mm: 70 },
+  { key: "jumbo", name: "Jumbo", width_mm: 88.9, height_mm: 127 },
+];
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/** The standard size a layout has, turned or not, or null. */
+export function standardSize({ size }) {
+  return STANDARD_SIZES.find((s) => s.name === size.name
+    && ((s.width_mm === size.width_mm && s.height_mm === size.height_mm)
+      || (s.width_mm === size.height_mm && s.height_mm === size.width_mm))) ?? null;
+}
+
+/** "Poker 63.5 x 88.9 mm". A standard name on a card of another size reads "Custom". */
+export function sizeLabel(layout) {
+  const { size } = layout;
+  const wrongName = STANDARD_SIZES.some((s) => s.name === size.name) && !standardSize(layout);
+  return `${(!wrongName && size.name) || "Custom"} ${round2(size.width_mm)} x ${round2(size.height_mm)} mm`;
+}
+
+/** A copy of the layout in a standard size; a card that lies on its side stays on its side. */
+export function setStandardSize(layout, key) {
+  const { name, width_mm: short, height_mm: long } = STANDARD_SIZES.find((s) => s.key === key);
+  const turned = layout.size.width_mm > layout.size.height_mm;
+  return { ...layout, size: { ...layout.size, name, width_mm: turned ? long : short, height_mm: turned ? short : long } };
+}
+
+/** A copy of the layout with width and height swapped. The boxes are parts of the card and stay as they are. */
+export function turnCard(layout) {
+  const { width_mm, height_mm } = layout.size;
+  return { ...layout, size: { ...layout.size, width_mm: height_mm, height_mm: width_mm } };
+}
+
+// ---------- boxes ----------
+const SMALLEST_BOX = [0.02, 0.015];                         // width and height, as parts of the card
+const tidy = (v) => Math.round(v * 1e5) / 1e5;              // under 0.003 mm on the largest card, and short in the file
+const sides = ({ size }) => [size.width_mm, size.height_mm, size.width_mm, size.height_mm];
+
+/** A box as x, y, width and height in millimetres. */
+export const boxToMm = (box, layout) => box.map((v, i) => round2(v * sides(layout)[i]));
+
+/** Millimetres as a box, whose numbers are parts of the card. */
+export const mmToBox = (mm, layout) => mm.map((v, i) => tidy(v / sides(layout)[i]));
+
+/** The box on the card: not larger than it, not smaller than 2 % x 1.5 %, and moved until it lies on it. */
+export function holdBox([x, y, w, h]) {
+  const size = [w, h].map((v, i) => tidy(Math.min(1, Math.max(SMALLEST_BOX[i], v))));
+  return [...[x, y].map((v, i) => tidy(Math.min(1 - size[i], Math.max(0, v)))), ...size];
+}
+
+/** The box with its place and its size on whole steps of millimetres. */
+export function snapBox(box, layout, stepMm) {
+  return mmToBox(box.map((v, i) => Math.round(v * sides(layout)[i] / stepMm) * stepMm), layout);
+}
+
+// ---------- fields ----------
+/** A new field of a kind in the middle of the card. It takes a column that the layout does not read yet. */
+export function newField(kind, layout) {
+  const field = { kind, box: [0.25, 0.4, 0.5, kind === "textblock" || kind === "list" ? 0.2 : 0.08] };
+  if (kind === "shape") return { ...field, fill: "#ffffff" };
+  const columns = layoutColumns(layout);
+  let takes = `new_${kind}`;
+  for (let i = 2; columns.includes(takes); i++) takes = `new_${kind}_${i}`;
+  field.takes = takes;
+  if (kind === "statbar") field.label = "New stat";
+  const [role] = Object.keys(layout.fonts ?? {});
+  if (role && ["text", "textblock", "list"].includes(kind)) field.font = role;
+  if (["text", "textblock", "list", "statbar"].includes(kind)) field.color = "#222222";
+  return field;
+}
+
+// ---------- undo ----------
+/** Undo over JSON texts: at most `limit` of them are kept, the current one among them. */
+export function makeHistory(limit) {
+  let states = [], at = -1;
+  const go = (to) => (to < 0 || to >= states.length ? null : states[(at = to)]);
+  return {
+    push(state) {
+      if (states[at] === state) return;
+      states = [...states.slice(0, at + 1), state].slice(-limit);
+      at = states.length - 1;
+    },
+    undo: () => go(at - 1),
+    redo: () => go(at + 1),
+    canUndo: () => at > 0,
+    canRedo: () => at < states.length - 1,
+  };
+}
