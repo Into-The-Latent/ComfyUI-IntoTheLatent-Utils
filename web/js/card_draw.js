@@ -343,7 +343,8 @@ class Draft {
         return block.getBoundingClientRect().height <= high * this.scale + 0.25;
       };
       block.classList.add("itl-card-bare");
-      let above = from - 1, best = isFit(to) ? to : to + 1;
+      const isTop = isFit(from);                            // a short text, as most are
+      let above = isTop ? from - 1 : from, best = isTop ? from : isFit(to) ? to : to + 1;
       while (best <= to && best - above > 1) {
         const n = Math.floor((above + best) / 2);
         if (isFit(n)) best = n; else above = n;
