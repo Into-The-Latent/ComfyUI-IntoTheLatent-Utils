@@ -12,6 +12,7 @@ from .card_core import bleed_px, card_px, cut_marks, half_up, mirror_places, par
 
 _DPIS = (150, 300, 600)         # what ITL Card Composer offers beside the DPI of the layout
 _WHITE = (255, 255, 255)
+_MOST_JPEG_PX = 65_500          # of a side of a JPEG
 _JPEG_QUALITY = 92             # of a page in the PDF, with full colour detail; Pillow's own PDF writer takes 75
 
 
@@ -109,9 +110,15 @@ class PdfWriter:
         self._file.write(b"\nendobj\n")
 
     def add(self, page):
-        data = io.BytesIO()
-        page.convert("RGB").save(data, "JPEG", quality=_JPEG_QUALITY, subsampling=0)
-        data, (width, height) = data.getvalue(), page.size
+        data, (width, height) = io.BytesIO(), page.size
+        if max(width, height) > _MOST_JPEG_PX:
+            raise ValueError(f"A page of {width} x {height} px is too large for a PDF: a side can have {_MOST_JPEG_PX:,} px at most. "
+                             "Make the cards at a lower dpi, or save a picture per page.")
+        try:
+            page.convert("RGB").save(data, "JPEG", quality=_JPEG_QUALITY, subsampling=0)
+        except (OSError, ValueError) as e:
+            raise self._fails(e) from e
+        data = data.getvalue()
         w, h = (b"%.3f" % (side * 72 / self.dpi) for side in (width, height))          # in points, 72 to the inch
         first = 3 + 3 * self.count                                 # objects 1 and 2 are the catalog and the list of the pages
         draw = b"q %s 0 0 %s 0 0 cm /Im0 Do Q" % (w, h)
