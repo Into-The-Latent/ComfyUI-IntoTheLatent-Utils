@@ -10,7 +10,7 @@
 
 **Spec:** `docs/issues/2026-12-22-card-maker-8-frame-from-layout.md`, with the milestone file.
 
-**Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
+**Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`, then the section "Brought in line" below: where it and a task differ, it counts.
 
 **Branch:** `feature/card-frame-from-layout`, cut from the milestone branch `feature/card-maker`. **Needs:** plan 02 merged.
 
@@ -32,6 +32,65 @@ All of "Global constraints" in the shared file. For this plan in particular:
 3. Words with quotes, line breaks or braces in "What it looks like": they arrive in the caption as text and do not break its JSON. Task 1.
 4. A workflow with no Prompt Builder, with two, or with a MOSS builder only: a sentence; the one wired to `frame_boxes`, else a question which; MOSS is named as not built yet. Task 3.
 5. A very wide or very tall card (20 x 300 mm): the sketch keeps its proportions as far as multiples of 32 allow and neither side falls below 64 px. Task 1.
+
+## Brought in line with plans 01 to 07 and 11 to 13
+
+Written on 2026-12-23, after plan 13 was merged (`21fdb95`), from the code as it is. **Where this section and a task below differ, this section counts.** Every point is decided. Plan 07 is merged (`1c643a4`): the Print Sheet finds the Layout node's text at its first output, as the Deckbuilder and the Composer do.
+
+### What was checked and holds
+
+- `nodes/layout_formats.py` has `norm_bbox`, `ideogram_scene`, `build_ideogram(boxes, scene, *, coord_mode, bbox_order, width, height)` and `parse_ideogram(cap) -> (boxes, scene)`; `web/js/layout_formats.js` has `normBbox`, `ideogramScene`, `buildIdeogram`, `parseIdeogram`. The plan's calls fit them.
+- The starter layout `creature-duel` has its fields in the order the tests of Task 1 assume: 0 the frame (a picture with `fit: "fill"`), 1 art, 2 name, 3 cost (icons), 4 type, 5 rules, 6 `[power] · [guard]`, 7 the footer. So the seven panels of the test are right, and `fields[2]`, `[5]`, `[6]` are the name, the rules and the stats.
+- A hidden field has the key `hide` (`field_shown` of `nodes/card_core.py`).
+- The Prompt Builder's widgets `width` and `height` take 64 to 16384 in steps of 16; the sizes of the sketch are multiples of 32.
+
+### Task 1
+
+**1. The name of a panel** is `name`, else `label`, else `takes`, else the kind: the words the drawings use in their warnings (`_Card.warn`, `warn` in `web/js/card_draw.js`). The Layout editor's own `fieldName` ends in a word of its list `KIND_LOOK`, which Python does not have; a panel's name is for tests and for the names in the flat sketch, where the editor may show its own word.
+
+**2. What a workflow can hold is held.** `frame` that is none of the four words counts as the default of the kind (the plan says so). `frameWords` of a field and of the layout: read with the text helper the layout reader uses for other texts, blanks at the ends cut (with `strip_chars`/`stripChars`, never a pattern that ends in `+$`: the shared file says why), cut to 300 characters (`MOST_FRAME_WORDS = 300` in `nodes/card_frame.py` and its twin). A value that is no text counts as empty. Reason: a layout comes from files and from saved workflows.
+
+**3. `read_layout` keeps the three new keys** (checked on 2026-12-23: a field's `frame` and `frameWords` and the layout's `frameWords` come back from the reader as they went in). Add them to the test "a layout written and read again is the same, unknown keys kept" in both languages. The layout's stamp (`card_stamp({"layout": text})`) is of the text and needs nothing.
+
+**3b. The numbers of Task 1's tests were run against the code as it is** (a prototype of `panel_kind`, `frame_panels`, `sketch_size` and `frame_caption` with the real `card_core` and `layout_formats`): the seven panels of `creature-duel`, the sizes 1120 x 1568, 1568 x 1120, 928 x 1568 and 96 x 1568, the held box `[0, 0.9, 0.3, 0.1]`, and a caption that `parse_ideogram` reads back with no difference at all.
+
+**4. A caption with no panel** has `compositional_deconstruction.elements == []`, as the test says; `build_ideogram` gives that by itself.
+
+**5. The JavaScript checks are a ninth file,** `tests/js/card_frame.check.mjs`; the loop `for f in tests/js/*.check.mjs` runs it. Say "nine" in the README or the shared file where "eight" is said of them, if anywhere.
+
+### Task 2
+
+**6. The Layout node reads its layout now, where it only handed the text on.** `execute` gives the text unchanged as its first output (the Composer's and the Deckbuilder's stamps are made of that text; do not write it anew), then the sketch and the boxes made from `read_layout(text)`. A text that cannot be read raises the reader's own sentence in the Layout node, where the Composer said it before. The test of plan 02 that takes one output takes the first of three.
+
+**7. The sketch as a tensor:** a float batch of one picture, `(1, height, width, 3)`, values 0 to 1, made as the Composer makes its batch. The tests of the node run inside ComfyUI's environment (`tests/test_card_nodes.py`, the runner script); `tests/test_card_frame.py` and the sketch test in `tests/test_card_draw.py` run in the plain `python -m pytest -q`.
+
+**8. Saved workflows keep working:** the two outputs are added behind `layout`. Nothing that looks for the Layout node's output by its place (the Deckbuilder, the Composer, after plan 07 the Print Sheet) changes.
+
+### Task 3
+
+**9. The Prompt Builder's `loadCaption(cap)` takes `{ obj, format }`** (what its `tryParseCaption` gives) **and replaces what the builder holds:** its boxes and the fields of the scene. So:
+- `_itlLoadCaption` is called with `{ obj: frameCaption(layout), format: "ideogram" }`.
+- A builder that already has boxes (`builder._boxes?.length`) is asked first, with the question the card pages use (`ask` of `web/js/card_ui.js`): `Replace the <n> boxes of the Prompt Builder?`, answers `Replace` and `Cancel`. Reason: the boxes there can be the user's own work.
+- The hook line stands in the per-node part of `web/js/ideogram4_prompt_builder.js`, so the MOSS builder (the same file, another `spec`) gets it too. The button still takes only nodes of the type `ITLIdeogram4PromptBuilder`; MOSS stays out of scope, and the sentence of the plan says so.
+- The builder's `width` and `height`: set the widget's value and call its `callback`, as the builder's own `setWidgetVal` does. A widget whose input is wired is left alone, and the sentence after sending says `The Prompt Builder's width and height come through a wire: set them to <w> x <h> there.`
+
+**10. The settings follow the Layout editor's ways:** two rows in `drawSettings` made with its `row` and `select` helpers, an edit goes through the editor's own way to change a field (one step of undo per change, a typed text as the other text rows do it), and the default is never written into the layout (the key is removed when the choice is the default of the kind, or the words are empty).
+
+**11. The flat sketch in the editor** is drawn by the page from `framePanels` with the colours of Global Constraints (`.itl-card-layout-card.flat` is there; its boxes get the panel colours in place of the kind colours, and a field that is no panel is not drawn). The names are written by the page. Nothing of the page's sketch goes to Python: the output is `render_sketch`.
+
+**12. Nothing is built anew on an event the user did not cause, every text goes into the page with `textContent`, and the button's sentences stand in the editor's status line** (plans 06 and 12).
+
+### Task 4
+
+**13. Checks on screen run without a window** (shared file, "How to check on screen", point 7), in both node designs. Steps 3 and 5 of the issue need Ideogram 4.6 and a Qwen edit model: they are NOT run by the builder, no model is looked for and nothing is downloaded; the report names them as two steps for the owner. In their place: the boxes that arrive in the Prompt Builder are read back from its node (`_boxes`) and compared with `frame_panels`, and the sketch that the node gives is saved through a Preview or Save Image node and its tones are read at the middle of a plate, of the window and of the ground.
+
+**14. The README picture** `assets/CardMaker-frame.jpg` is a screenshot of that check (the Layout node with the flat sketch on, beside the Prompt Builder with the boxes), cut and saved as the other `assets/CardMaker-*.jpg` were.
+
+### Review Focus, added
+
+6. A Prompt Builder that already holds boxes: nothing is replaced without the question. Task 3.
+7. Words with HTML in "What it looks like" and in "The frame as a whole": shown as text in the editor and in the Prompt Builder. Task 3.
+8. A layout text that cannot be read: the Layout node says the reader's sentence; the Composer behind it does not run. Task 2.
 
 ## File Structure
 
