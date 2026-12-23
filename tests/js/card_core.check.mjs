@@ -1008,6 +1008,8 @@ t("an icon is written at the cursor or over the marked text", () => {
     ["pay {ember} now", 7, 7, "tide", "pay {ember}{tide} now", 17],                 // a cursor inside an icon: behind it
     ["pay {ember} now", 6, 8, "tide", "pay {tide} now", 10],                        // a part of an icon: in its place
     ["{a}{b}", 1, 4, "c", "{c}", 3], ["{a}{b}", 3, 3, "c", "{a}{c}{b}", 6],
+    ["pay {", 5, 5, "tide", "pay {tide}", 10], ["pay {ti", 7, 7, "tide", "pay {tide}", 10],            // an open brace is finished
+    ["pay {}", 5, 5, "3", "pay {3}", 7], ["pay {ti now", 7, 11, "tide", "pay {ti{tide}", 13], ["{a\nb", 4, 4, "c", "{a\nb{c}", 7],
   ]) assert.deepEqual(C.insertToken(text, start, end, name), { text: after, start: at, end: at }, `${text} ${start} ${end}`);
 });
 

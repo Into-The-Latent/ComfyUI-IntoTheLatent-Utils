@@ -342,6 +342,9 @@ function applyToBox(box, { text, start, end }) {
   box.setSelectionRange(start, end);
 }
 
+/** The mark that Ctrl+B or Ctrl+I stands for, or undefined for any other key. */
+const markOfKey = (e) => ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey ? { b: "**", i: "*" }[e.key?.toLowerCase()] : undefined);
+
 /** `{name}` in a tooltip or a list. */
 const inBraces = (name) => `{${C.quoted(name)}}`;
 const disc = (words) => el("span", "itl-card-deck-disc", words);
@@ -562,6 +565,7 @@ class DeckEditor {
     this.side.append(frame, this.about, this.noLayout);
     this.list = el("div", "itl-card-deck-list");
     this.list.addEventListener("wheel", (e) => this.wheel(e), { passive: true });
+    this.list.addEventListener("scroll", () => this.leaveUnseen(), { passive: true });
     // ComfyUI's new node design leaves the wheel to an element with this mark that holds the focus, as its own text boxes do.
     this.list.dataset.captureWheel = "true";
     this.list.tabIndex = -1;
@@ -598,7 +602,8 @@ class DeckEditor {
   // The keys of the writing helpers come first. Delete and Backspace: a text field keeps them. Anywhere else in the node ComfyUI would remove it, with all its cards.
   key(e) {
     const at = document.activeElement;
-    if (this.writingKey(e, at)) { claimKey(e); return; }
+    // Ctrl+B in any text field is a slip of someone who writes: ComfyUI would bypass the node.
+    if (this.writingKey(e, at) || (markOfKey(e) && isTextField(at) && this.root.contains(at))) { claimKey(e); return; }
     if (!["Delete", "Backspace"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || isTextField(at)) return;
     if (!isAsking() && !this.panel && !this.root.contains(at) && !this.root.matches(":hover")) return;
     claimKey(e);
@@ -1466,24 +1471,21 @@ class DeckEditor {
   }
 
   /**
-   * Change the text of a box by a text function, `change(text, start, end)`. In the box that has the focus it is typing. Any other box
-   * gets it at the end of its text as one change of the deck, and then the focus.
+   * Change the text of a box by a text function, `change(text, start, end)`, as typing does it. A box that does not have the focus gets
+   * it first, with the cursor at the end of its text: the box before is left then, and what was typed there is a step of undo of its own.
    */
   write(box, change) {
-    const { card, name, marks } = box.itlCell, { value } = box, isTyping = document.activeElement === box;
-    const chosen = isTyping ? [box.selectionStart, box.selectionEnd] : [value.length, value.length];
+    const { card, name, marks } = box.itlCell, { value } = box;
+    if (document.activeElement !== box) {
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(value.length, value.length);
+    }
+    const chosen = [box.selectionStart, box.selectionEnd];
     const result = marks === "list" ? C.changeFirstPart(change, value, ...chosen) : change(value, ...chosen);
     if (result.refused) { this.status.say(REFUSED[result.why], "warn"); return; }
     if (result.text.length > C.MOST_VALUE) { this.status.say(`A text can have at most ${C.MOST_VALUE} characters.`, "warn"); return; }
     if (result.text !== value && !this.hasRoomFor(card, name)) return;
     this.status.say("");
-    if (!isTyping) {
-      if (result.text !== value) {
-        this.node._cardChosen = this.cards.indexOf(card);
-        this.edit(() => C.setCell(card, name, result.text));
-      }
-      box.focus({ preventScroll: true });
-    }
     applyToBox(box, result);
     this.help(box);
   }
@@ -1585,6 +1587,14 @@ class DeckEditor {
     this.helper = helper;
   }
 
+  /** What hangs under a text box closes when the box is scrolled out of sight. In a table the line with the names covers the cells under it. */
+  leaveUnseen() {
+    if (!this.helper) return;
+    const box = this.helper.box.getBoundingClientRect(), area = this.list.getBoundingClientRect();
+    const top = this.list.querySelector("th")?.getBoundingClientRect().bottom ?? area.top;
+    if (box.bottom <= top || box.top >= area.bottom || box.right <= area.left || box.left >= area.right) this.panel?.close();
+  }
+
   /**
    * Whether a key press is one of the writing helpers: the keys of the list of names while it is open, Ctrl+B and Ctrl+I in a text
    * box. A held key is taken too and does nothing, also when the press before has closed the list.
@@ -1606,8 +1616,8 @@ class DeckEditor {
       }
       return true;
     }
-    const mark = { b: "**", i: "*" }[e.key.toLowerCase()];
-    if (!mark || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+    const mark = markOfKey(e);
+    if (!mark) return false;
     if (!e.repeat) this.writeMark(box, (text, start, end) => C.toggleMarks(text, start, end, mark));
     return true;
   }

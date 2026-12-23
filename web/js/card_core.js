@@ -1664,7 +1664,7 @@ function lineAt(text, cursor) {
 }
 
 /** The icons and numbers of a text, [{ from, to, name }]: what ICON finds, in one pass also behind an open brace. */
-const tokensIn = (text) => [...text.matchAll(BRACES)].map((m) => ({ from: m.index, to: m.index + m[0].length, name: stripChars(m[1], NAME_EDGE) }))
+const tokensIn = (text) => (text.includes("{") ? [...text.matchAll(BRACES)] : []).map((m) => ({ from: m.index, to: m.index + m[0].length, name: stripChars(m[1], NAME_EDGE) }))
   .filter(({ name }) => name);
 
 /**
@@ -1675,6 +1675,7 @@ const tokensIn = (text) => [...text.matchAll(BRACES)].map((m) => ({ from: m.inde
  */
 export function lineStyles(line) {
   const styles = Array(line.length).fill("plain"), stretches = [];
+  if (!line.includes("*")) return { styles, stretches };
   // A brace that nothing closes is a letter like any other. As one it does not send ICON through the rest of the line again and again.
   for (const m of line.replace(/\{(?![^{}]*\})/g, "x").matchAll(MARK)) {
     if (m[4] !== undefined) continue;
@@ -1824,11 +1825,15 @@ export function changeFirstPart(change, text, start, end) {
   return { ...result, text: result.text + text.slice(to) };
 }
 
-/** Write an icon or a number, `{name}`, over the selection. An icon that is there is one thing: a selection takes all of it, a cursor goes behind it. */
+/**
+ * Write an icon or a number, `{name}`, over the selection. An icon that is there is one thing: a selection takes all of it, a cursor goes
+ * behind it. A cursor behind an open brace finishes that one, as the list of names does.
+ */
 export function insertToken(text, start, end, name) {
+  const touched = tokensIn(text).filter((icon) => icon.from < end && icon.to > start);
+  if (start === end && !touched.length && openBrace(text, start) >= 0) return applySuggestion(text, start, name);
   let from = start, to = end;
-  for (const icon of tokensIn(text)) {
-    if (icon.from >= end || icon.to <= start) continue;
+  for (const icon of touched) {
     [from, to] = start === end ? [icon.to, icon.to] : [Math.min(from, icon.from), Math.max(to, icon.to)];
   }
   const token = `{${name}}`, at = from + token.length;
