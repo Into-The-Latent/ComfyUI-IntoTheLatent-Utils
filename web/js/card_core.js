@@ -1663,9 +1663,9 @@ function lineAt(text, cursor) {
   return [from, to];
 }
 
-/** The icons and numbers of a text, [{ from, to, name }]: what ICON finds, in one pass also behind an open brace. */
+/** The icons and numbers of a text, [{ from, to, name }]: what ICON finds in its lines, in one pass also behind an open brace. */
 const tokensIn = (text) => (text.includes("{") ? [...text.matchAll(BRACES)] : []).map((m) => ({ from: m.index, to: m.index + m[0].length, name: stripChars(m[1], NAME_EDGE) }))
-  .filter(({ name }) => name);
+  .filter(({ name }) => name && !/[\r\n]/.test(name));
 
 /**
  * What the reader makes of one line, with places: { styles, stretches }. `styles` has "plain", "bold" or "italic" for every
@@ -1757,9 +1757,8 @@ function pressedAt(line, at, mark) {
     if (at > from && at <= from + stars) return { text: line, at: from };
   }
   const text = line.slice(0, at) + mark + mark + line.slice(at), pair = lineStyles(text).styles.slice(at, at + 2 * size);
-  // Inside words that have the mark already, the pair ends them and begins them again.
-  const isWhole = !pair.includes(null) || pair.every((style) => style === null);
-  return isWhole && isKept(text, styles.toSpliced(at, 0, ...pair)) ? { text, at: at + size } : { why: whyNot(line) };
+  // The new stars are drawn as stars, or, inside words that have the mark, they end these and begin them again. All else is as before.
+  return isKept(text, styles.toSpliced(at, 0, ...pair)) ? { text, at: at + size } : { why: whyNot(line) };
 }
 
 /**
@@ -1821,7 +1820,7 @@ export function inFirstPart(text, start, end) {
  */
 export function changeFirstPart(change, text, start, end) {
   if (!inFirstPart(text, start, end)) return { text, start, end, refused: true, why: "list" };
-  const bar = text.indexOf("|", end), to = Math.min(lineAt(text, end)[1], bar < 0 ? text.length : bar), result = change(text.slice(0, to), start, end);
+  const bar = text.indexOf("|", end), to = bar < 0 ? text.length : bar, result = change(text.slice(0, to), start, end);
   return { ...result, text: result.text + text.slice(to) };
 }
 

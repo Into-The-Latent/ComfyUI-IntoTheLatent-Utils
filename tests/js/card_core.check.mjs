@@ -856,6 +856,8 @@ t("the reader with places says the same as the reader", () => {
   for (const { text } of CASES.parse_runs) compare(text);
   const bits = ["a", "b c", " ", "*", "**", "***", "{a}", "{*a*}", "{", "}", "{ }", "2 * 3", "."], next = randomNumbers(3);
   for (let i = 0; i < 20000; i++) compare(Array.from({ length: 1 + next(9) }, () => bits[next(bits.length)]).join(""));
+  compare("*x ****y**** z*");           // italic, with three stars inside that are a mark and one that is drawn
+  assert.deepEqual(C.lineStyles("*x ****y**** z*").styles.map((style) => style?.[0] ?? "-").join(""), "-iii---i---iii-");
   assert.deepEqual(C.lineStyles("**a** *b*").styles, [null, null, "bold", null, null, "plain", null, "italic", null]);
 });
 
@@ -891,12 +893,21 @@ t("bold and italic go on and come off, as the card draws them", () => {
     ["one\n*two* three", 8, 8, "*", "one\n*two* three", 9, 9], ["one\n*two* three", 5, 5, "*", "one\n*two* three", 4, 4],
     ["deal  damage", 5, 5, "**", "deal **** damage", 7, 7], ["ab", 1, 1, "**", "a****b", 3, 3],
     ["**Swift**", 5, 5, "**", "**Swi****ft**", 7, 7],                               // still bold "Swi" and bold "ft"
+    ["pay {ember} now", 4, 4, "**", "pay ****{ember} now", 6, 6], ["pay {ember} now", 11, 11, "**", "pay {ember}**** now", 13, 13],            // beside an icon
+    ["pay {ember} now", 0, 4, "**", "**pay** {ember} now", 2, 5], ["pay {ember} now", 11, 15, "**", "pay {ember} **now**", 14, 17],
+    ["**a**b", 5, 6, "**", "**ab**", 3, 4], ["a**b**", 0, 1, "**", "**ab**", 2, 3],       // it touches marked words
+    ["***", 2, 2, "**", "*******", 4, 4], ["***", 1, 1, "**", "*******", 3, 3], ["x****b**", 3, 3, "**", "x********b**", 5, 5],    // no empty pair
+    ["**a**", 5, 5, "**", "**a******", 7, 7], ["**a**", 0, 0, "**", "******a**", 2, 2],                         // outside marked words
+    ["**a**", 4, 4, "**", "**a**", 5, 5], ["**a**", 1, 1, "**", "**a**", 0, 0],                                  // between the stars of a mark
+    ["one\ntwo", 3, 7, "**", "one\n**two**", 6, 9], ["one\ntwo", 0, 4, "**", "**one**\ntwo", 2, 5], ["one\n\ntwo", 4, 4, "**", "one\n****\ntwo", 6, 6],
+    ["*a **b** c*", 0, 11, "*", "a b c", 0, 5], ["**a *b* c**", 2, 9, "**", "a b c", 0, 5],                       // with marks inside that are not drawn
   ]) assert.deepEqual(C.toggleMarks(text, start, end, mark), { text: after, start: from, end: to }, `${JSON.stringify(text)} ${start} ${end} ${mark}`);
 });
 
 t("marks that would be read otherwise are not written", () => {
   for (const [text, start, end, mark, why] of [["two* x", 0, 3, "*", "stars"], ["2*3 = 6", 0, 1, "*", "stars"], ["one\n2*3", 0, 5, "*", "stars"],
     ["*The sky.*", 10, 10, "**", "touching"], ["**a**", 3, 3, "*", "touching"], ["**Swift.** When", 2, 7, "*", "touching"],       // italic right beside bold
+    ["{x*y} **b**", 9, 9, "*", "touching"],                                         // neither has one in the name of an icon
     ["2*3\n**a**", 7, 7, "*", "touching"],                                          // the star of another line has no part in it
     ["\u00e9*}{a*}", 1, 4, "**", "stars"], ["{}", 1, 1, "*", "touching"]]) {        // letters would become an icon
     assert.deepEqual(C.toggleMarks(text, start, end, mark), { text, start, end, refused: true, why }, `${text} ${start} ${end} ${mark}`);
@@ -917,7 +928,7 @@ t("bold on, a word, bold off, and on with plain words", () => {
 
 t("a line longer than a card shows is not touched", () => {
   const most = "a".repeat(C.MOST_SHOWN), long = `${most}b`;
-  for (const [text, start, end] of [[long, 0, 1], [long, 7, 7], [`${long}\nc`, 5, 4003], [`c\n${long}`, 0, 3]]) {
+  for (const [text, start, end] of [[long, 0, 1], [long, 7, 7], [`${long}\nc`, 5, 4003], [`c\n${long}`, 0, 3], [`${long}\n`, 4001, 4002]]) {
     assert.deepEqual(C.toggleMarks(text, start, end, "**"), { text, start, end, refused: true, why: "long" });
   }
   assert.equal(C.toggleFlavour(`c\n${long}`, 3).why, "long");
@@ -975,6 +986,8 @@ t("flavour text: the whole line in italic, and back", () => {
   assert.deepEqual(C.toggleFlavour("Swift.\n*The sky is grey.*", 12), { text, start: 7, end: 23 });
   assert.deepEqual(C.toggleFlavour("Swift.\n**The** sky is grey.", 12), { text: "Swift.\n*The sky is grey.*", start: 8, end: 24 });
   assert.deepEqual(C.toggleFlavour("", 0), { text: "**", start: 1, end: 1 });
+  assert.deepEqual(C.toggleFlavour("one\rtwo", 1), { text: "*one*\rtwo", start: 1, end: 4 });
+  assert.deepEqual(C.toggleFlavour("*one* *two*", 0), { text: "one two", start: 0, end: 7 });        // italic as a whole: a blank has no style
 });
 
 t("a list takes marks and icons only in the first part of a row", () => {
@@ -1010,12 +1023,13 @@ t("an icon is written at the cursor or over the marked text", () => {
     ["{a}{b}", 1, 4, "c", "{c}", 3], ["{a}{b}", 3, 3, "c", "{a}{c}{b}", 6],
     ["pay {", 5, 5, "tide", "pay {tide}", 10], ["pay {ti", 7, 7, "tide", "pay {tide}", 10],            // an open brace is finished
     ["pay {}", 5, 5, "3", "pay {3}", 7], ["pay {ti now", 7, 11, "tide", "pay {ti{tide}", 13], ["{a\nb", 4, 4, "c", "{a\nb{c}", 7],
+    ["{a\nb}", 1, 2, "c", "{{c}\nb}", 4], ["{a\nb}", 4, 4, "c", "{a\nb{c}}", 7],     // braces of two lines are no icon
   ]) assert.deepEqual(C.insertToken(text, start, end, name), { text: after, start: at, end: at }, `${text} ${start} ${end}`);
 });
 
 t("the last part of a cost is taken away, one at a time", () => {
   for (const [text, left] of [["{3}{ember}{ember}", "{3}{ember}"], ["{2} {dusk} ", "{2} "], ["{3}", ""], ["{3} {ember", "{3} {embe"], ["abc", "ab"], ["", ""],
-    ["{3}\u{1F409}", "{3}"], ["{3}{ }", "{3}{ "], ["a}", "a"], ["{a{b}", "{a"]]) assert.equal(C.removeLastToken(text), left, text);
+    ["{3}\u{1F409}", "{3}"], ["{3}{ }", "{3}{ "], ["a}", "a"], ["{a{b}", "{a"], ["{a\nb}", "{a\nb"]]) assert.equal(C.removeLastToken(text), left, text);
 });
 
 t("the list after an open brace", () => {
@@ -1029,6 +1043,10 @@ t("the list after an open brace", () => {
   for (const [text, cursor] of [["pay {zz", 7], ["pay {ember}", 11], ["pay {em} and", 12], ["pay", 3], ["a {b\nc", 6], ["pay {em}", 6], ["", 0]]) {
     assert.equal(C.suggestTokens(text, cursor, names), null, text);
   }
+  assert.deepEqual(C.suggestTokens("{e", 2, ["tide", "ember"]), { from: 0, names: ["ember", "tide"] });       // what starts with it comes first
+  assert.deepEqual(C.suggestTokens("{em\n}", 3, names), { from: 0, names: ["ember"] });               // the brace of another line does not close it
+  assert.deepEqual(C.suggestTokens("{", 1, ["a\rb", "ok"]).names, ["ok", ...C.OFFERED_NUMBERS]);
+  assert.deepEqual(C.applySuggestion("{\nem", 4, "ember"), { text: "{\nem", start: 4, end: 4 });       // and none of another line is open
   assert.deepEqual(C.applySuggestion("pay {em now", 7, "ember"), { text: "pay {ember} now", start: 11, end: 11 });
   assert.deepEqual(C.applySuggestion("pay {em} now", 7, "ember"), { text: "pay {ember} now", start: 11, end: 11 });   // a closing brace is not doubled
   assert.deepEqual(C.applySuggestion("pay now", 3, "ember"), { text: "pay now", start: 3, end: 3 });                  // the cursor stands behind no open brace any more
@@ -1060,7 +1078,9 @@ t("the names of the icons that are offered", () => {
 
 t("the part of a text that a change replaces", () => {
   for (const [before, after, from, to, text] of [["deal two now", "deal **two** now", 5, 8, "**two**"], ["a **b** c", "a b c", 2, 7, "b"], ["ab", "a**b", 1, 1, "**"],
-    ["{3}{3}", "{3}", 3, 6, ""], ["abc", "abc", 3, 3, ""], ["", "x", 0, 0, "x"], ["\u{1F409}", "\u{1F40A}", 0, 2, "\u{1F40A}"], ["a\u{1F409}", "a\u{1F809}", 1, 3, "\u{1F809}"]]) {
+    ["{3}{3}", "{3}", 3, 6, ""], ["abc", "abc", 3, 3, ""], ["", "x", 0, 0, "x"], ["\u{1F409}", "\u{1F40A}", 0, 2, "\u{1F40A}"], ["a\u{1F409}", "a\u{1F809}", 1, 3, "\u{1F809}"],
+    ["\ud83d", "\u{1F409}", 0, 1, "\u{1F409}"], ["\u{1F409}", "\ud83d", 0, 2, "\ud83d"],                    // half an emoji, on either side
+    ["\udc09", "\u{1F409}", 0, 1, "\u{1F409}"], ["\u{1F409}", "\udc09", 0, 2, "\udc09"]]) {
     assert.deepEqual(C.changedPart(before, after), { from, to, text }, `${before} -> ${after}`);
   }
 });
@@ -1092,6 +1112,7 @@ t("a long run of blanks inside a text takes no time", () => {
     "unitWidth, more than is shown": () => C.unitWidth(["text", run(" ")], 10, half, true),
     toggleMarks: () => C.toggleMarks(run(" "), 0, 100002, "**"),
     "toggleMarks, off again": () => C.toggleMarks(`**${run(NBSP)}**`, 2, 100004, "**"),
+    "lineStyles, an open brace": () => C.lineStyles(`*{${"a".repeat(100000)}`),
     "toggleMarks, an open brace": () => C.toggleMarks(`{${"a".repeat(100000)}`, 5, 9, "*"),
     "toggleMarks, many lines": () => C.toggleMarks("a\n".repeat(50000), 0, 100000, "*"),
     toggleFlavour: () => C.toggleFlavour(run(" "), 1),
