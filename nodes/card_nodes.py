@@ -22,8 +22,8 @@ import comfy.utils
 import folder_paths
 from comfy_api.latest import io, ui
 
-from .card_core import (DEFAULT_FILE_NAME, MAKE, card_file_names, card_label, card_px, card_stamp, folder_name, read_deck,
-                        read_layout, select_cards, write_deck)
+from .card_core import (DEFAULT_FILE_NAME, MAKE, card_file_names, card_label, card_px, card_stamp, folder_name, pictures_stamp,
+                        read_deck, read_layout, select_cards, write_deck)
 from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, report_lines
 
 DEFAULT_STARTER = "creature-duel"
@@ -59,16 +59,17 @@ def _sample_deck(starter):
 
 
 def _read_inputs(starter, layout, deck):
-    """The layout and the deck of a run."""
+    """The text of the layout of a run, the layout, and the deck."""
     wired = bool((layout or "").strip())
-    lay = read_layout(layout if wired else _read_file("layouts", starter))
+    text = layout if wired else _read_file("layouts", starter)
+    lay = read_layout(text)
     if (deck or "").strip():
         found = read_deck(deck)
         if not found["cards"]:
             raise ValueError("The deck has no cards - add one, or leave deck empty for the sample cards.")
     else:
         found = read_deck([{}]) if wired else _sample_deck(starter)
-    return lay, found
+    return text, lay, found
 
 
 def _pictures_on_disk(deck):
@@ -157,9 +158,14 @@ def _save_card(picture, path, folder, file):
         raise ValueError(f"The card could not be saved as output/{folder}/{file}: {getattr(e, 'strerror', None) or e}") from e
 
 
-def _report_for_page(folder, saved, seconds, notes, made):
-    """The report of a run as JSON text. ``made`` has ``(place in the deck, card, file name, warnings)`` of every made card."""
-    return json.dumps({"folder": folder, "saved": saved, "seconds": round(seconds, 2), "notes": notes, "cards": [
+def _report_for_page(layout, deck, folder, saved, seconds, notes, made):
+    """The report of a run as JSON text. ``made`` has ``(place in the deck, card, file name, warnings)`` of every made card.
+
+    The stamps of the text of the layout and of the picture lists say what the run was made with: both can be others on the
+    page by the time the report comes there.
+    """
+    return json.dumps({"layout": card_stamp({"layout": layout}), "pictures": pictures_stamp(deck["pictures"]), "folder": folder,
+                       "saved": saved, "seconds": round(seconds, 2), "notes": notes, "cards": [
         {"index": place, "label": card_label(card, place)[:MOST_LABEL], "file": file, "stamp": card_stamp(card),
          "warnings": [{"kind": w["kind"], "message": w["message"][:MOST_MESSAGE]} for w in found[:MOST_WARNINGS]]}
         for place, card, file, found in made]})
@@ -327,7 +333,7 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
     def execute(cls, starter=DEFAULT_STARTER, layout=None, deck="", art=None, frame=None, dpi=DPI_OF_LAYOUT,
                 corners=SQUARE, edge=CUT, make=MAKE[0], card_number=1, save_to=DEFAULT_SAVE_TO,
                 file_name=DEFAULT_FILE_NAME) -> io.NodeOutput:
-        lay, deck = _read_inputs(starter, layout, deck)
+        layout, lay, deck = _read_inputs(starter, layout, deck)
         deck_cards = deck["cards"]
         places, cards = zip(*select_cards(deck_cards, make, card_number))
         dpi = None if dpi == DPI_OF_LAYOUT else int(dpi)
@@ -366,7 +372,7 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
         lines = report_lines(cards, warnings, places) + notes
         if folder:
             lines.append(f"Saved {saved} card{'' if saved == 1 else 's'} to output/{folder}")
-        told = _report_for_page(folder, saved, seconds, notes, zip(places, cards, files, warnings))
+        told = _report_for_page(layout, deck, folder, saved, seconds, notes, zip(places, cards, files, warnings))
         return io.NodeOutput(batch, mask, "\n".join(lines), "\n".join(files),
                              ui={"images": _save_previews(made), "itl_card_report": [told]})
 

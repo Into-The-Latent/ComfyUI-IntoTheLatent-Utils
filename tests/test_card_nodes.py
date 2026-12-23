@@ -394,6 +394,21 @@ def test_a_card_that_cannot_be_written_stops_the_run_and_is_named(out_dir):
         compose(**{**QUIZ_RUN, "save_to": "file"}, deck=deck3())
 
 
+def test_the_report_says_which_layout_and_which_pictures_the_run_had(out_dir):
+    from nodes.card_core import card_stamp, pictures_stamp
+    from nodes.card_nodes import _read_file, ITLCardDeckbuilder, ITLCardLayout
+    starter = _read_file("layouts", "party-quiz")
+    page = told(compose(**QUIZ_RUN, deck=deck3()))
+    assert (page["layout"], page["pictures"]) == (card_stamp({"layout": starter}), "811c9dc5")
+    # through the wires, as the page has them: the text of the Layout node, and the lists of the Deckbuilder
+    pictures = {"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10, "modified": 5}]}}
+    text = json.dumps(json.loads(starter)) + "\n "
+    wired, deck = ITLCardLayout.execute(text).result[0], ITLCardDeckbuilder.execute(deck_json=deck3(pictures=pictures)).result[0]
+    page = told(compose(**QUIZ_RUN, layout=wired, deck=deck))
+    assert (page["layout"], page["pictures"]) == (card_stamp({"layout": text}), pictures_stamp(pictures))
+    assert page["layout"] != card_stamp({"layout": starter})
+
+
 def test_the_report_for_the_page_stays_small(out_dir):
     rows = "|".join("abcd")
     card = {"name": "n" * 500, "art": "a" * 400, "attacks": "\n".join([rows] * 3), "cost": "".join(f"{{no{i}}}" for i in range(40))}

@@ -1115,6 +1115,18 @@ def card_stamp(card):
     return f"{h:08x}"
 
 
+def pictures_stamp(pictures):
+    """The stamp of the picture lists of a deck, ``deck["pictures"]``: it changes with each file a card could show.
+
+    It is the stamp of a card that has, in the column of each list, the place of the copies and a line for every file. The
+    name the folder has on the person's PC does not count.
+    """
+    def lines(part):
+        return [part["subfolder"], *(f"{file['name']} {int(file['size'])} {int(file['modified'])}" for file in part["files"])]
+
+    return card_stamp({column: "\n".join(lines(part)) for column, part in pictures.items()})
+
+
 # ---------- a picture in its box ----------
 # A placing is three numbers in percent, (across, down, zoom). Across and down are those of ``background-position`` in CSS: 0
 # puts the left (top) edge of the picture on the one of the box, 100 the right (bottom) edge. At zoom 100 the picture just

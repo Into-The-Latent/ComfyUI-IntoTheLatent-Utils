@@ -910,6 +910,14 @@ def test_the_stamp_of_a_card():
     assert C.card_stamp({"id": "001", "name": "Cinderwing Drake"}) == "a0e9d0e2"
 
 
+def test_the_stamp_of_the_picture_lists():
+    for pictures, stamp in CASES["pictures_stamp"]:
+        assert C.pictures_stamp(pictures) == stamp, pictures
+        assert C.pictures_stamp(C.read_deck({"cards": [], "pictures": pictures})["pictures"]) == stamp          # as a run reads it
+    half = {"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10.0, "modified": 5.0}]}}
+    assert C.pictures_stamp(half) == C.card_stamp({"art": "itl_cards/d/art-1a2b\na.png 10 5"})               # a browser has no 10.0
+
+
 # ---------- long runs ----------
 def _run(char, count=100_000):
     return "5" + char * count + "x"

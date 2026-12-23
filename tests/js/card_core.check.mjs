@@ -1328,6 +1328,13 @@ t("the stamp of a card", () => {
   assert.equal(C.cardStamp({}), "811c9dc5");
 });
 
+t("the stamp of the picture lists", () => {
+  for (const [pictures, stamp] of CASES.pictures_stamp) {
+    assert.equal(C.picturesStamp(pictures), stamp, JSON.stringify(pictures));
+    assert.equal(C.picturesStamp(C.readDeck({ cards: [], pictures }).deck.pictures), stamp);
+  }
+});
+
 t("the reasons of a card, from the warnings of its drawing", () => {
   const reasons = (...found) => C.cardReasons(found.map(([kind, message = "m"]) => ({ field: "f", kind, message })));
   assert.deepEqual(reasons(), []);

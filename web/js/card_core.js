@@ -1096,6 +1096,18 @@ export function cardStamp(card) {
   return h.toString(16).padStart(8, "0");
 }
 
+/**
+ * The stamp of the picture lists of a deck, `deck.pictures`: it changes with each file a card could show. It is the stamp of a card
+ * that has, in the column of each list, the place of the copies and a line for every file (pictures_stamp in Python).
+ */
+export function picturesStamp(pictures) {
+  const card = {};
+  for (const [column, { subfolder, files }] of Object.entries(pictures)) {
+    setCell(card, column, [subfolder, ...files.map(({ name, size, modified }) => `${name} ${size} ${modified}`)].join("\n"));
+  }
+  return cardStamp(card);
+}
+
 // The check is made of the warnings of the drawing (drawCard, or the report of a run), and is for the page alone. By the name of
 // its count: the kind of a warning and the word a card carries for it, in the order the words stand in. A warning of another
 // kind says its own message.
