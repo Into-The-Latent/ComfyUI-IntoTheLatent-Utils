@@ -1099,6 +1099,7 @@ class DeckEditor {
     search.addEventListener("keydown", (e) => {             // the first picture that is shown; with none, nothing happens
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();                                   // the cell gets the focus, and the same key would press it
+      if (e.repeat) return;                                 // the key that opened the picker is still held
       tiles.children[1]?.click();                           // never "(no picture)": a typing mistake must not empty the cell
     });
     box.dataset.captureWheel = "true";  // see the list of the cards
