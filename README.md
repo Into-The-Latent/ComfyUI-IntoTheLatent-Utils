@@ -662,7 +662,8 @@ one for the **Icons** when the layout or a text uses some. Each takes its pictur
   is gone from the folder stays in the deck and on its cards. Chrome, Edge and the ComfyUI desktop app remember the folder
   and may ask once whether they may read it again; Firefox opens the folder dialog each time.
 - **A deck opened on another PC** has the list of its pictures, but not the copies, and a line under the folder says so. ⟳ or
-  "Choose folder…" with the same folder makes the missing copies again.
+  "Choose folder…" with the same folder makes the missing copies again. A picture that is in neither the folder nor ComfyUI's
+  input folder any more is named in that line, and marked on its cards, which keep its name.
 - **Stay on the workflow until the copying is done.** After a change of the workflow tab or an undo during it, the copies are
   there but the deck does not list them; ⟳ lists them.
 - **On a card,** the cell shows the picture and its name; a click opens the pictures of the folder with a search. The card

@@ -305,7 +305,7 @@ function readSheet(text) {
 class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
-      foldersLook: "", isReading: false, isGone: false, panel: null, missing: new Set() });
+      foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map() });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -532,7 +532,7 @@ class DeckEditor {
     const { cardChosen } = this.node.properties;            // it comes with a workflow, so it can be anything
     this.node._cardChosen = Number.isInteger(cardChosen) && cardChosen >= 0 && cardChosen < this.cards.length ? cardChosen : 0;
     this.blocks.clear();
-    this.missing.clear();
+    this.copies.clear();
     this.look = "";
     this.search.value = "";
     this.redraw();
@@ -760,7 +760,7 @@ class DeckEditor {
     const layout = upstreamLayout(this.node), columns = this.deck ? C.pictureSources(layout, this.cards) : [];
     const lines = columns.map((column) => ({ column, part: partOf(this.deck, column) }));
     const look = JSON.stringify([Boolean(layout), Boolean(this.deck), this.isReading, C.artColumns(layout),
-      lines.map(({ column, part }) => [column, this.hasMissing(part), part && { ...part, files: [part.files.length, C.namesTwice(part.files), part.files.slice(0, FOLDER_THUMBS)] }])]);
+      lines.map(({ column, part }) => [column, this.lackOf(part), part && { ...part, files: [part.files.length, C.namesTwice(part.files), part.files.slice(0, FOLDER_THUMBS)] }])]);
     if (look === this.foldersLook) return;
     this.foldersLook = look;
     this.folders.style.display = this.deck ? "" : "none";
@@ -787,27 +787,42 @@ class DeckEditor {
     line.append(el("b", Object.hasOwn(COLUMN_LABELS, column) ? "" : "wide", labelOf(column)),
       part ? el("span", "itl-card-deck-from", `\u{1F4C1} ${C.quoted(part.folder)}`) : el("span", "itl-card-hint", "no folder chosen"),
       ...(part ? [el("span", "itl-card-hint", counted(files.length, "picture"))] : []), thumbs, choose, again);
-    if (this.hasMissing(part)) line.append(el("div", "itl-card-hint missing", "Some copies are missing in ComfyUI's input folder. \u27f3 brings them back."));
+    const { isMissing, gone } = this.lackOf(part);
+    if (isMissing) line.append(el("div", "itl-card-hint missing", "Some copies are missing in ComfyUI's input folder. \u27f3 brings them back."));
+    if (gone.length) {
+      line.append(el("div", "itl-card-hint missing", `${counted(gone.length, "picture")} ${gone.length === 1 ? "is" : "are"} in neither the folder nor `
+        + `ComfyUI's input folder any more: ${firstThree(gone.map(C.quoted))}.`));
+    }
     if (twice) line.append(el("div", "itl-card-hint twice", `${twice === 1 ? "1 name occurs" : `${twice} names occur`} twice; the first in order is used.`));
     return line;
   }
 
-  /** Whether the copy of a file of a folder has been found missing. `missing` holds them as "<subfolder>/<name>". */
-  hasMissing(part) {
-    return Boolean(part && this.missing.size && part.files.some((file) => this.missing.has(`${part.subfolder}/${file.name}`)));
+  /**
+   * What the copies of a folder lack: { isMissing, gone }, whether reading the folder again can bring some back, and the names
+   * of the pictures that a read has found neither in the folder nor in ComfyUI's input folder. `copies` holds what is known of
+   * a file as "<subfolder>/<name>" => "asked", "there", "missing" or "gone", until the next read.
+   */
+  lackOf(part) {
+    const files = part && this.copies.size ? part.files : [], are = (state) => (file) => this.copyOf(part, file) === state;
+    return { isMissing: files.some(are("missing")), gone: files.filter(are("gone")).map((file) => file.name) };
   }
+
+  copyOf(part, file) { return this.copies.get(`${part.subfolder}/${file.name}`); }
 
   /** A picture did not load. When it is a listed file whose copy is not there, and not one that is no picture, its folder says so. */
   async noteMissing(img) {
     if (img.tagName !== "IMG" || !img.src || !this.deck) return;
-    const asked = new URL(img.src).searchParams, subfolder = asked.get("subfolder"), name = asked.get("filename");
+    const about = new URL(img.src).searchParams, subfolder = about.get("subfolder"), name = about.get("filename"), key = `${subfolder}/${name}`;
     const file = Object.values(this.deck.pictures).filter((part) => part.subfolder === subfolder).flatMap((part) => part.files).find((f) => f.name === name);
-    if (!file || this.missing.has(`${subfolder}/${name}`) || !(await missingCopies([file], subfolder)).length) return;
-    this.missing.add(`${subfolder}/${name}`);
-    this.drawFolders();
+    if (!file || this.copies.has(key)) return;
+    this.copies.set(key, "asked");
+    const isMissing = (await missingCopies([file], subfolder)).length > 0;
+    if (this.copies.get(key) !== "asked") return;           // a read, or another deck, came in between
+    this.copies.set(key, isMissing ? "missing" : "there");
+    if (isMissing) this.drawFolders();
   }
 
-  /** Copies were made again: their addresses are the same, so the pictures that show them are loaded anew. */
+  /** Copies are there again: their addresses are the same, so the pictures that show them are loaded anew. */
   showAgain() {
     for (const block of this.blocks.values()) for (const box of block.querySelectorAll(".itl-card-deck-thumb")) box.itlShows = null;
     this.foldersLook = "";
@@ -920,15 +935,14 @@ class DeckEditor {
     let room = C.MOST_PICTURES - (isWhole ? 0 : names.size);
     const taken = good.filter((file) => (!isWhole && names.has(file.name)) || room-- > 0), tooMany = good.length - taken.length;
     if (tooMany) notes.push(`${counted(tooMany, "picture")} left out: a folder can have at most ${C.MOST_PICTURES} here.`);
-    if (!taken.length) {
-      this.status.say(notes.join(" ") || "There is no .png, .jpg, .jpeg or .webp directly in this folder.", "warn");
-      return;
-    }
+    if (!taken.length && !notes.length) notes.push("There is no .png, .jpg, .jpeg or .webp directly in this folder.");
+    if (!taken.length && !(isWhole && known.length)) { this.status.say(notes.join(" "), "warn"); return; }
     if (!old && Object.keys(deck.pictures).length >= MOST_FOLDERS) {
       this.status.say(`A deck can have at most ${MOST_FOLDERS} folders with pictures.`, "warn");
       return;
     }
-    const plan = C.reread(known, taken.map(entryOf)), missing = isWhole ? await missingCopies(plan.unchanged, subfolder) : [];
+    // Every listed file is asked about, also one that is gone from the folder: what is missing there cannot be made again.
+    const plan = C.reread(known, taken.map(entryOf)), missing = isWhole ? await missingCopies(known, subfolder) : [];
     const read = C.withMissing(plan, missing), skipped = new Set(isWhole ? read.unchanged.map((file) => file.name) : []);
     const isOver = () => this.isGone || deck !== this.deck;
     const { entries, failed } = await uploadPictures(taken.filter((file) => !skipped.has(file.name)), subfolder, (count, total) => {
@@ -939,16 +953,21 @@ class DeckEditor {
       if (!this.isGone) this.status.say("Another deck was opened, so the pictures were not taken into it.", "warn");
       return;
     }
-    const isBack = missing.length > 0 || entries.some(({ name }) => this.missing.has(`${subfolder}/${name}`));
-    for (const { name } of entries) this.missing.delete(`${subfolder}/${name}`);
+    const lost = new Set(missing), copied = new Set(entries.map((file) => file.name)), inFolder = new Set(picked.map((file) => file.name));
+    let isBack = false;
+    for (const { name } of isWhole ? [...known, ...entries] : entries) {
+      const key = `${subfolder}/${name}`, isThere = copied.has(name) || !lost.has(name);
+      isBack ||= isThere && (lost.has(name) || ["missing", "gone"].includes(this.copies.get(key)));
+      this.copies.set(key, isThere ? "there" : inFolder.has(name) ? "missing" : "gone");
+    }
     // The deck may have changed while the pictures were copied: what is in the list of this place now stays in it.
     const now = partOf(deck, column), before = new Set(isOther ? old.files.map((file) => file.name) : []);
     const there = now?.subfolder === subfolder ? now.files.filter((file) => !before.has(file.name)) : [];
     const after = isWhole ? C.afterUploads(there, read, entries, failed)
       : { files: C.addSingles(there, entries), text: C.reread(known, entries).text };
-    const lost = new Set(failed.map((file) => file.name)), remade = missing.filter((name) => !lost.has(name)).length;
+    const remade = plan.unchanged.filter(({ name }) => lost.has(name) && copied.has(name)).length;
     if (failed.length) notes.push(`${counted(failed.length, "picture")} could not be uploaded: ${firstThree(failed.map((f) => `${C.quoted(f.name)} (${f.reason})`))}.`);
-    const files = after.files.slice(0, C.MOST_PICTURES), tooLong = after.files.length - files.length, news = [`${after.text}.`];
+    const files = after.files.slice(0, C.MOST_PICTURES), tooLong = after.files.length - files.length, news = taken.length ? [`${after.text}.`] : [];
     if (tooLong) notes.push(`${counted(tooLong, "picture")} that ${tooLong === 1 ? "is" : "are"} gone from the folder left the list.`);
     if (remade) news.push(remade === 1 ? "1 copy was missing and was made again." : `${remade} copies were missing and were made again.`);
     if (files.length && old?.files.length && isOther) {
@@ -962,6 +981,7 @@ class DeckEditor {
       });
     }
     if (isBack) this.showAgain();
+    else this.showCells();                                  // a picture that is gone is marked on its cards
     this.status.say([...news, ...notes].join(" "), notes.length ? "warn" : "ok");
     if (files.length) await rememberFolder(subfolder, handle);
   }
@@ -990,13 +1010,19 @@ class DeckEditor {
     return hasRoom;
   }
 
+  /** The address of the picture a card has in a column, or null: there is none, or it is gone from its folder and the copies. */
+  pictureOf(card, name) {
+    const wanted = C.strip(C.cellText(card, name)), part = partOf(this.deck, name), file = part ? C.findPicture(part.files, wanted) : null;
+    return wanted && !(file && this.copyOf(part, file) === "gone") ? deckPictures(this.deck).url(name, wanted) : null;
+  }
+
   /** The cell of a picture column: a button with the picture and its name. `itlShow` shows what the deck holds now. */
   pictureCell(card, name) {
     const button = this.button(null, name, () => this.openPicker(card, name, button)), small = thumb(null), words = el("span", "words");
     button.className = "itl-card-deck-picture";
     button.append(small, words);
     button.itlShow = () => {
-      const value = C.cellText(card, name), wanted = C.strip(value), url = wanted ? deckPictures(this.deck).url(name, wanted) : null;
+      const value = C.cellText(card, name), wanted = C.strip(value), url = this.pictureOf(card, name);
       button.value = value;
       setThumb(small, url);
       button.classList.toggle("none", !wanted);
@@ -1009,10 +1035,7 @@ class DeckEditor {
   /** The picture at the start of a card, of the first column that is no frame. */
   cardThumb(card) {
     const box = thumb(null);
-    box.itlShow = () => {
-      const wanted = C.strip(C.cellText(card, this.artColumn));
-      setThumb(box, wanted ? deckPictures(this.deck).url(this.artColumn, wanted) : null, "no picture");
-    };
+    box.itlShow = () => setThumb(box, this.pictureOf(card, this.artColumn), "no picture");
     box.itlShow();
     return box;
   }

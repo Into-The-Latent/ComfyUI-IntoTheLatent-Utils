@@ -117,10 +117,13 @@ function checkPlace(subfolder) {
   if (!C.isPictureSubfolder(subfolder)) throw new Error(`"${C.quoted(String(subfolder))}" is no place for the pictures of a deck, so nothing was copied.`);
 }
 
-/** The names of the files of a deck's folder whose copy is not in ComfyUI's input folder. Without an answer it counts as there. */
+/**
+ * The names of the files of a deck's folder whose copy is not in ComfyUI's input folder. Without an answer it counts as there,
+ * and nothing is asked for a name that no picture can have.
+ */
 export async function missingCopies(files, subfolder) {
   checkPlace(subfolder);
-  const waiting = [...files], missing = [];
+  const waiting = files.filter((file) => C.isPictureName(file.name)), missing = [];
   const askForSome = async () => {
     while (waiting.length) {
       const file = waiting.shift();
@@ -182,8 +185,9 @@ function viewRoute(subfolder, { name, size, modified }) {
   return `/view?filename=${plain(name)}&type=input&subfolder=${plain(subfolder)}&t=${modified}-${size}`;
 }
 
-/** The address of a file of a deck's folder, or null for a place where no pictures of a deck can be. */
-export const fileUrl = (part, file) => (C.isPictureSubfolder(part.subfolder) ? app.api.apiURL(viewRoute(part.subfolder, file)) : null);
+/** The address of a file of a deck's folder, or null for a place where no pictures of a deck can be, or a name none can have. */
+export const fileUrl = (part, file) => (C.isPictureSubfolder(part.subfolder) && C.isPictureName(file.name)
+  ? app.api.apiURL(viewRoute(part.subfolder, file)) : null);
 
 /** The address of the picture a card's value names in a deck's folder, or null. */
 export function pictureUrl(part, name) {
