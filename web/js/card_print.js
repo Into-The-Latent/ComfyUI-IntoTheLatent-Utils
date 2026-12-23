@@ -162,7 +162,7 @@ class RunLine {
       if (named && (named === node || downstreamNodes(named).includes(node))) this.count(-1);
     };
     // Nothing is left in the queue. A press that is just being sent is not in it yet.
-    const onStatus = ({ detail }) => { if (detail?.exec_info?.queue_remaining === 0) this.count(this.sending - this.runs); };
+    const onStatus = ({ detail }) => { if (detail?.exec_info?.queue_remaining === 0) this.count(Math.min(0, this.sending - this.runs)); };
     const heard = [["execution_error", onEnd], ["execution_interrupted", onEnd], ["status", onStatus]];
     for (const [type, listener] of heard) app.api.addEventListener(type, listener);
     chainCallback(node, "onRemoved", () => { for (const [type, listener] of heard) app.api.removeEventListener(type, listener); });
