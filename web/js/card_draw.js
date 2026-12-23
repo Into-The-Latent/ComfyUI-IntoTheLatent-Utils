@@ -22,7 +22,6 @@ const DISC_DARK = "#2a1d10", DISC_LIGHT = "#d9ccb0";
 const UNKNOWN = { rim: "#c0392b", face: "#c0392b", ink: "#ffffff" };    // the mark for an icon that is not there; the finished card leaves a gap
 const MAX_FIELD_AREA = 16;
 const BLOCK_STEP = 0.25;                // between two sizes of a text block that are tried
-const MOST_TRIES = C.MOST_TEXT_PX / BLOCK_STEP + 2;                   // every size of the largest `max` a layout can have
 const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
 
 const NARROWER = 0.01;                  // of the box width, on each side of a text: the draft's reserve
@@ -39,8 +38,10 @@ injectStyle("itl-card-draw-style", `
   .itl-card-draft .itl-card-block>div{position:relative}
   .itl-card-draft .itl-card-together,.itl-card-draft .itl-card-together *{white-space:pre}
   .itl-card-draft .itl-card-torn{white-space:pre-wrap}
+  .itl-card-draft .itl-card-bare span{line-height:0}
   .itl-card-draft .itl-card-icon{display:inline-block;width:.95em;height:.95em;margin:0 ${(C.ICON_ADVANCE - 0.95) / 2}em;
     vertical-align:-.133em;object-fit:contain}
+  .itl-card-draft .itl-card-bare .itl-card-icon{height:0;vertical-align:baseline}
   .itl-card-draft .itl-card-nopic{inset:0;background:#3c3a38;color:#aaa;font-family:sans-serif;padding:.4em}
   .itl-card-stage{position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none;contain:layout style}
 `);
@@ -66,7 +67,7 @@ export function placeImage(img, [across, down, zoom]) {
 // ---------- measuring ----------
 let stage = null, ruler = null, pen = null;
 let widths = new Map();                 // text in a font -> its width at 1 px
-let sizes = new Map();                  // a text block and its box -> the size that fits, so a drag fits one block only
+let sizes = new Map();                  // a text block and its box -> what fitBlock gave, so a drag fits one block only
 document.fonts.addEventListener("loadingdone", () => { widths = new Map(); sizes = new Map(); });
 
 function makeStage() {
@@ -303,11 +304,10 @@ class Draft {
       return;
     }
     const known = JSON.stringify([text, block.style.fontFamily, block.style.fontWeight, room, high, this.scale, f.max, f.min]);
-    if (sizes.has(known)) block.style.fontSize = this.px(sizes.get(known));
-    const px = sizes.get(known) ?? this.fitBlock(block, groups, room, high);
+    const fitted = this.fitBlock(block, groups, room, high, sizes.get(known));
     if (sizes.size > 1000) sizes = new Map();
-    if (px !== null && !block.querySelector(".itl-card-torn")) sizes.set(known, px);
-    if (px === null) {                                      // it comes first, as in Python: what the units miss is found later there
+    sizes.set(known, fitted);
+    if (fitted.px === null) {                                   // it comes first, as in Python: what the units miss is found later there
       const found = this.warnings.splice(before);
       this.warnText("is too long for its box");
       this.warnings.push(...found);
@@ -317,41 +317,75 @@ class Draft {
     block.style.top = this.px(pad + Math.max(0, (high - height) / 2));
   }
 
-  // Shrinks the block until it fits, as fit_block of card_core.py: first with every group whole, then with the ones
-  // that are too wide broken between their parts. Gives the size, or null when nothing fits (it is at its smallest).
-  fitBlock(block, groups, room, high) {
+  // Sets the block to the largest size at which it fits, as fit_block of card_core.py: first with every group whole, then with the
+  // ones that are too wide broken between their parts. Gives { px, isTorn }: the size, or null when nothing fits (the block is at
+  // its smallest then), and whether it is the second case. With `kept`, what it gave for the same text before, nothing is searched.
+  fitBlock(block, groups, room, high, kept = null) {
     const f = this.field, most = f.max ?? 30, low = f.min ?? Math.min(14, most), top = Math.max(most, low);
-    const step = BLOCK_STEP, all = groups.flat().map((g) => g.box);
-    const width = (node) => node.getBoundingClientRect().width / this.scale;
+    const all = groups.flat().map((g) => g.box), width = (node) => node.getBoundingClientRect().width / this.scale;
     const setSize = (px) => { block.style.fontSize = this.px(px); };
-    // From just above the size at which one line alone fills the box, never above the box height, and never without end.
-    const first = Math.max(0, Math.floor((top - high / C.LINE_HEIGHT) / step) - 1, Math.ceil((top - high) / step));
-    const search = (isWideEnough) => {
-      for (let tries = 0; tries < MOST_TRIES; tries++) {
-        const px = Math.max(low, top - (first + tries) * step);
-        if (isWideEnough(px)) {
-          setSize(px);
-          if (block.getBoundingClientRect().height <= high * this.scale + 0.25) return px;
-        }
-        if (px <= low) break;
+    if (kept && !kept.isTorn) { setSize(kept.px ?? low); return kept; }
+    // The sizes by their number, from the top down. The first is just above the size at which one line alone fills the box, and never
+    // above the box height; the last is the smallest.
+    const sizeAt = (n) => Math.max(low, top - n * BLOCK_STEP);
+    const first = Math.max(0, Math.floor((top - high / C.LINE_HEIGHT) / BLOCK_STEP) - 1, Math.ceil((top - high) / BLOCK_STEP));
+    let last = Math.max(first, Math.ceil((top - low) / BLOCK_STEP));
+    while (sizeAt(last) > low) last++;
+    // The largest size that fits, of the ones from `from` to `to`, or null. It is searched by halves, because every size that is tried
+    // makes the browser lay out the page. That needs heights that only grow with the size, and those of lines with icons do not: a
+    // browser rounds where a letter ends, so an icon can reach out of its line at 3.1 px and not at 3.4 px. So the halves are searched
+    // with "bare" lines, as high as their letters alone. The real lines are never lower: from the size found there on, the first at
+    // which they fit is the one.
+    const search = (from, to, widest) => {
+      const isFit = (n) => {
+        if (widest * sizeAt(n) > room) return false;
+        setSize(sizeAt(n));
+        return block.getBoundingClientRect().height <= high * this.scale + 0.25;
+      };
+      block.classList.add("itl-card-bare");
+      let above = from - 1, best = isFit(to) ? to : to + 1;
+      while (best <= to && best - above > 1) {
+        const n = Math.floor((above + best) / 2);
+        if (isFit(n)) best = n; else above = n;
       }
-      return null;
+      block.classList.remove("itl-card-bare");
+      while (best <= to && !isFit(best)) best++;
+      return best <= to ? sizeAt(best) : null;
     };
     setSize(100);                       // widths grow with the size, so one look at them is enough
     const wide = all.map((box) => width(box) / 100), widest = Math.max(...wide);
-    const whole = search((px) => widest * px <= room);
-    if (whole !== null || widest * low <= room) { setSize(whole ?? low); return whole; }
+    if (widest * low <= room) {         // no group has to be broken, whatever the height says
+      const px = search(first, last, widest);
+      if (px === null) setSize(low);
+      return { px, isTorn: false };
+    }
 
     const parts = all.map((box) => [...box.childNodes]);
     const widestPart = Math.max(...parts.flat().map((part) => (part.classList.contains("itl-card-icon") ? C.ICON_ADVANCE : width(part) / 100)));
+    const isTornAt = (i, px) => wide[i] * px > room && parts[i].length > 1, tornAt = (n) => all.filter((_, i) => isTornAt(i, sizeAt(n))).length;
     const tear = (px) => all.forEach((box, i) => {
-      const torn = wide[i] * px > room && parts[i].length > 1;
-      box.classList.toggle("itl-card-torn", torn);
-      box.replaceChildren(...parts[i].flatMap((part, k) => (torn && k ? [el("wbr"), part] : [part])));
+      const isTorn = isTornAt(i, px);
+      box.classList.toggle("itl-card-torn", isTorn);
+      box.replaceChildren(...parts[i].flatMap((part, k) => (isTorn && k ? [el("wbr"), part] : [part])));
     });
-    const second = search((px) => { tear(px); return widestPart * px <= room; });
-    if (second === null) { setSize(low); tear(low); }
-    return second;
+    if (kept) { tear(kept.px ?? low); setSize(kept.px ?? low); return kept; }
+    // A smaller size breaks fewer groups, and a whole group can need a line more than a broken one: here a text can fit at one size
+    // and not at a smaller one. So the sizes that break the same groups are searched by themselves, the largest ones first.
+    for (let from = first; from <= last;) {
+      let to = from, end = last;
+      const torn = tornAt(from);
+      while (to < end) {
+        const n = Math.ceil((to + end) / 2);
+        if (tornAt(n) === torn) to = n; else end = n - 1;
+      }
+      tear(sizeAt(to));
+      const px = search(from, to, widestPart);
+      if (px !== null) return { px, isTorn: true };
+      from = to + 1;
+    }
+    tear(low);
+    setSize(low);
+    return { px: null, isTorn: true };
   }
 
   // No word alone on the last line: the last word of the line before comes down to it.

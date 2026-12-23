@@ -49,7 +49,8 @@ const DRAFT_WIDTH = 150;
 const PIECE = 40;                       // cards that are built at a time
 const REST = 150;                       // ms without a key until what depends on all cards follows
 const CHECK_REST = 300;                 // ms after a change of the layout or of the pictures until all cards are checked again
-const SLICE = 8;                        // ms the check works at a time: the page stays free between two slices
+const SLICE = 8;                        // ms: the check rests after the card with which it has worked so long, and the page is free
+const TYPING_REST = 400;                // ms after a key in a text field of the node until the check works on
 const QUIET = 200, TELL = 100;          // ms until a check says how far it is, and between two times it says so
 const RUNS_KEPT = 4;                    // whose words on the cards of a deck are remembered, about: of one run or of several Composers
 const NO_FILE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";        // a picture of one pixel
@@ -441,7 +442,7 @@ class DeckEditor {
       foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
       known: null, lastBox: null, helper: null, spent: "",
       // Of the check. `turn` counts its starts: a pass that is not the last one ends. `judged` has what is known of a card, `counts` of all.
-      checking: 0, turn: 0, lookAt: 0, isOpened: false, judged: new WeakMap(), counts: null, progress: 0, filter: "", chips: new Map(),
+      checking: 0, turn: 0, lookAt: 0, typedAt: -Infinity, isOpened: false, judged: new WeakMap(), counts: null, progress: 0, filter: "", chips: new Map(),
       // What the wired layout and the lists of pictures are now, as texts, and their stamps: what a run says counts only by the same two.
       drawnWith: { layout: undefined, lists: "", stamps: null },
       // What stays when the node is built anew: `look` is what all cards are judged by, as text, `drawn` holds what the drawing said of
@@ -667,6 +668,7 @@ class DeckEditor {
   // The keys of the writing helpers come first. Delete and Backspace: a text field keeps them. Anywhere else in the node ComfyUI would remove it, with all its cards.
   key(e) {
     const at = document.activeElement;
+    if (isTextField(at) && (this.root.contains(at) || this.panel)) this.typedAt = performance.now();
     // Ctrl+B in any text field is a slip of someone who writes: ComfyUI would bypass the node.
     if (this.writingKey(e, at) || (markOfKey(e) && isTextField(at) && this.root.contains(at))) { claimKey(e); return; }
     if (!["Delete", "Backspace"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || isTextField(at)) return;
@@ -948,7 +950,7 @@ class DeckEditor {
     }, Math.max(0, wait));
   }
 
-  /** One pass over all cards, in slices. */
+  /** One pass over all cards, in slices. A card cannot be stopped half way, so none begins while someone types: the letters come first. */
   judge(layout, turn) {
     const { cards, check: { drawn } } = this, root = el("div"), shown = deckPictures(this.deck), began = performance.now(), isNew = this.isOpened || !this.counts;
     // The drawing only has to know that there is a picture: with its address the browser would load the pictures of the whole deck.
@@ -957,7 +959,8 @@ class DeckEditor {
     this.isOpened = false;
     const slice = () => {
       if (turn !== this.turn || this.isGone) return;
-      const start = performance.now();
+      const start = performance.now(), wait = this.typedAt + TYPING_REST - start;
+      if (wait > 0) { this.checking = setTimeout(slice, wait); return; }
       do {
         const card = cards[at];
         if (!card) break;
