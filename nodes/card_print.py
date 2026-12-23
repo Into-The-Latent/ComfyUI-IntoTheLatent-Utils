@@ -3,6 +3,7 @@
 # Lays finished cards out on pages and writes the files, with Pillow alone. Comfy-free. Where a card and a cut mark lie on a
 # page is worked out in nodes/card_core.py ("the print sheet"); web/js/card_print.js draws its sketch of a page by the same
 # numbers. Specified in docs/issues/2026-12-22-card-maker-7-print-sheet.md.
+import io
 import os
 
 from PIL import Image, ImageOps
@@ -11,6 +12,7 @@ from .card_core import bleed_px, card_px, cut_marks, half_up, mirror_places, par
 
 _DPIS = (150, 300, 600)         # what ITL Card Composer offers beside the DPI of the layout
 _WHITE = (255, 255, 255)
+_JPEG_QUALITY = 92             # of a page in the PDF, with full colour detail; Pillow's own PDF writer takes 75
 
 
 def card_kind(size_px, layout):
@@ -82,23 +84,66 @@ def _why(error):
 
 
 class PdfWriter:
-    """A PDF that is written page by page, so that only one page is in memory. It is a whole file after every page.
+    """A PDF that is written page by page: one page is in memory at a time, and the time grows with the pages, not faster.
+
+    Every page is one JPEG picture in its true size. The file is written here and not by Pillow: Pillow reads the whole
+    file again for every page it appends (200 pages took 42 s, and near 1,000 it gives up). The file is a whole PDF once
+    ``close`` has run. ``close`` may be called at any time and more than once, also after a run that was stopped: the file
+    then holds the pages written so far. With no page there is no file.
 
     ``shown`` is the path as a sentence names it. A file of the same name is written over.
     """
 
     def __init__(self, path, dpi, shown=None):
         self.path, self.dpi, self.shown, self.count = path, dpi, shown or path, 0
+        self._file, self._places, self._pages = None, {}, []      # where every object stands in the file; the numbers of the page objects
+
+    def _fails(self, error):
+        return ValueError(f"The file {self.shown} could not be written: {_why(error)}. Is it open in another program?")
+
+    def _object(self, number, body, stream=None):
+        self._places[number] = self._file.tell()
+        self._file.write(b"%d 0 obj\n" % number + body)
+        if stream is not None:
+            self._file.write(b"\nstream\n" + stream + b"\nendstream")
+        self._file.write(b"\nendobj\n")
 
     def add(self, page):
+        data = io.BytesIO()
+        page.convert("RGB").save(data, "JPEG", quality=_JPEG_QUALITY, subsampling=0)
+        data, (width, height) = data.getvalue(), page.size
+        w, h = (b"%.3f" % (side * 72 / self.dpi) for side in (width, height))          # in points, 72 to the inch
+        first = 3 + 3 * self.count                                 # objects 1 and 2 are the catalog and the list of the pages
+        draw = b"q %s 0 0 %s 0 0 cm /Im0 Do Q" % (w, h)
         try:
-            page.save(self.path, "PDF", resolution=self.dpi, **({"append": True} if self.count else {}))
-        except RecursionError as e:             # Pillow reads the file again for every page, one level deeper each time
-            raise ValueError(f"The file {self.shown} has {self.count} pages and can take no more. Print fewer cards at a time, "
-                             "or save a picture per page.") from e
-        except (OSError, ValueError, RuntimeError) as e:
-            raise ValueError(f"The file {self.shown} could not be written: {_why(e)}. Is it open in another program?") from e
+            if self._file is None:
+                self._file = open(self.path, "wb")
+                self._file.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")  # the second line says that this is no text file
+            self._object(first, b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                                b"/Filter /DCTDecode /Length %d >>" % (width, height, len(data)), data)
+            self._object(first + 1, b"<< /Length %d >>" % len(draw), draw)
+            self._object(first + 2, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /XObject << /Im0 %d 0 R >> >> "
+                                    b"/Contents %d 0 R >>" % (w, h, first, first + 1))
+        except OSError as e:
+            raise self._fails(e) from e
+        self._pages.append(first + 2)
         self.count += 1
+
+    def close(self):
+        if self._file is None:
+            return
+        try:
+            self._object(2, b"<< /Type /Pages /Count %d /Kids [%s] >>" % (self.count, b" ".join(b"%d 0 R" % n for n in self._pages)))
+            self._object(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+            size, start = 3 + 3 * self.count, self._file.tell()
+            self._file.write(b"xref\n0 %d\n0000000000 65535 f \n" % size)
+            self._file.write(b"".join(b"%010d 00000 n \n" % self._places[n] for n in range(1, size)))
+            self._file.write(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, start))
+        except OSError as e:
+            raise self._fails(e) from e
+        finally:
+            self._file.close()
+            self._file = None
 
 
 def save_picture(picture, path, dpi, shown=None):

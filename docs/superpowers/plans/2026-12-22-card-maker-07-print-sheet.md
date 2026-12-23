@@ -101,6 +101,16 @@ Written on 2026-12-23, after plan 06 was merged (`5d22817`), from the code as it
 
 **16. Bold and italic together (plan 13)** changes nothing here: the print sheet takes finished pictures.
 
+### Changed after the build (2026-12-23)
+
+**17. The PDF is written by the pack itself, not by Pillow** (`PdfWriter` in `nodes/card_print.py`; this replaces point 5). Reason: the builder measured what point 5 had not: Pillow reads the whole file again for every page it appends. 100 pages took 6 s, 200 pages 42 s, and near 1,000 pages Pillow gives up; the prototype of point 5 had tried six pages. A PDF of pictures is a simple file: every page is one JPEG picture (quality 92, full colour detail) in its true size, the objects are written one after the other, and the list of pages and the table of the objects are written at the end. 2,000 pages take 2 s, one page is in memory, and the file size is as before. `close()` writes the end of the file; the node calls it also when a run was stopped, so the file holds the pages made so far. With no page there is no file.
+- It was checked with a reader that is not ours: Windows' own PDF reader (`Windows.Data.Pdf`, from PowerShell 5.1: `proto\readpdf.ps1`) reads the files with the right number of pages and the right size (595.20 x 841.92 pt for A4) and draws a page with the cards and the marks at their places. The tests read the file back by its own table (`read_pdf` in `tests/test_card_print.py`).
+- Not chosen: 25 pages per append with Pillow (it keeps 25 pages in memory and still rewrites the file again and again).
+
+**18. Which side to turn the paper over** depends on how the page lies: the backs are mirrored left to right, so an upright page is turned over its long side and a page that lies across over its short side. The builder found that the plan named the long side for all; the node's description, the README and the line under the sketch name the right side.
+
+**19. What the builder settled, and stays:** the marks of cards with bleed stand 0.5 mm outside the bleed (`cut_marks` and `short_marks` take `bleed` as an optional last argument); `grid_note` lies in `nodes/card_core.py` with a twin, because the sketch needs it; a page that would hold over 20,000 cards, a single page above `MAX_GB` and a bleed above 25 mm are refused with a sentence; `validate_inputs` lets numbers out of range through to be held; `[deck]` works in the file's own name and a typed `.pdf` or `.png` is taken off; with more pictures than the deck has cards each picture is printed once; marks are drawn on back pages too; the sketch looks every 300 ms at the values and the wired nodes, because no event tells it of their changes; the small picture of the wired back beside the pages is left out.
+
 ### Review Focus, added
 
 6. A mark that leaves the page, lies on a card, or lies in the edge the printer cannot print. Task 1.

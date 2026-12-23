@@ -591,18 +591,22 @@ millimetre between front and back; cards with bleed forgive that.""",
         pages = build_pages(pictures, lay, paper=page_size, gap=gap, margin=margin, marks=cut_marks, mark_length=length,
                             mark_width=print_number("mark_width_mm", mark_width_mm), mark_colour=mark_colour,
                             back=back if has_backs else None, order=order)
-        for i, (page, _) in enumerate(pages):
-            comfy.model_management.throw_exception_if_processing_interrupted()
-            if i < len(batch):
-                batch[i] = torch.from_numpy(np.array(page, dtype=np.float32) / 255.0)
+        try:
+            for i, (page, _) in enumerate(pages):
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                if i < len(batch):
+                    batch[i] = torch.from_numpy(np.array(page, dtype=np.float32) / 255.0)
+                if pdf:
+                    pdf.add(page)
+                if save_pages:
+                    files.append(f"{start}-{i + 1:02}.png")
+                    save_picture(page, in_output(files[-1]), dpi, f"output/{files[-1]}")
+                page.thumbnail((page.width, PREVIEW_HEIGHT))
+                previews.append(save_preview(page))
+                progress.update(1)
+        finally:
             if pdf:
-                pdf.add(page)
-            if save_pages:
-                files.append(f"{start}-{i + 1:02}.png")
-                save_picture(page, in_output(files[-1]), dpi, f"output/{files[-1]}")
-            page.thumbnail((page.width, PREVIEW_HEIGHT))
-            previews.append(save_preview(page))
-            progress.update(1)
+                pdf.close()                     # also when the run was stopped: the file then holds the pages made so far
 
         def before_card():
             comfy.model_management.throw_exception_if_processing_interrupted()

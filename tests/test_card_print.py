@@ -1,4 +1,5 @@
 # tests/test_card_print.py
+import io
 import re
 
 import pytest
@@ -102,32 +103,71 @@ def test_cards_with_bleed_keep_it_and_copies_repeat():
     assert list(P.build_pages(cards(2), LAY, **OPTS, order=[])) == []
 
 
+def read_pdf(path):
+    """A PDF of ``PdfWriter`` read by its own table: every object stands where the table says. Gives the boxes of the pages in points."""
+    data = path.read_bytes()
+    assert data.startswith(b"%PDF-1.4\n") and data.endswith(b"%%EOF\n")
+    start = int(re.search(rb"startxref\n(\d+)\n%%EOF\n$", data).group(1))
+    size = int(re.match(rb"xref\n0 (\d+)\n", data[start:]).group(1))
+    table = data[start + len(b"xref\n0 %d\n" % size):]
+    assert table[:20] == b"0000000000 65535 f \n"
+    for number in range(1, size):
+        row = table[number * 20:number * 20 + 20]
+        assert row.endswith(b" 00000 n \n") and data[int(row[:10]):].startswith(b"%d 0 obj\n" % number), number
+    count = int(re.search(rb"/Type /Pages /Count (\d+)", data).group(1))
+    boxes = [[float(v) for v in box.split()] for box in re.findall(rb"/MediaBox \[([\d. ]+)\]", data)]
+    assert count == len(boxes) == (size - 3) // 3 == last_count(path)
+    for found in re.finditer(rb"/Filter /DCTDecode /Length (\d+) >>\nstream\n", data):          # every picture is a JPEG of the length it names
+        end = found.end() + int(found.group(1))
+        assert data[found.end():found.end() + 2] == b"\xff\xd8" and data[end - 2:end + 10] == b"\xff\xd9\nendstream"
+        assert Image.open(io.BytesIO(data[found.end():end])).mode == "RGB"
+    return boxes
+
+
 def test_a_pdf_is_written_page_by_page(tmp_path):
     path = tmp_path / "print.pdf"
     path.write_text("something older, and longer than nothing")
     writer = P.PdfWriter(str(path), 100, "output/x/print.pdf")
     for page, _ in P.build_pages(cards(10), LAY, **OPTS):
         writer.add(page)
-        assert last_count(path) == writer.count                       # a whole file after every page
+    writer.close()
+    writer.close()                                                    # a second time does nothing
+    boxes = read_pdf(path)
+    assert writer.count == len(boxes) == 2
+    assert all(box == pytest.approx([0, 0, 595.3, 841.9], abs=1.0) for box in boxes)                       # A4 in points
+    # the picture in the file is the page: the same size, and nearly the same colours
     data = path.read_bytes()
-    assert data.startswith(b"%PDF") and writer.count == 2
-    boxes = [[float(v) for v in box.split()] for box in re.findall(rb"/MediaBox\s*\[\s*([\d.\s]+)\]", data)]
-    assert boxes and all(box == pytest.approx([0, 0, 595.3, 841.9], abs=1.0) for box in boxes)               # A4 in points
+    found = re.search(rb"/Filter /DCTDecode /Length (\d+) >>\nstream\n", data)
+    first = Image.open(io.BytesIO(data[found.end():found.end() + int(found.group(1))]))
+    page = next(P.build_pages(cards(10), LAY, **OPTS))[0]
+    assert first.size == page.size == (827, 1169)
+    g = C.print_grid(210, 297, 63.5, 88.9, 3, 5)
+    x, y = px(g["places"][0])
+    assert all(abs(a - b) <= 6 for a, b in zip(first.getpixel((x + 60, y + 60)), page.getpixel((x + 60, y + 60))))
     with pytest.raises(ValueError, match=r"^The file output/x/no.pdf could not be written: .*Is it open in another program\?$"):
         P.PdfWriter(str(tmp_path / "missing" / "no.pdf"), 100, "output/x/no.pdf").add(page)
 
 
-def test_a_pdf_that_pillow_cannot_go_on_with_gives_a_sentence(tmp_path, monkeypatch):
-    writer = P.PdfWriter(str(tmp_path / "long.pdf"), 100, "output/long.pdf")
-    page = Image.new("RGB", (20, 30))
-    writer.add(page)
+def test_a_pdf_that_was_stopped_is_a_whole_file_and_none_without_pages(tmp_path):
+    stopped = P.PdfWriter(str(tmp_path / "stopped.pdf"), 300)
+    stopped.add(Image.new("RGBA", (40, 60), (255, 0, 0, 128)))        # any picture becomes RGB
+    stopped.close()
+    assert read_pdf(tmp_path / "stopped.pdf") == [[0, 0, 9.6, 14.4]]
+    P.PdfWriter(str(tmp_path / "none.pdf"), 300).close()
+    assert not (tmp_path / "none.pdf").exists()
 
-    def too_deep(*args, **kwargs):
-        raise RecursionError("maximum recursion depth exceeded")
 
-    monkeypatch.setattr(Image.Image, "save", too_deep)
-    with pytest.raises(ValueError, match="output/long.pdf has 1 pages and can take no more"):
-        writer.add(page)
+def test_a_long_pdf_takes_no_longer_per_page(tmp_path):
+    import time
+    page, took = Image.new("RGB", (62, 88), (10, 20, 30)), []
+    for pages in (300, 1500):
+        writer, started = P.PdfWriter(str(tmp_path / f"{pages}.pdf"), 30), time.perf_counter()
+        for _ in range(pages):
+            writer.add(page)
+        writer.close()
+        took.append(time.perf_counter() - started)
+        assert len(read_pdf(tmp_path / f"{pages}.pdf")) == pages     # Pillow's own writer gives up near 1,000
+    assert took[1] < 20 * took[0] + 2, took                           # five times the pages: with Pillow's writer far more than a hundred times
 
 
 def test_a_picture_knows_its_dpi(tmp_path):

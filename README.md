@@ -1049,8 +1049,9 @@ Composer, and that does not show.
   is what a print shop or a game simulator asks for. For a print shop, make the cards `with bleed`.
 
 Files of the same name are overwritten, other files in the folders are left alone. A PDF that is open in another program may not let itself be
-overwritten; the run then stops and says so. Very long PDFs take long to write: up to 100 pages it hardly shows, several hundred
-pages take many minutes. Print such a deck in parts, or save a picture per page.
+overwritten; the run then stops and says so. In the PDF every page is a JPEG picture of high quality (92), so a page of A4 at 300 dpi
+takes about 1 to 4 MB; the pictures per page and per card are PNG files without any loss. A run that is stopped leaves a PDF with the
+pages made so far.
 
 **Copies.** Give the deck a column `copies` (the Deckbuilder takes it in with a sheet or a JSON file) and wire `deck`: a card with `3` is
 on the pages three times, one with `0` not at all, and an empty cell is one. Copies multiply cards on pages, not files.
