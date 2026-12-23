@@ -7,11 +7,13 @@
  *
  * The report has a line for every card that was made: its file, and what is wrong with it. A click on a line chooses that card in
  * the ITL Card Deckbuilder wired into `deck`, which hears of every run from here (node._cardTakeReport). The report comes as
- * `itl_card_report`, one JSON text: { folder, saved, seconds, notes, cards: [{ index, label, file, stamp, warnings }] }.
+ * `itl_card_report`, one JSON text: { layout, pictures, folder, saved, seconds, notes, cards: [{ index, label, file, stamp, warnings }] }.
+ * `layout` and `pictures` are the stamps of what the run was made with. A run of fewer cards than the deck has adds `stamps` and `files`,
+ * of every card of the deck: the lines of the others stay as long as they still hold (linesAfter in web/js/card_core.js).
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback } from "./utility.js";
 import { supportBar } from "./card_support.js";
-import { MAKE } from "./card_core.js";
+import { linesAfter } from "./card_core.js";
 import { deckbuilderOf, memory } from "./card_deckbuilder.js";
 import { el, injectStyle } from "./card_ui.js";
 import { flowOf, isRoot } from "./ideogram4_prompt_builder.js";
@@ -56,12 +58,13 @@ function readReport(output) {
 
 class ReportList {
   constructor(node) {
-    Object.assign(this, { node, last: null, lines: new Map(), isWhole: false });
+    Object.assign(this, { node, last: null, lines: [], isWhole: false });
     this.root = el("div", "itl-card-report");
     this.inner = el("div", "itl-card-report-in");
     this.list = el("div", "itl-card-report-list");
+    this.gone = el("div", "itl-card-report-note");          // what a click on a line has to say
     this.end = el("div", "itl-card-report-end");
-    this.inner.append(this.list, this.end);
+    this.inner.append(this.list, this.gone, this.end);
     this.root.append(this.inner);
     // ComfyUI's new node design leaves the wheel to an element with this mark that holds the focus. In the old one the list scrolls
     // first, and the canvas zooms where the list is at its end.
@@ -80,20 +83,11 @@ class ReportList {
     const report = readReport(output);
     if (!report) return;
     this.isWhole = false;
-    this.lines = this.linesAfter(report);
+    this.lines = linesAfter(this.last && { folder: this.last.folder, cards: this.lines }, report);
     this.last = report;
     reports.keep(this.node, { last: this.last, lines: this.lines });
     this.draw();
     deckbuilderOf(this.node)?._cardTakeReport?.(report);
-  }
-
-  /** The lines by the place of their card in the deck. A run of one card into the same folder leaves the lines of the others. */
-  linesAfter(report) {
-    const deckNode = deckbuilderOf(this.node), count = deckNode?._cardDeck?.cards.length ?? Infinity;
-    const isOneOfMany = report.cards.length === 1 && report.folder === this.last?.folder
-      && (deckNode ? count > 1 : this.node.widgets?.find((w) => w.name === "make")?.value === MAKE[1]);
-    const kept = isOneOfMany ? [...this.lines].filter(([index]) => index < count) : [];
-    return new Map([...kept, ...report.cards.map((card) => [card.index, card])].sort(([a], [b]) => a - b));
   }
 
   /** The node was built anew by an undo: the report of its last run is still the one that counts. */
@@ -105,13 +99,19 @@ class ReportList {
   line({ index, label, file, stamp, warnings }) {
     const reasons = warnings.map((w) => w.message).join(", "), name = this.last.folder ? file : label;
     const b = el("button", `itl-card-report-line${reasons ? " warn" : ""}`, reasons ? `\u26a0 ${name}: ${reasons}` : `\u2713 ${name}`, `Card ${index + 1}: ${label}`);
-    b.addEventListener("click", () => deckbuilderOf(this.node)?._cardShow?.(index, stamp));
+    b.addEventListener("click", () => this.sayGone(deckbuilderOf(this.node)?._cardShow?.(index, stamp) === false));
     return b;
   }
 
+  sayGone(isGone) {
+    this.gone.textContent = isGone ? "That card is not in the deck any more." : "";
+    this.gone.style.display = isGone ? "" : "none";
+  }
+
   draw() {
-    const { last, list } = this, lines = [...this.lines.values()], scroll = list.scrollTop;
+    const { last, list, lines } = this, scroll = list.scrollTop;
     this.showLink();
+    this.sayGone(false);
     list.style.display = last ? "" : "none";
     if (!last) { this.end.textContent = "Run to make the cards."; return; }
     const shown = this.isWhole ? lines : lines.slice(0, MOST_LINES), more = el("button", "itl-card-btn", `Show all ${lines.length}`);

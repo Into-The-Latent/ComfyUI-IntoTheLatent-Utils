@@ -409,6 +409,17 @@ def test_the_report_says_which_layout_and_which_pictures_the_run_had(out_dir):
     assert page["layout"] != card_stamp({"layout": starter})
 
 
+def test_the_report_of_one_card_names_the_stamps_and_files_of_the_whole_deck(out_dir):
+    from nodes.card_core import card_stamp
+    whole = told(compose(**QUIZ_RUN, deck=deck3()))
+    assert "stamps" not in whole and "files" not in whole                 # its lines say the same
+    one = told(compose(**QUIZ_RUN, deck=deck3(), make="only the chosen card", card_number=3, edge="with bleed"))
+    assert one["stamps"] == [card_stamp(card) for card in json.loads(deck3())["cards"]] == [c["stamp"] for c in whole["cards"]]
+    assert one["files"] == ["014_bleed.png", "027_bleed.png", "027-2_bleed.png"] and one["cards"][0]["file"] == one["files"][2]
+    alone = json.dumps({"cards": json.loads(deck3())["cards"][:1]})
+    assert "stamps" not in told(compose(**QUIZ_RUN, deck=alone, make="only the chosen card"))      # all cards there are
+
+
 def test_the_report_for_the_page_stays_small(out_dir):
     rows = "|".join("abcd")
     card = {"name": "n" * 500, "art": "a" * 400, "attacks": "\n".join([rows] * 3), "cost": "".join(f"{{no{i}}}" for i in range(40))}

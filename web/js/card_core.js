@@ -1108,6 +1108,21 @@ export function picturesStamp(pictures) {
   return cardStamp(card);
 }
 
+/**
+ * The lines of the report list after a run, [{ index, label, file, stamp, warnings }] in the order of the deck. `before` is what the list
+ * showed until now, { folder, cards }, or null. A run of all cards replaces them. One of fewer cards tells the stamp and the file name of
+ * every card of the deck, and a line of before stays for the card that is still the same and still has this file in this folder.
+ */
+export function linesAfter(before, { folder, cards, stamps, files }) {
+  if (!stamps) return cards;
+  const made = new Map(cards.map((line) => [line.index, line]));
+  const old = new Map((before?.folder === folder ? before.cards : []).map((line) => [line.file, line]));
+  return stamps.flatMap((stamp, index) => {
+    const kept = old.get(files[index]), line = made.get(index) ?? (kept?.stamp === stamp ? kept : null);
+    return line ? [{ ...line, index }] : [];
+  });
+}
+
 // The check is made of the warnings of the drawing (drawCard, or the report of a run), and is for the page alone. By the name of
 // its count: the kind of a warning and the word a card carries for it, in the order the words stand in. A warning of another
 // kind says its own message.

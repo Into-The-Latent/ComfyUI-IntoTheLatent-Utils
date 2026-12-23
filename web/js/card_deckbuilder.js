@@ -1105,14 +1105,10 @@ class DeckEditor {
     box.classList.toggle("warn", reasons.length > 0);
   }
 
-  /** Choose a card that a report speaks of, and bring it into sight. It may have been moved or changed since. */
+  /** Choose a card that a report speaks of, and bring it into sight. It may have been moved since; changed or removed, it is not that card any more. */
   showCard(index, stamp) {
-    const { cards } = this, isIt = (card) => C.cardStamp(card) === stamp;
-    const moved = cards[index] && isIt(cards[index]) ? index : cards.findIndex(isIt), at = moved < 0 ? index : moved;
-    if (!cards[at]) {
-      this.status.say("That card is not in the deck any more.", "warn");
-      return false;
-    }
+    const { cards } = this, isIt = (card) => C.cardStamp(card) === stamp, at = cards[index] && isIt(cards[index]) ? index : cards.findIndex(isIt);
+    if (at < 0) return false;
     if (!this.found.includes(at)) {
       this.search.value = this.filter = "";
       this.drawCheck();

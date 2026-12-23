@@ -1335,6 +1335,22 @@ t("the stamp of the picture lists", () => {
   }
 });
 
+t("the lines of the report after a run", () => {
+  const line = (index, stamp, file, label = stamp) => ({ index, stamp, file, label, warnings: [] });
+  const before = { folder: "cards", cards: [line(0, "s1", "1.png"), line(1, "s2", "2.png"), line(2, "s3", "3.png")] };
+  const one = (made, stamps, files, folder = "cards") => ({ folder, cards: made, stamps, files });
+  const said = (report, old = before) => C.linesAfter(old, report).map(({ index, stamp, file }) => `${index} ${stamp} ${file}`);
+  assert.deepEqual(said({ folder: "cards", cards: [line(0, "n1", "1.png")] }), ["0 n1 1.png"]);                       // a run of all cards
+  assert.deepEqual(said(one([line(1, "n2", "2.png")], ["s1", "n2", "s3"], ["1.png", "2.png", "3.png"])), ["0 s1 1.png", "1 n2 2.png", "2 s3 3.png"]);
+  assert.deepEqual(said(one([line(0, "b1", "b1.png")], ["b1", "b2", "b3"], ["b1.png", "b2.png", "b3.png"])), ["0 b1 b1.png"]);  // another deck in the same folder
+  assert.deepEqual(said(one([line(1, "n2", "2.png")], ["s1", "n2", "s3"], ["1.png", "2.png", "3.png"], "other")), ["1 n2 2.png"]);
+  // the first card was removed: the others stand one place further up, and no line is there twice
+  assert.deepEqual(said(one([line(0, "s2", "2.png")], ["s2", "s3"], ["2.png", "3.png"])), ["0 s2 2.png", "1 s3 3.png"]);
+  // a card that was changed since, and one whose file has another name now
+  assert.deepEqual(said(one([line(0, "s1", "1.png")], ["s1", "x2", "s3"], ["1.png", "2.png", "3-2.png"])), ["0 s1 1.png"]);
+  assert.deepEqual(said(one([line(1, "s2", "2.png")], ["s1", "s2"], ["1.png", "2.png"]), null), ["1 s2 2.png"]);          // no run before
+});
+
 t("the reasons of a card, from the warnings of its drawing", () => {
   const reasons = (...found) => C.cardReasons(found.map(([kind, message = "m"]) => ({ field: "f", kind, message })));
   assert.deepEqual(reasons(), []);
