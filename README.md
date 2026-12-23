@@ -634,7 +634,7 @@ line. Wire `deck` into the ITL Card Composer.
 - **Delete and Backspace** never remove the node while you work in it: in a text they delete letters, and on a list of
   values they choose "(none)". To remove the node, click its title first, or use its menu.
 
-How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column is a picker, see
+[Buttons](#bold-italic-icons-and-costs) write bold, italic and icons into a text, and a cost is clicked together. A picture column is a picker, see
 [Pictures from folders](#pictures-from-folders), and [Place](#place-a-picture-in-its-box) moves its picture in the box.
 
 | Input | What it does |
@@ -646,6 +646,37 @@ How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-i
 |---|---|
 | `deck` | The deck as JSON, for the ITL Card Composer. |
 | `count` | The number of cards. |
+
+#### Bold, italic, icons and costs
+
+A card's text is written with marks. You do not have to know them: buttons and lists write them for you.
+
+![The buttons over a text box, and the palette of a cost](assets/CardMaker-writing.jpg)
+
+- **B** and **I** over a text box make the marked words bold or italic, and plain again when you press once more. With nothing marked they
+  write the marks and put the cursor between them. **Ctrl+B** and **Ctrl+I** do the same. A word is bold or italic, not both: I on
+  bold words makes them italic.
+- **The icons** beside them write an icon at the cursor, and so do the numbers **1**, **2**, **3** and **X**. They are the pictures of the deck's
+  [icons folder](#pictures-from-folders) and the samples of the pack. With more than ten, **more** opens all of them with a search.
+- **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line.
+- **A cost** shows beside its name as small icons, as it will stand on the card; an icon that does not exist is a red disc. A click into the
+  field opens a palette with every icon, the numbers 0 to 5 and X, and **⌫**, which takes the last one away.
+- **Type `{`** in a text box or a cost, and a list of the names opens. It narrows as you type, also by a part of a name. Enter or Tab takes
+  the marked one, the arrow keys mark another, a click takes that one, and Escape closes the list.
+- In **Table** the buttons stand once above the table and act on the text box you clicked last.
+- Ctrl+Z in the text box takes back what a button wrote.
+
+For those who type the marks:
+
+| You type | You get |
+|---|---|
+| `**bold**` | bold words |
+| `*italic*` | italic words; a whole line of them is flavour text |
+| `{ember}` | the icon of that name |
+| `{3}`, `{X}` | a number on a disc; any number works, `{12}` too |
+
+Stars that are not meant as marks (`2*3`) can stand in the way of the buttons. Then the text stays as it is and the node says so. More about the
+marks is told [below](#how-text-is-written).
 
 #### Pictures from folders
 
