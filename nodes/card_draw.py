@@ -94,8 +94,11 @@ class Fonts:
 
     def run_font(self, role, kind, px, weight=None):
         """The font of a run: ``bold`` at weight 700 or the field's own if that is larger, ``italic`` from the
-        italic file, ``both`` from the italic file at the weight of bold, ``text`` as it is."""
+        italic file, ``both`` from the italic file at the weight of bold, ``text`` as it is. A role without an italic
+        file draws ``both`` as ``bold``: it can have a bold file."""
         weight = weight or REGULAR_WEIGHT
+        if kind == "both" and not self.has_italic(role):
+            kind = "bold"
         if kind in ("bold", "both"):
             weight = max(BOLD_WEIGHT, weight)
         return self.get(role, px, weight, italic=kind in ("italic", "both"))

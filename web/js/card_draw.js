@@ -170,10 +170,11 @@ class Draft {
   }
 
   // The family and the weight of a run: bold words have at least 700, italic ones their own file, and words that are both have both.
+  // A role without an italic file draws these as bold ones: it can have a bold file.
   face(role, kind, weight) {
     let w = weight || REGULAR_WEIGHT;
     if (kind === "bold" || kind === "both") w = Math.max(BOLD_WEIGHT, w);
-    const italic = kind === "italic" || kind === "both", problem = missingFont(this.layout, role, italic, w);
+    const italic = kind === "italic" || (kind === "both" && Boolean(this.layout.fonts[role]?.italic)), problem = missingFont(this.layout, role, italic, w);
     if (problem) this.warn("font", problem);
     return [fontFamily(this.layout, role, italic, w), w];
   }
