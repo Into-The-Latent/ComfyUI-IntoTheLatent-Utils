@@ -239,10 +239,11 @@ class Sketch {
     // What comes from a muted node is nothing, as if no wire were there. A bypassed one hands on what comes into itself.
     const isThere = (name) => isLinked(node, name) && sourceBehind(node, name)?.mode !== NEVER, isPassed = (name) => sourceBehind(node, name)?.mode === BYPASS;
     const deck = isThere("deck") && !isPassed("deck") ? deckbuilderOf(node)?._cardDeck ?? null : null, isDeckHidden = isThere("deck") && !deck;
-    const unseen = reason || (isDeckHidden ? "the deck wired into this node cannot be seen from here" : isPassed("back") ? "the node wired into back is bypassed" : "");
+    // A bypassed node at `back` counts as none, as a muted one: a Load Image hands nothing on. The back never changes the number of pages.
+    const unseen = reason || (isDeckHidden ? "the deck wired into this node cannot be seen from here" : "");
     const isEdgeWired = isLinked(composer, "edge");
     const from = { size: layoutNode?._cardLayout?.size ?? null, wrong, made: unseen ? null : made, reason: unseen, isEdgeWired, isDeckHidden,
-      hasBleed: !isEdgeWired && widgetOf(composer, "edge")?.value === WITH_BLEED, hasBack: isThere("back"), isLayoutLinked: isLinked(node, "layout"), values,
+      hasBleed: !isEdgeWired && widgetOf(composer, "edge")?.value === WITH_BLEED, hasBack: isThere("back") && !isPassed("back"), isLayoutLinked: isLinked(node, "layout"), values,
       linked: [...INPUTS, "card_file_name"].filter((name) => isLinked(node, name)), deckName: deck?.name ?? "" };
     const copies = deck?.cards.map((card) => C.cellText(card, "copies")) ?? null, look = JSON.stringify([from, copies]);
     if (look === this.look) return;
