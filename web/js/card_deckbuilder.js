@@ -265,9 +265,12 @@ export function composersBehind(node, { resting = false } = {}) {
   });
 }
 
-/** The picture columns that a wire into a Composer fills, in every run of the deck of this node. */
-const wiredColumns = (node) => C.wiredByAll(composersBehind(node)
-  .map((composer) => C.WIRED_COLUMNS.filter((name) => composer.inputs?.some((i) => i.name === name && i.link != null))));
+/**
+ * The picture columns that a wire into a Composer fills, in every run of the deck of this node. A wire from a node that is muted or
+ * bypassed does not count: a run may get no picture through it.
+ */
+const wiredColumns = (node) => C.wiredByAll(composersBehind(node).map((composer) => C.WIRED_COLUMNS.filter((name) =>
+  composer.inputs?.some((i) => i.name === name && i.link != null) && ![NEVER, BYPASS].includes(sourceOf(composer, name)?.mode))));
 
 /** Whether a wire says which cards a Composer makes: what its widgets hold, or give in their place, does not count then. */
 const isMadeByWire = (composer) => Boolean(composer.inputs?.some((i) => ["make", "card_number"].includes(i.name) && i.link != null));
@@ -889,7 +892,7 @@ class DeckEditor {
     this.columns = columns.map((name) => ({ name, kind: C.cellKind(layout, name), marks: C.cellMarks(layout, name), choices: C.choices(layout, name) }));
     this.artColumn = C.artColumns(layout)[0] ?? null;       // the one a card shows at the start of its line
     this.canPlace = C.placeFields(layout).length > 0;       // whether a card has a picture that can be placed
-    const look = JSON.stringify([this.view, this.columns, this.artColumn, this.canPlace]);
+    const look = JSON.stringify([this.view, this.columns, this.artColumn, this.canPlace, this.drawnWith.wired]);      // a picture cell names the wire
     if (look !== this.look) this.blocks.clear();            // the cards have to be built anew
     this.look = look;
     for (const [view, button] of Object.entries(this.viewButtons)) button.classList.toggle("on", view === this.view);
@@ -1055,10 +1058,13 @@ class DeckEditor {
     this.drawFoot();
   }
 
-  /** The card of the list that has the focus, in a text, on a button or on a dropdown, or null. */
+  /**
+   * The card of the list that someone works on, or null: the panel that is open hangs on one of its buttons, or it has the focus, in a
+   * text, on a button or on a dropdown. A panel changes the card while the focus is in the panel.
+   */
   workedCard() {
-    const at = document.activeElement;
-    return this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null;
+    const cardOf = (at) => (at && this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null);
+    return cardOf(this.panel?.anchor) ?? cardOf(document.activeElement);
   }
 
   /**
@@ -1109,7 +1115,10 @@ class DeckEditor {
     // One card alone says too little of the time a deck takes: with it the estimate jumped after every "Make this card".
     if (report.cards.length > 1 && report.seconds > 0) check.secondsPerCard = report.seconds / report.cards.length;
     checks.keep(this.node, check);
+    const wires = this.drawnWith.wired.join();
     this.takeStamps();
+    // A node in front of the Composer that was muted or woken changes the wires without a word to this node: it is seen here.
+    if (this.drawnWith.wired.join() !== wires) { this.redraw(); return; }
     this.drawDraft();
     this.countAgain();
   }
@@ -1493,10 +1502,12 @@ class DeckEditor {
     button.append(small, words);
     button.itlShow = () => {
       const value = C.cellText(card, name), wanted = C.strip(value), url = this.pictureOf(card, name);
+      const isWired = this.drawnWith.wired.includes(name);  // then a run takes the picture of the wire, whatever the card names
       button.value = value;
       setThumb(small, url);
       button.classList.toggle("none", !wanted);
-      words.replaceChildren(wanted ? C.quoted(value) : "(no picture)", ...(wanted && !url ? [el("i", "", `not in the ${folderWord(name)} folder`)] : []));
+      words.replaceChildren(wanted ? C.quoted(value) : isWired ? "(through the wire)" : "(no picture)",
+        ...(wanted && isWired ? [el("i", "", "the wire comes first")] : wanted && !url ? [el("i", "", `not in the ${folderWord(name)} folder`)] : []));
     };
     button.itlShow();
     return button;
@@ -1505,7 +1516,7 @@ class DeckEditor {
   /** The picture at the start of a card, of the first column that is no frame. */
   cardThumb(card) {
     const box = thumb(null);
-    box.itlShow = () => setThumb(box, this.pictureOf(card, this.artColumn), "no picture");
+    box.itlShow = () => setThumb(box, this.pictureOf(card, this.artColumn), this.drawnWith.wired.includes(this.artColumn) ? "wire" : "no picture");
     box.itlShow();
     return box;
   }

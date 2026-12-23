@@ -645,6 +645,13 @@ Decided: **a column that a wire into the Composer fills needs no picture in the 
 
 Known and left: a Composer in another graph than the Deckbuilder (a subgraph), or one behind a reroute whose wire is cut, is seen only at the next change in the Deckbuilder. What the Layout node shows as its sample stays as it is.
 
+**Added after the build (2026-12-23), from the builder's open points; all in `web/js/card_deckbuilder.js`:**
+
+- **A wire from a node that is muted or bypassed does not count** (`wiredColumns`). Reason: the link is still there, but a run gets no picture through a muted node, so the page said "every card has its pictures" while the run's own report said "no picture". A bypassed node may hand a picture on or not; the page does not follow that, so it does not count either. Nothing tells the page when a node is muted: `takeReport` looks at the wires again and draws the node anew when they are others, and every change in the deck looks too.
+- **A card stays in the list while a panel hangs on one of its buttons** (`workedCard` asks the open panel's button first). Reason: "Reset" in the placing panel draws the whole list, the focus was in the panel, and the card that had been put right left the list with the panel.
+- **A picture cell names the wire:** `(through the wire)` in place of `(no picture)`, `the wire comes first` behind a name, and `wire` in the small picture of the card. The wires are part of the look of the cards, so the cards are built anew when a wire comes or goes.
+- The builder's `countAgain()`: `takeReport` and `showAgain` count at once only when no pass tells and the look is not new; else the pass that is on its way takes it in.
+
 #### Part D: copies that were made again
 
 - [ ] **D1: `showAgain()` forgets what the runs said** (`check.run.clear()`, `checks.keep`), and calls `judgedAll()` when no pass tells (`progress === null`). Reason: a run said "no picture" of a card whose copy was gone from ComfyUI's input folder; "Read the folder again" made the copy again, and the card stayed yellow "checked by the last run", because the lists and so the stamp were the same.
