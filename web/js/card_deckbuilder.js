@@ -1111,8 +1111,11 @@ class DeckEditor {
     checks.keep(this.node, check);
     this.takeStamps();
     this.drawDraft();
-    if (this.progress === null && !this.isLookNew) this.judgedAll();         // else the pass that runs, or is to come, takes it in at its end
+    this.countAgain();
   }
+
+  /** What the runs said is another now. A pass that tells how far it is, or one that is still to come for a new look, takes it in at its end. */
+  countAgain() { if (this.progress === null && !this.isLookNew) this.judgedAll(); }
 
   /** The chips over the list. One stays the same element as long as it is there: it may be pressed while the check goes on. */
   drawCheck() {
@@ -1256,8 +1259,13 @@ class DeckEditor {
     if (isMissing) this.drawFolders();
   }
 
-  /** Copies are there again: their addresses are the same, so the pictures that show them are loaded anew. */
+  /**
+   * Copies are there again: their addresses are the same, so the pictures that show them are loaded anew. The lists are the same too, so
+   * what a run said while the copies were gone would still count: it is forgotten.
+   */
   showAgain() {
+    this.check.run.clear();
+    checks.keep(this.node, this.check);
     for (const block of this.blocks.values()) for (const box of block.querySelectorAll(".itl-card-deck-thumb,.itl-card-deck-cost")) box.itlShows = null;
     this.foldersLook = "";
     this.known = null;                                      // the icons in the buttons too
@@ -1265,6 +1273,7 @@ class DeckEditor {
     this.showCells();
     this.drawDraft();
     this.showSample();
+    this.countAgain();
   }
 
   /**
