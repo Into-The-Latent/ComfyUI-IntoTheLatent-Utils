@@ -574,3 +574,30 @@ def test_a_picture_too_large_to_open_does_not_stop_the_run(tmp_path, monkeypatch
     monkeypatch.setattr(D.ImageOps, "exif_transpose", broken)
     warnings = draw(tiny([{**FULL, "takes": "art"}]), {"art": "big"}, pictures=pictures)[1]
     assert [w["message"] for w in warnings] == ['"big" in the art folder cannot be read as a picture']
+
+
+def test_no_kind_of_damaged_file_stops_the_run(tmp_path, monkeypatch):
+    parts = {}
+    for column in ("art", "icons"):
+        folder = tmp_path / "itl_cards" / "d" / column
+        folder.mkdir(parents=True)
+        Image.new("RGB", (40, 40)).save(folder / "bad.png")
+        parts[column] = _part(f"itl_cards/d/{column}", "bad.png")
+    whole = Image.open
+
+    def damaged(path, *args, **kw):                         # what Pillow raises for some damaged AVIF files, and what no one foresees
+        if str(path).endswith("bad.png"):
+            raise error
+        return whole(path, *args, **kw)
+    monkeypatch.setattr(Image, "open", damaged)
+    lay = tiny([{**FULL, "takes": "art", "box": [0, 0, 1, 0.5]}, {"kind": "icons", "takes": "cost", "box": [0, 0.5, 1, 0.5]}])
+    for error in (RuntimeError("Failed to decode image: Truncated data"), KeyError("x"), ZeroDivisionError(), MemoryError()):
+        pictures = D.Pictures(folders=D.folders_of({"pictures": parts}, str(tmp_path)), samples_dir=SAMPLES)
+        img, warnings = draw(lay, {"art": "bad", "cost": "{bad}{ember}"}, pictures=pictures)
+        assert img.size == (100, 100) and [(w["field"], w["message"]) for w in warnings] == [
+            ("art", '"bad" in the art folder cannot be read as a picture'), ("cost", '"bad" in the icons folder cannot be read as a picture')]
+    # A sample of the pack is no user's file: what is wrong with it is not kept quiet.
+    (tmp_path / "samples" / "art").mkdir(parents=True)
+    (tmp_path / "samples" / "art" / "bad.png").write_bytes(b"")
+    with pytest.raises(MemoryError):
+        draw(lay, {"art": "bad"}, pictures=D.Pictures(samples_dir=str(tmp_path / "samples")))

@@ -184,7 +184,7 @@ class Pictures:
             raise PictureProblem(f'the copy of "{name}" is missing in ComfyUI\'s input folder')
         try:
             return _open_picture(path)
-        except ValueError as e:
+        except Exception as e:                              # Pillow raises errors of many kinds for damaged files
             word = {"frame": "frames", "icons": "icons"}.get(column, "art")
             raise PictureProblem(f'"{name}" in the {word} folder cannot be read as a picture') from e
 
