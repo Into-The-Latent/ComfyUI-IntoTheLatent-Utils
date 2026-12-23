@@ -367,3 +367,20 @@ Reason: with a layout that has the picture columns `art` and `art_place`, the se
 - [ ] **G3: A comment on pull request 37** with what this task changed, the table of A5, the test output, and what was left. No new pull request, no merge.
 
 **Known and left:** Python takes up to about one second per card for a text built to be slow (4,000 characters of `**a ` repeated, the most a field shows): the pattern for marks, settled in plan 01, is at fault, and a run can be stopped between two cards. The Layout node's sample card follows a drag after a rest of 150 ms, the draft beside the panel at once. When there is no room below, the panel opens upwards and can cover the draft. The panel's page code has no automated test beyond the functions of C7. A real touchpad, a touchscreen and a real Firefox were not tried.
+
+---
+
+### Task 6: Where plan 11 ended (done)
+
+Written on 2026-12-23, for the record. Nothing here is left to do.
+
+- **Tasks 1 to 4** were built in four commits (`59b01e0` to `59a9b06`), **Task 5** in six (`736f7a7` to `52cc1a9`).
+- **One review.** It found the numbers, the drawing and the undo steps sound, and confirmed a defect in older code: a text with a long run of blanks froze the page. Its fix (Task 5, Part A) changed how every text is trimmed in the browser; the old file and the new one give the same result on 25,000 random texts for each of 26 functions (the builder's run) and on 20,000 for each of 18 (my own). The readers that took 10 to 60 s on 100,000 characters take a few milliseconds.
+- **No second review.** The change that could have broken something old is the trimming, and that was compared against the old code on random texts by two parties; the rest of Task 5 is small and was checked in the browser.
+- **Changed by me after the builder's round,** in `74af056`:
+  - A layout has at most 50 font roles, and a role's name and the names of its files have at most 200 characters. A file name of thousands of brackets froze the Layout editor (a pattern in `web/js/card_layout.js`); with 200 characters that pattern takes a tenth of a millisecond.
+  - Three lines of the wheel are one notch. With 16 px a line, a browser that counts in lines needed two notches for one step of the zoom.
+- **Checked at the end:** `python -m pytest -q` 860 passed, 8 skipped; all eight `tests/js/*.check.mjs` pass (card_core 77); 25 passed inside ComfyUI. The sample cards are pixel for pixel as before (84 by the builder, 526 by the reviewer).
+- **In the browser:** every check ran without a window.
+- **Not checked by anyone:** a real touchpad, a touchscreen, a real Firefox.
+- What the later plans need from this one is in the shared file, under "Plan 11".
