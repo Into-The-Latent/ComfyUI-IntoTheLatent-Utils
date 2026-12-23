@@ -83,6 +83,7 @@ const PRINT_NUMBERS = { paper_width_mm: [210, 20, 2000], paper_height_mm: [297, 
 const MOST_ON_SHEETS = 20000;           // cards on the pages of one run, with their copies
 const MARK_AWAY = 0.5;                  // mm from the cards to a mark at the page edge
 const LEAST_MARK = 0.5;                 // mm: a shorter rest of such a mark is dropped
+const SAID_MARK = 1;                    // mm: a mark at the page edge that is shorter than this is worth a word
 const COPIES = /^[0-9]{1,3}$/;
 const MOST_COPY_NOTES = 20;             // about cards whose copies are no number; the rest is counted
 
@@ -1255,8 +1256,6 @@ export function cutMarks(grid, cardW, cardH, kind, lengthMm, widthMm, margin, bl
 }
 
 /** Whether a mark at the page edge has less room than its length, on any side. */
-const SAID_MARK = 1;                    // mm: a mark at the page edge that is shorter than this is worth a word
-
 export function shortMarks(grid, lengthMm, margin, bleed = 0) {
   const length = printNumber("mark_length_mm", lengthMm);
   return edgeRooms(grid, margin, bleed).some(([from, to]) => to - from < length - 1e-9);
@@ -1295,6 +1294,24 @@ export const expandCopies = (cards, column = "copies") => guarded(() => {
       + "Print fewer copies, or fewer cards at a time.");
   }
   return [counts.flatMap((count, i) => Array(count).fill(i)), notes];
+});
+
+/**
+ * [order, notes]: which picture of a batch of `count` goes where on the sheets, as places in the batch. `cards` are those of the deck, or
+ * null without one. Copies count only when the batch has a picture for every card of it.
+ */
+export const sheetOrder = (count, cards) => guarded(() => {
+  const once = Array.from({ length: count }, (_, i) => i);
+  if (cards === null) return [once, []];
+  const inDeck = cards.length;
+  if (count === inDeck) {
+    const copies = expandCopies(cards);
+    if (copies.ok === false) throw new Refused(copies.error);
+    if (!copies[0].length) throw new Refused("There is nothing to print: the column copies of every card says 0.");
+    return copies;
+  }
+  return [once, [count < inDeck ? `The sheet holds ${count} of ${inDeck} cards.`
+    : `There are ${count} pictures in cards, but the deck has ${inDeck} card${inDeck === 1 ? "" : "s"}: each picture is printed once.`]];
 });
 
 /** The places of the first `count` backs of a page: in the rows of their cards, with the columns counted from the right. */

@@ -99,6 +99,7 @@ PRINT_NUMBERS = {"paper_width_mm": (210, 20, 2000), "paper_height_mm": (297, 20,
 MOST_ON_SHEETS = 20_000     # cards on the pages of one run, with their copies
 _MARK_AWAY = 0.5            # mm from the cards to a mark at the page edge
 _LEAST_MARK = 0.5           # mm: a shorter rest of such a mark is dropped
+_SAID_MARK = 1.0            # mm: a mark at the page edge that is shorter than this is worth a word
 _COPIES = re.compile(r"[0-9]{1,3}")
 
 _COLUMN = re.compile(r"\[([^\[\]]+)\]")
@@ -1242,9 +1243,6 @@ def cut_marks(grid, card_w, card_h, kind, length, width, margin, bleed=0):
     return []
 
 
-_SAID_MARK = 1.0            # mm: a mark at the page edge that is shorter than this is worth a word
-
-
 def short_marks(grid, length, margin, bleed=0):
     """Whether a mark at the page edge has less room than its length, on any side."""
     length = print_number("mark_length_mm", length)
@@ -1285,6 +1283,25 @@ def expand_copies(cards, column="copies"):
         raise ValueError(f"{sum(counts):,} cards on the sheets are more than the {MOST_ON_SHEETS:,} one run can lay out. "
                          "Print fewer copies, or fewer cards at a time.")
     return [i for i, count in enumerate(counts) for _ in range(count)], notes
+
+
+def sheet_order(count, cards):
+    """``(order, notes)``: which picture of a batch of ``count`` goes where on the sheets, as places in the batch.
+
+    ``cards`` are those of the deck, or ``None`` without one. Copies count only when the batch has a picture for every card of it.
+    """
+    if cards is None:
+        return list(range(count)), []
+    in_deck = len(cards)
+    if count == in_deck:
+        order, notes = expand_copies(cards)
+        if not order:
+            raise ValueError("There is nothing to print: the column copies of every card says 0.")
+        return order, notes
+    note = (f"The sheet holds {count} of {in_deck} cards." if count < in_deck else
+            f"There are {count} pictures in cards, but the deck has {in_deck} card{'' if in_deck == 1 else 's'}: each picture is "
+            "printed once.")
+    return list(range(count)), [note]
 
 
 def mirror_places(grid, count):

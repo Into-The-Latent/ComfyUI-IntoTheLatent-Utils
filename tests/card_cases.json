@@ -710,7 +710,8 @@
     {"paper": [297, 420], "card": [63.5, 88.9], "gap": 3, "margin": 5, "cols": 6, "rows": 3, "landscape": true},
     {"paper": [210, 297], "card": [70, 120], "gap": 3, "margin": 5, "cols": 2, "rows": 2, "landscape": false},
     {"paper": [210, 297], "card": [88.9, 63.5], "gap": 3, "margin": 5, "cols": 3, "rows": 3, "landscape": true},
-    {"paper": [210, 297], "card": [70, 99], "gap": 0, "margin": 0, "cols": 3, "rows": 3, "landscape": false}
+    {"paper": [210, 297], "card": [70, 99], "gap": 0, "margin": 0, "cols": 3, "rows": 3, "landscape": false},
+    {"paper": [210, 297], "card": [49.85, 88.9], "gap": 0.2, "margin": 5, "cols": 4, "rows": 3, "landscape": false}
   ],
   "cut_marks": [
     {"gap": 3, "margin": 5, "kind": 0, "length": 3, "bleed": 0, "count": 24, "short": true, "has": [[6.625, 8.65, 0.25, 3], [5, 12.025, 1.25, 0.25]]},
@@ -729,5 +730,16 @@
     [["0"], [], []],
     [[3, 2.0, "007"], [0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2], []],
     [["1000", "\u00a01\t", "\u0662", "1\n", true], [0, 1, 2, 3, 4], ["card 1: \"1000\"", "card 3: \"\u0662\"", "card 4: \"1\n\"", "card 5: \"true\""]]
+  ],
+  "sheet_order": [
+    {"count": 3, "copies": ["3", "", "0"], "order": [0, 0, 0, 1], "notes": []},
+    {"count": 2, "copies": ["x", "2"], "order": [0, 1, 1], "notes": ["card 1: \"x\" is no number of copies, it is printed once"]},
+    {"count": 1, "copies": ["3"], "order": [0, 0, 0], "notes": []},
+    {"count": 1, "copies": ["5", "", "x"], "order": [0], "notes": ["The sheet holds 1 of 3 cards."]},
+    {"count": 5, "copies": ["9", "9"], "order": [0, 1, 2, 3, 4], "notes": ["There are 5 pictures in cards, but the deck has 2 cards: each picture is printed once."]},
+    {"count": 2, "copies": ["9"], "order": [0, 1], "notes": ["There are 2 pictures in cards, but the deck has 1 card: each picture is printed once."]},
+    {"count": 3, "copies": null, "order": [0, 1, 2], "notes": []},
+    {"count": 2, "copies": ["0", "0"], "error": "There is nothing to print: the column copies of every card says 0."},
+    {"count": 1, "copies": ["0", "0"], "order": [0], "notes": ["The sheet holds 1 of 2 cards."]}
   ]
 }

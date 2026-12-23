@@ -26,8 +26,8 @@ import folder_paths
 from comfy_api.latest import io, ui
 
 from .card_core import (CUSTOM_PAPER, DEFAULT_FILE_NAME, MAKE, MARK_KINDS, MOST_PATTERN, PAPERS, PRINT_NUMBERS, card_file_names,
-                        card_label, card_px, card_stamp, clean_name, expand_copies, folder_name, grid_note, marks_note, page_count,
-                        paper_size, parse_colour, pictures_stamp, print_grid, print_number, read_deck, read_layout, select_cards,
+                        card_label, card_px, card_stamp, clean_name, folder_name, grid_note, marks_note, page_count, paper_size,
+                        parse_colour, pictures_stamp, print_grid, print_number, read_deck, read_layout, select_cards, sheet_order,
                         slug, write_deck)
 from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, report_lines
 from .card_print import PdfWriter, back_name, build_pages, card_kind, page_px, save_picture, save_single_cards
@@ -431,22 +431,6 @@ def _read_wired(read, text, name, what):
         raise ValueError(f"The text wired into {name} is no {what}: {e}") from e
 
 
-def _sheet_order(count, deck):
-    """Which card of the batch goes where on the sheets, as places in the batch, and notes. Copies count only when the batch is the deck."""
-    if deck is None:
-        return list(range(count)), []
-    in_deck = len(deck["cards"])
-    if count == in_deck:
-        order, notes = expand_copies(deck["cards"])
-        if not order:
-            raise ValueError("There is nothing to print: the column copies of every card says 0.")
-        return order, notes
-    note = (f"The sheet holds {count} of {in_deck} cards." if count < in_deck else
-            f"There are {count} pictures in cards, but the deck has {in_deck} card{'' if in_deck == 1 else 's'}: each picture is "
-            "printed once.")
-    return list(range(count)), [note]
-
-
 def _single_names(pattern, count, deck, has_bleed, has_back):
     """The file names of the single cards, and notes: named by the deck as ITL Card Composer does it, or numbered."""
     if deck and len(deck["cards"]) == count:
@@ -550,7 +534,7 @@ millimetre between front and back; cards with bleed forgive that.""",
             raise ValueError("mark_colour is no colour: write it as #rrggbb, for example #000000.") from e
         card_size = cards.shape[2], cards.shape[1]
         dpi, has_bleed = card_kind(card_size, lay)
-        order, notes = _sheet_order(count, deck)
+        order, notes = sheet_order(count, deck["cards"] if deck else None)
         margin, length = print_number("margin_mm", margin_mm), print_number("mark_length_mm", mark_length_mm)
         gap, gap_note = grid_note(lay, has_bleed, print_number("gap_mm", gap_mm))
         page_size = paper_size(paper, paper_width_mm, paper_height_mm)

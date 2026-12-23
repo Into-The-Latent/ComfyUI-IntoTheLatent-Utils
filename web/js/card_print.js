@@ -30,6 +30,8 @@ const MOST_NOTES = 4;                   // of the sketch; a run says all of them
 const MOST_FILES = 300;                 // lines that are built at once
 const INPUTS = ["paper", "paper_width_mm", "paper_height_mm", "margin_mm", "gap_mm", "cut_marks", "mark_length_mm", "mark_width_mm", "mark_colour",
   "backs", "save_pdf", "save_pages", "save_cards", "file_name"];              // what the sketch and its words are made from
+const PLACES = ["file_name", "card_file_name"];         // of the files: the sketch itself does not show them
+const MAKING = "The print sheet is being made.";
 const WITH_BACKS = "a back page after each page", WITH_BLEED = "with bleed";
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -53,28 +55,28 @@ const failed = (result) => result.ok === false;
 
 // ---------- the sketch of a page ----------
 /**
- * What the sketch shows, worked out from the values of the inputs and from what is wired, or { missing } with a sentence. `cards` is what
- * lies on the sheets: the place of each card in the deck, or null when the number of cards is not known.
+ * What the sketch shows, worked out from the values of the inputs and from what is wired, or { missing } with a sentence. `made` has the
+ * number of every picture that comes into `cards`, as the Composer counts the cards of its deck (null for one that is not known); it is null
+ * when their count is not known. `deck` are the cards of the deck wired into the node, or null. `cards` of the plan is what lies on the
+ * sheets: the numbers of the cards, or null.
  */
-function planOf({ size, deck, chosen, hasBleed, hasBack, isLayoutLinked, values: v }) {
+function planOf({ size, wrong, made, deck, hasBleed, hasBack, isLayoutLinked, values: v }) {
   if (!size) {
     return { missing: isLayoutLinked ? "The layout behind this wire cannot be seen from here, so there is no sketch. A run works all the same."
       : "Wire the ITL Card Layout into layout to see a page here." };
   }
+  if (wrong) return { missing: wrong };
   const { width_mm: cardW, height_mm: cardH, bleed_mm } = size, bleed = hasBleed ? bleed_mm : 0, notes = [];
   const gap = C.gridNote({ size }, hasBleed, C.printNumber("gap_mm", v.gap_mm));
   if (failed(gap)) return { missing: gap.error };
   const grid = C.printGrid(...C.paperSize(v.paper, v.paper_width_mm, v.paper_height_mm), cardW, cardH, gap[0], v.margin_mm);
   if (failed(grid)) return { missing: grid.error };
   let cards = null;
-  if (deck && chosen !== null) {
-    cards = [chosen];
-    if (deck.length > 1) notes.push(`The sheet holds 1 of ${deck.length} cards.`);
-  } else if (deck) {
-    const copies = C.expandCopies(deck);
-    if (failed(copies)) return { missing: copies.error };
-    cards = copies[0];
-    notes.push(...copies[1]);
+  if (made) {
+    const order = C.sheetOrder(made.length, deck);
+    if (failed(order)) return { missing: order.error };
+    cards = order[0].map((i) => made[i]);
+    notes.push(...order[1]);
   }
   const colour = C.parseColour(v.mark_colour);
   notes.push(...[gap[1], C.marksNote(grid, v.cut_marks, v.mark_length_mm, v.margin_mm, bleed),
@@ -117,9 +119,9 @@ function drawPage({ grid, cardW, cardH, bleed, margin, marks, colour }, numbers,
   places.forEach(([x, y], i) => {
     if (bleed) page.append(box([x - bleed, y - bleed, cardW + 2 * bleed, cardH + 2 * bleed], { fill: isBack ? "#ebe6f2" : "#eef0f4", class: "bleed" }));
     page.append(box([x, y, cardW, cardH], { ...look, class: "card" }));
-    if (!numbers) return;
+    if (numbers?.[i] == null) return;
     page.append(shape("text", { x: x + cardW / 2, y: y + cardH / 2, "font-size": Math.min(cardW, cardH) * 0.32, "text-anchor": "middle",
-      "dominant-baseline": "central", fill: "#4a5160", "font-family": "sans-serif" }, numbers[i] + 1));
+      "dominant-baseline": "central", fill: "#4a5160", "font-family": "sans-serif" }, numbers[i]));
   });
   return page;
 }
@@ -149,7 +151,14 @@ class Sketch {
     // The layout, the deck and the settings of the Composer change in other nodes, and an undo or another extension sets a value without a
     // word. So the node looks, and draws only when something that counts is another than before.
     const timer = setInterval(() => { if (!document.hidden) this.see(); }, LOOK);
-    chainCallback(node, "onRemoved", () => clearInterval(timer));
+    // A run that failed or was stopped: no report comes, so the line that says it is under way has to go here.
+    const onEnd = () => { if (this.inner.querySelector(".itl-card-status").textContent === MAKING) this.status.say(""); };
+    const ends = ["execution_error", "execution_interrupted"];
+    for (const type of ends) app.api.addEventListener(type, onEnd);
+    chainCallback(node, "onRemoved", () => {
+      clearInterval(timer);
+      for (const type of ends) app.api.removeEventListener(type, onEnd);
+    });
   }
 
   /** Draw again when what the sketch shows has changed. */
@@ -158,30 +167,33 @@ class Sketch {
     const { node } = this, { layoutNode, deckNode, composer } = sheetSources(node);
     const values = Object.fromEntries(INPUTS.map((name) => [name, widgetOf(node, name)?.value]));
     const own = (name) => (composer && !isLinked(composer, name) ? widgetOf(composer, name)?.value : undefined);
-    // Without a deck of its own the node prints each card of the Composer's deck once.
-    const cards = (deckNode ?? (composer && sheetSources(composer).deckNode))?._cardDeck?.cards ?? null;
-    const number = own("card_number") - 1, chosen = own("make") === C.MAKE[1] && cards?.[number] ? number : null;
-    const from = { size: layoutNode?._cardLayout?.size ?? null, chosen, hasBleed: own("edge") === WITH_BLEED, hasBack: isLinked(node, "back"),
-      isLayoutLinked: isLinked(node, "layout"), values };
-    const copies = cards && cards.map((card) => (deckNode ? C.cellText(card, "copies") : ""));
-    const look = JSON.stringify([from, copies, Boolean(deckNode), deckNode?._cardDeck?.name, isLinked(node, "deck")]);
+    const deck = deckNode?._cardDeck?.cards ?? null, isDeckHidden = !deck && isLinked(node, "deck");
+    // The pictures come from the Composer's deck; where that one cannot be seen, there is most likely one for each card of the deck here.
+    const composed = composer && sheetSources(composer).deckNode?._cardDeck?.cards, isOne = own("make") === C.MAKE[1], number = own("card_number") ?? null;
+    const count = isOne ? 1 : (composed ?? deck)?.length ?? null;
+    const picked = isOne && composed?.length && number !== null ? C.selectCards(composed, C.MAKE[1], number) : [];
+    const from = { size: layoutNode?._cardLayout?.size ?? null, wrong: failed(picked) ? picked.error : count === 0 ? "The deck has no cards yet." : "",
+      count, number: isOne ? number : null, isOne, hasBleed: own("edge") === WITH_BLEED, hasBack: isLinked(node, "back"), isDeckHidden,
+      isLayoutLinked: isLinked(node, "layout"), values, linked: [...INPUTS, "card_file_name"].filter((name) => isLinked(node, name)) };
+    const copies = deck?.map((card) => C.cellText(card, "copies")) ?? null, look = JSON.stringify([from, copies, deckNode?._cardDeck?.name]);
     if (look === this.look) return;
     this.look = look;
-    this.deckName = deckNode?._cardDeck?.name ?? "";
-    this.values = values;
-    this.plan = planOf({ ...from, deck: copies && copies.map((text) => ({ copies: text })) });
-    this.deckSize = cards?.length ?? null;
+    Object.assign(this, { values, count, linked: from.linked, deckName: deckNode?._cardDeck?.name ?? "" });
+    // With a deck here whose copies cannot be seen, nobody knows how many cards lie on the sheets.
+    const made = count === null || isDeckHidden ? null : isOne ? [number] : Array.from({ length: count }, (_, i) => i + 1);
+    this.plan = planOf({ ...from, made, deck: copies?.map((text) => ({ copies: text })) ?? null });
     this.draw();
   }
 
   draw() {
     const { plan } = this, { grid, cards, hasBacks } = plan, perPage = grid?.places.length;
-    const fronts = cards ? C.pageCount(cards, perPage) : 1, isEmpty = Boolean(plan.missing) || fronts === 0, pages = fronts * (hasBacks ? 2 : 1);
+    const fronts = cards ? C.pageCount(cards, perPage) : 1, isEmpty = Boolean(plan.missing), pages = fronts * (hasBacks ? 2 : 1);
+    const wired = this.wiredLine(), last = wired ? [el("div", "", wired)] : [];
     this.nav.style.display = !isEmpty && pages > 1 ? "" : "none";
     this.page.style.display = isEmpty ? "none" : "";
     if (isEmpty) {
       this.page.replaceChildren();
-      this.words.replaceChildren(el("div", "itl-card-print-note", plan.missing ?? (this.deckSize ? "Every card has 0 in copies, so there is nothing to print." : "The deck has no cards yet.")));
+      this.words.replaceChildren(el("div", "itl-card-print-note", plan.missing), ...last);
       return;
     }
     this.pages = pages;
@@ -190,7 +202,7 @@ class Sketch {
     this.pageText.textContent = `Page ${this.at + 1} of ${pages}${isBack ? ", the backs" : ""}`;
     this.page.replaceChildren(drawPage(plan, cards && cards.slice(front * perPage, (front + 1) * perPage), isBack));
     const shown = plan.notes.slice(0, MOST_NOTES), more = plan.notes.length - shown.length;
-    this.words.replaceChildren(el("div", "", this.countLine(fronts)), el("div", "itl-card-hint", this.saveLine(pages)),
+    this.words.replaceChildren(el("div", "", this.countLine(fronts)), el("div", "itl-card-hint", this.saveLine(pages)), ...last,
       ...shown.map((note) => el("div", "itl-card-print-note", note)), ...(more ? [el("div", "itl-card-print-note", `and ${counted(more, "more note")}`)] : []));
   }
 
@@ -207,14 +219,22 @@ class Sketch {
     return `${first} ${counted(cards.length, "card")} ${cards.length === 1 ? "makes" : "make"} ${made}.${turn}`;
   }
 
+  /** Says which of the values come through a wire: what a wire brings is known only in a run. */
+  wiredLine() {
+    const names = this.linked.filter((name) => !PLACES.includes(name));
+    if (!names.length) return "";
+    return names.length === 1 ? `${names[0]} comes through a wire: the sketch shows the value of this node, a run may differ.`
+      : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} come through wires: the sketch shows the values of this node, a run may differ.`;
+  }
+
   /** What a run will write. The names are cleaned by Python, so the list of files after a run is the one that counts. */
   saveLine(pages) {
     const { save_pdf, save_pages, save_cards, file_name } = this.values;
     if (!save_pdf && !save_pages && !save_cards) return "Nothing is saved. The pages still leave the node through pages.";
+    if (PLACES.some((name) => this.linked.includes(name))) return "Where a run writes comes through a wire.";
     const typed = `${file_name ?? ""}`.trim().replaceAll("\\", "/").replace(/\.(pdf|png)$/i, ""), at = typed.lastIndexOf("/") + 1;
     const named = (text) => text.replaceAll("[deck]", C.slug(this.deckName) || "untitled"), stem = named(typed.slice(at));
-    const isOne = this.plan.cards?.length === 1 && this.deckSize > 1, count = isOne ? 1 : this.deckSize;
-    const cards = count === null ? "a picture per card" : counted(count, "card"), back = isLinked(this.node, "back") ? ", and the back once" : "";
+    const cards = this.count === null ? "a picture per card" : counted(this.count, "card"), back = isLinked(this.node, "back") ? ", and the back once" : "";
     const parts = [save_pdf && `${stem}.pdf`, save_pages && `${stem}-01.png${pages > 1 ? ` to ${stem}-${String(pages).padStart(2, "0")}.png` : ""}`,
       save_cards && `the folder ${stem}-cards/ with ${cards}${back}`].filter(Boolean);
     return `A run writes into output/${named(typed.slice(0, at))}: ${parts.join("; ")}.`;
@@ -227,7 +247,7 @@ class Sketch {
       return;
     }
     if ([NEVER, BYPASS].includes(node.mode) || isAsleep(node)) { status.say("This node is muted or bypassed, or its subgraph is.", "warn"); return; }
-    status.say("The print sheet is being made.");
+    status.say(MAKING);
     try {
       const outcome = await runAlone([node], { save_pdf: widgetOf(node, "save_pdf").value });
       if (outcome === "busy") status.say("ComfyUI was still sending another run. This one waits in line behind it.");
