@@ -1576,4 +1576,56 @@ t("the status sentence", () => {
   assert.equal(status(5000, 5000, 0.4), "5000 cards, 5000 ready. One run makes them all, about 33 minutes.");
 });
 
+const isNear = (a, b) => assert.ok(a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6), `${a} is not ${b}`);
+const poker = (gap, margin) => C.printGrid(210, 297, 63.5, 88.9, gap, margin);
+
+t("the print grid", () => {
+  for (const { paper, card, gap, margin, cols, rows, landscape, first, last, xs } of CASES.print_grid) {
+    const g = C.printGrid(...paper, ...card, gap, margin);
+    assert.deepEqual([g.cols, g.rows, g.landscape, g.places.length], [cols, rows, landscape, cols * rows]);
+    isNear(g.paper, landscape ? [...paper].reverse() : paper);
+    if (first) { isNear(g.places[0], first); isNear(g.places.at(-1), last); isNear(g.xs, xs); }
+  }
+  assert.equal(C.printGrid(210, 297, 250, 250, 3, 5).error, "A card of 250 x 250 mm does not fit the page of 210 x 297 mm with a margin of 5 mm.");
+  const wide = poker(500, 200);
+  assert.deepEqual([wide.cols, wide.rows, wide.landscape], [2, 1, true]);
+  for (const size of [0.1, 5e-324]) assert.match(C.printGrid(2000, 2000, size, size, 0, 0).error, /more than 20,000 of them/);
+  assert.deepEqual([NaN, Infinity, "3", null, true, -1, 51, 2.5].map((v) => C.printNumber("gap_mm", v)), [3, 3, 3, 3, 3, 0, 50, 2.5]);
+  assert.deepEqual([C.paperSize("US Letter, 8.5 x 11 in", 1, 1), C.paperSize(C.CUSTOM_PAPER, 1, 9999), C.paperSize("constructor", 300, 200)],
+    [[215.9, 279.4], [20, 2000], [300, 200]]);
+});
+
+t("the cut marks", () => {
+  for (const { gap, margin, kind, length, bleed, count, short, has } of CASES.cut_marks) {
+    const g = poker(gap, margin), marks = C.cutMarks(g, 63.5, 88.9, C.MARK_KINDS[kind], length, 0.25, margin, bleed);
+    assert.equal(marks.length, count);
+    for (const mark of has) assert.ok(marks.some((m) => m.every((v, i) => Math.abs(v - mark[i]) < 1e-6)), String(mark));
+    assert.equal(C.shortMarks(g, length, margin, bleed), short);
+  }
+  const g = poker(3, 5), [edge, cross, , none] = C.MARK_KINDS;
+  assert.equal(C.marksNote(g, edge, 3, 5), "The cut marks at the page edge are shorter than 3 mm: there is no more room between the cards and the "
+    + "edge the printer can print. A smaller gap gives them room.");
+  assert.deepEqual([C.marksNote(g, edge, 1, 5), C.marksNote(g, cross, 3, 5), C.marksNote(g, none, 3, 5), C.marksNote(g, cross, 4, 5, 3)], ["", "", "", ""]);
+  assert.match(C.marksNote(g, cross, 3, 5, 3), /above 3 mm/);
+  const lay = { size: { bleed_mm: 2.54 } };
+  assert.deepEqual(C.gridNote(lay, true, 1), [5.08, "The gap is 5.08 mm: cards with bleed need twice the bleed between them."]);
+  assert.deepEqual([C.gridNote(lay, true, 6), C.gridNote(lay, false, 1)], [[6, ""], [1, ""]]);
+  assert.match(C.gridNote({ size: { bleed_mm: 25.5 } }, true, 3).error, /at most 25 mm/);
+});
+
+t("copies, mirrored backs, pages", () => {
+  for (const [values, order, said] of CASES.copies) {
+    assert.deepEqual(C.expandCopies(values.map((value) => (value === null ? {} : { copies: value }))),
+      [order, said.map((start) => `${start} is no number of copies, it is printed once`)]);
+  }
+  const deck = (count, copies) => Array.from({ length: count }, () => ({ copies }));
+  assert.equal(C.expandCopies([...deck(20, "999"), { copies: "20" }])[0].length, 20000);
+  assert.match(C.expandCopies(deck(21, "999")).error, /^20,979 cards on the sheets are more than the 20,000 one run can lay out/);
+  assert.equal(C.expandCopies(deck(25, "x"))[1].at(-1), "5 more cards have no number of copies there, they are printed once");
+  const g = poker(3, 5), back = C.mirrorPlaces(g, 4), turned = C.printGrid(215.9, 279.4, 63.5, 88.9, 3, 5);
+  assert.deepEqual(back, [g.places[2], g.places[1], g.places[0], g.places[5]]);
+  assert.deepEqual(C.mirrorPlaces(turned, 5)[4], turned.places[7]);
+  assert.deepEqual([C.pageCount(Array(10).fill(0), 9), C.pageCount([], 9)], [2, 0]);
+});
+
 console.log(`\n${n} checks passed`);

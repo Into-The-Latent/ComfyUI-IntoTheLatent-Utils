@@ -2,8 +2,8 @@
 #
 # Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
 # layout uses, decks as CSV, the cards a run makes, the pictures of a deck's folders and how they sit in their
-# boxes, the file names of finished cards, units and the file of own sizes, colours and fills, text runs, and fitting
-# text into a box. Standard library only.
+# boxes, the file names of finished cards, where cards and cut marks lie on a printed page, units and the file of own
+# sizes, colours and fills, text runs, and fitting text into a box. Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
 #
 # The file formats are specified in docs/issues/2026-12-22-card-maker-1-composer.md. A broken file raises
@@ -89,6 +89,17 @@ _TAKEN_SIZE_NAMES = ("custom", "poker", "bridge", "tarot", "mini", "square", "ju
 _HAIR_MM = 0.01             # boxes are rounded parts of the card: 3 mm in a file may read as 2.9997
 _SAFE_KINDS = ("text", "textblock", "list", "icons")        # what must not be cut into
 _MOST_BLEED_PX = 100_000    # a wider bleed is a mistake in the file; far too large to make, but still a whole number
+
+PAPERS = {"A4, 210 x 297 mm": (210.0, 297.0), "US Letter, 8.5 x 11 in": (215.9, 279.4), "A3, 297 x 420 mm": (297.0, 420.0)}
+CUSTOM_PAPER = "Custom"
+MARK_KINDS = ("short marks at the page edge", "a cross at every card corner", "lines across the page", "none")
+# The lengths of the print sheet: the standard value, the smallest and the largest. A value outside is held to them.
+PRINT_NUMBERS = {"paper_width_mm": (210, 20, 2000), "paper_height_mm": (297, 20, 2000), "margin_mm": (5, 0, 50), "gap_mm": (3, 0, 50),
+                 "mark_length_mm": (3, 0.5, 20), "mark_width_mm": (0.25, 0.05, 2)}
+MOST_ON_SHEETS = 20_000     # cards on the pages of one run, with their copies
+_MARK_AWAY = 0.5            # mm from the cards to a mark at the page edge
+_LEAST_MARK = 0.5           # mm: a shorter rest of such a mark is dropped
+_COPIES = re.compile(r"[0-9]{1,3}")
 
 _COLUMN = re.compile(r"\[([^\[\]]+)\]")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
@@ -1136,6 +1147,146 @@ def pictures_stamp(pictures):
         return [part["subfolder"], *(f"{file['name']} {int(file['size'])} {int(file['modified'])}" for file in part["files"])]
 
     return card_stamp({column: "\n".join(lines(part)) for column, part in pictures.items()})
+
+
+# ---------- the print sheet ----------
+# Where the cards and the cut marks lie on a page. All lengths are in mm, from the top left corner of the page.
+def paper_size(paper, width, height):
+    """``(width, height)`` of a paper of ``PAPERS``; of any other name the two numbers, which are the custom ones."""
+    return PAPERS.get(paper) or (print_number("paper_width_mm", width), print_number("paper_height_mm", height))
+
+
+def print_number(name, value):
+    """A length of the print sheet, held to its range; the standard one when it is no number."""
+    standard, low, high = PRINT_NUMBERS[name]
+    return _held(value if _is_number(value) else standard, low, high)
+
+
+def grid_note(layout, has_bleed, gap):
+    """The gap between the cards, and a note when it had to be raised: cards with bleed need twice the bleed."""
+    needed = 2 * layout["size"]["bleed_mm"] if has_bleed else 0
+    most = PRINT_NUMBERS["gap_mm"][2]
+    if needed > most:
+        raise ValueError(f"The bleed of this layout is {needed / 2:g} mm; a print sheet can take at most {most / 2:g} mm.")
+    if gap >= needed:
+        return gap, ""
+    return needed, f"The gap is {needed:g} mm: cards with bleed need twice the bleed between them."
+
+
+def print_grid(paper_w, paper_h, card_w, card_h, gap, margin):
+    """As many cards as fit inside the margins, in the middle of the page. The page is turned when it then holds more.
+
+    ``places`` are the top left corners of the cards, row by row; ``xs`` are the left and right edges of every column, ``ys``
+    the top and bottom ones of every row; ``paper`` is the page as it is used, ``landscape`` says that it was turned.
+    """
+    gap, margin = print_number("gap_mm", gap), print_number("margin_mm", margin)
+
+    def count(w, h):            # the hair: three cards of 70 mm fill 210 mm, whatever the last digit of a float says
+        fit = lambda room, size: max(0, math.floor(min(MOST_ON_SHEETS + 1, (room - 2 * margin + gap) / (size + gap) + 1e-9)))
+        return fit(w, card_w), fit(h, card_h)
+
+    (cols, rows), (turned_cols, turned_rows) = count(paper_w, paper_h), count(paper_h, paper_w)
+    landscape = turned_cols * turned_rows > cols * rows
+    if landscape:
+        paper_w, paper_h, cols, rows = paper_h, paper_w, turned_cols, turned_rows
+    what = f"A card of {card_w:g} x {card_h:g} mm"
+    if cols * rows == 0:
+        raise ValueError(f"{what} does not fit the page of {paper_w:g} x {paper_h:g} mm with a margin of {margin:g} mm.")
+    if cols * rows > MOST_ON_SHEETS:
+        raise ValueError(f"{what} is too small for a page of {paper_w:g} x {paper_h:g} mm: it would hold more than "
+                         f"{MOST_ON_SHEETS:,} of them.")
+    left = (paper_w - cols * card_w - (cols - 1) * gap) / 2
+    top = (paper_h - rows * card_h - (rows - 1) * gap) / 2
+    columns, lines = [left + c * (card_w + gap) for c in range(cols)], [top + r * (card_h + gap) for r in range(rows)]
+    return {"cols": cols, "rows": rows, "landscape": landscape, "paper": (paper_w, paper_h),
+            "places": [(x, y) for y in lines for x in columns],
+            "xs": [edge for x in columns for edge in (x, x + card_w)], "ys": [edge for y in lines for edge in (y, y + card_h)]}
+
+
+def _edge_rooms(grid, margin, bleed):
+    """For the marks at the page edge ``(from, to)`` above, below, left and right: where the printer prints and no card lies."""
+    xs, ys, (paper_w, paper_h) = grid["xs"], grid["ys"], grid["paper"]
+    margin, away = print_number("margin_mm", margin), _MARK_AWAY + bleed
+    return ((margin, ys[0] - away), (ys[-1] + away, paper_h - margin), (margin, xs[0] - away), (xs[-1] + away, paper_w - margin))
+
+
+def cut_marks(grid, card_w, card_h, kind, length, width, margin, bleed=0):
+    """The cut marks of a page as rectangles ``(x, y, width, height)``. The cards are drawn over them.
+
+    A mark at the page edge stands 0.5 mm from the cards, outside their ``bleed``, and ends where the printer cannot print any
+    more; a rest shorter than 0.5 mm is dropped.
+    """
+    length, width = print_number("mark_length_mm", length), print_number("mark_width_mm", width)
+    xs, ys, (paper_w, paper_h) = grid["xs"], grid["ys"], grid["paper"]
+    if kind == MARK_KINDS[0]:
+        above, below, left, right = _edge_rooms(grid, margin, bleed)
+        near = lambda room: (max(room[0], room[1] - length), room[1])           # the part of a room next to the cards
+        far = lambda room: (room[0], min(room[1], room[0] + length))
+        parts = lambda *rooms: [(start, end - start) for start, end in rooms if end - start >= _LEAST_MARK - 1e-9]
+        beside_columns, beside_rows = parts(near(above), far(below)), parts(near(left), far(right))
+        return ([(x - width / 2, start, width, size) for x in xs for start, size in beside_columns]
+                + [(start, y - width / 2, size, width) for y in ys for start, size in beside_rows])
+    if kind == MARK_KINDS[1]:
+        bars = []
+        for x in xs:
+            for y in ys:
+                start, end = max(0, x - length), min(paper_w, x + length)
+                top, bottom = max(0, y - length), min(paper_h, y + length)
+                bars += [(start, y - width / 2, end - start, width), (x - width / 2, top, width, bottom - top)]
+        return bars
+    if kind == MARK_KINDS[2]:
+        return [(x - width / 2, 0, width, paper_h) for x in xs] + [(0, y - width / 2, paper_w, width) for y in ys]
+    return []
+
+
+def short_marks(grid, length, margin, bleed=0):
+    """Whether a mark at the page edge has less room than its length, on any side."""
+    length = print_number("mark_length_mm", length)
+    return any(end - start < length - 1e-9 for start, end in _edge_rooms(grid, margin, bleed))
+
+
+def marks_note(grid, kind, length, margin, bleed=0):
+    """What a person should know about the cut marks of a page, or ""."""
+    length = print_number("mark_length_mm", length)
+    if kind == MARK_KINDS[0] and short_marks(grid, length, margin, bleed):
+        return (f"The cut marks at the page edge are shorter than {length:g} mm: there is no more room between the cards and the "
+                "edge the printer can print. A smaller gap gives them room.")
+    if kind == MARK_KINDS[1] and bleed >= length:
+        return f"The bleed of the cards covers the crosses: only a mark length above {bleed:g} mm shows."
+    return ""
+
+
+def expand_copies(cards, column="copies"):
+    """``(order, notes)``: the place of each card in the deck, as often as its column ``copies`` says, and what is wrong there.
+
+    Empty or missing is once, 0 is none, at most 999. Anything else is once, with a note.
+    """
+    counts, notes, odd = [], [], 0
+    for i, card in enumerate(cards):
+        text = _as_text(card.get(column)).strip(_NAME_EDGE)
+        is_count = _COPIES.fullmatch(text)
+        counts.append(int(text) if is_count else 1)
+        if text and not is_count:
+            odd += 1
+            if odd <= MOST_NAME_NOTES:
+                notes.append(f'card {i + 1}: "{_quoted(text)}" is no number of copies, it is printed once')
+    if odd > MOST_NAME_NOTES:
+        notes.append(f"{odd - MOST_NAME_NOTES} more cards have no number of copies there, they are printed once")
+    if sum(counts) > MOST_ON_SHEETS:
+        raise ValueError(f"{sum(counts):,} cards on the sheets are more than the {MOST_ON_SHEETS:,} one run can lay out. "
+                         "Print fewer copies, or fewer cards at a time.")
+    return [i for i, count in enumerate(counts) for _ in range(count)], notes
+
+
+def mirror_places(grid, count):
+    """The places of the first ``count`` backs of a page: in the rows of their cards, with the columns counted from the right."""
+    cols, places = grid["cols"], grid["places"]
+    return [places[i - i % cols + cols - 1 - i % cols] for i in range(count)]
+
+
+def page_count(cards, per_page):
+    """How many pages of fronts a list of cards takes."""
+    return math.ceil(len(cards) / per_page) if per_page else 0
 
 
 # ---------- a picture in its box ----------
