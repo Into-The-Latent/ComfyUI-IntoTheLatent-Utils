@@ -700,6 +700,7 @@ picture of a card and first among its small buttons, lets you choose the part th
 - The draft of the card follows, and the finished card shows the same part. The picture file is never changed.
 - **Reset** puts the card back to the placing of the layout. **Same for all cards** gives every card of the deck this one, after
   a question.
+- A card keeps its placing when you choose another picture for it. **Reset** takes it back.
 - A layout with several picture columns has a tab for each. A picture that the layout stretches over its box, such as the frame,
   has no placing.
 - The page must be able to show the picture: with art that only comes through a wire into the ITL Card Composer there is nothing
@@ -717,7 +718,9 @@ percent:
 
 The zoom may be left out, and commas or semicolons may stand between the numbers. Numbers out of range are brought into it: across
 and down from 0 to 100, zoom from 100 to 300. A value that cannot be read counts as empty, and the draft and the report say so.
-The node does not list the column, but the deck file has it, and so has a sheet as soon as one card has a placing.
+The node does not list the column and its search does not look at placings, but the deck file has the column, and so has a sheet
+as soon as one card has a placing. A column that the layout itself reads under the name `<column>_place` is not used for placings:
+it stays a text or a picture of the card like any other, and the picture of `<column>` then has no **✥ Place**.
 
 #### Your decks are files
 
