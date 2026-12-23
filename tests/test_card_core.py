@@ -827,3 +827,33 @@ def _layout_with_fields(fields):
 def test_the_placing_of_a_field_is_read_with_the_layout():
     for place in ("50 45 100", "10,20", "", None):
         assert _layout_with_fields([{"kind": "picture", "takes": "art", "place": place}])["fields"][0]["place"] == place
+
+
+# ---------- long runs ----------
+def _run(char, count=100_000):
+    return "5" + char * count + "x"
+
+
+@pytest.mark.parametrize("call", [
+    lambda: C.read_deck(json.dumps([{"name": "Strike", "rules": _run("\u2003")}], ensure_ascii=False)),
+    lambda: C.read_deck('{"cards":[]' + _run("\u2003") + "}"),
+    lambda: C.read_csv(_run(" ") + ",b\r\nx,y"),
+    lambda: C.read_csv('name,\r\nx,"' + _run("\n") + '"'),
+    lambda: C.find_picture([{"name": "drake.png"}], _run("\u00a0")),
+    lambda: C.match_by_name([{"id": "1", "art": _run(" ")}], "art", [{"name": "drake.png"}], None),
+    lambda: C.picture_sources({"fields": []}, [{"a": "{" + _run(" ") + "}"}]),
+    lambda: C.parse_colour(_run("\u2003")),
+    lambda: C.parse_fill(_run("\u2003")),
+    lambda: C.read_sizes(json.dumps({"format": "itl-card-sizes", "sizes": [{"name": _run("\u2003"), "width_mm": 50, "height_mm": 50}]})),
+    lambda: C.field_shown({"showIf": "a"}, {"a": _run("\u2003")}),
+    lambda: C.split_paragraphs(_run(" ")),
+    lambda: C.unit_width(("text", _run(" ")), 10, lambda kind, text, px: len(text), ink=True),
+], ids=["read_deck value", "read_deck raw", "read_csv name", "read_csv no name", "find_picture", "match_by_name", "picture_sources", "parse_colour",
+        "parse_fill", "read_sizes", "field_shown", "split_paragraphs", "unit_width"])
+def test_a_long_run_of_blanks_inside_a_text_takes_no_time(call):
+    started = time.perf_counter()
+    try:
+        call()
+    except ValueError:                                      # a refusal must be quick too
+        pass
+    assert time.perf_counter() - started < 1

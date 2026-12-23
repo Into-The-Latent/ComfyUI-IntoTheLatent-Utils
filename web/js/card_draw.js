@@ -288,7 +288,7 @@ class Draft {
       }
       block.append(p);
       return C.wordGroups(paragraph.runs).map((group) => {
-        const [kind, last] = group.at(-1), space = kind === "icon" ? "" : /[ \t]*$/.exec(last)[0];
+        const [kind, last] = group.at(-1), space = kind === "icon" ? "" : last.slice(C.stripEnd(last, " \t").length);
         const box = el("span", "itl-card-together");
         const inked = space ? [...group.slice(0, -1), [kind, last.slice(0, last.length - space.length)]] : group;
         box.append(...inked.filter(([, t]) => t).map((unit) => this.unit(unit, role, f.weight)));

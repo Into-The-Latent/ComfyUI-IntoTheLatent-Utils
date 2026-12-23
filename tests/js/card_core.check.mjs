@@ -766,4 +766,45 @@ t("the fields whose picture can be placed: the first cover one of each column", 
   assert.deepEqual([C.placeFields(layout("party-quiz")), C.placeFields(null)], [[], []]);
 });
 
+// ---------- long runs ----------
+t("a long run of blanks inside a text takes no time", () => {
+  const run = (char, count = 100000) => `5${char.repeat(count)}x`, EM = "\u2003", NBSP = "\u00a0", half = (kind, text) => text.length;
+  const files = [{ name: "drake.png", size: 1, modified: 1 }], sizes = (name) => ({ format: "itl-card-sizes", sizes: [{ name, width_mm: 50, height_mm: 50 }] });
+  const slowest = {
+    strip: () => C.strip(run(EM)),
+    "strip, blanks at the ends": () => C.strip(`${run(EM)}${EM.repeat(100000)}`),
+    "readDeck, a value": () => C.readDeck(JSON.stringify([{ name: "Strike", rules: run(EM) }])),
+    "readDeck, around the cards": () => C.readDeck(`{"cards":[]${run(EM)}}`),
+    "readCsv, a name": () => C.readCsv(`${run(" ")},b\r\nx,y`),
+    "readCsv, a cell without a name": () => C.readCsv(`name,\r\nx,"${run("\n")}"`),
+    findPicture: () => C.findPicture(files, run(NBSP)),
+    matchByName: () => C.matchByName([{ id: "1", art: run(" ") }], "art", files, null),
+    pictureSources: () => C.pictureSources({ fields: [] }, [{ a: `{${run(" ")}}` }]),
+    pictureSubfolder: () => C.pictureSubfolder(run("-"), "art", run("-")),
+    parseColour: () => C.parseColour(run(EM)),
+    parseFill: () => C.parseFill(run(EM)),
+    readSizes: () => C.readSizes(JSON.stringify(sizes(run(EM)))),
+    fieldShown: () => C.fieldShown({ showIf: "a" }, { a: run(EM) }),
+    isSheetColumn: () => C.isSheetColumn(run("\t")),
+    "splitParagraphs, stars": () => C.splitParagraphs("5" + "**a ".repeat(1000)),                // as much as a field shows
+    "splitParagraphs, blanks": () => C.splitParagraphs(run(" ", 4000)),
+    unitWidth: () => C.unitWidth(["text", run(" ", 4000)], 10, half, true),
+    "splitParagraphs, more than is shown": () => C.splitParagraphs(run(" ")),                   // 4,000 were quick enough before too
+    "unitWidth, more than is shown": () => C.unitWidth(["text", run(" ")], 10, half, true),
+  };
+  for (const [name, call] of Object.entries(slowest)) {
+    const started = performance.now();
+    call();
+    const took = performance.now() - started;
+    assert.ok(took < 1000, `${name} took ${Math.round(took)} ms`);
+  }
+});
+
+t("what is taken off the ends of a text", () => {
+  for (const char of "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u200a\u2028\u2029\u202f\u205f\u3000") assert.equal(C.strip(`${char}a${char}b${char}`), `a${char}b`);
+  for (const char of "\ufeff\u200b\u180e\x1b!") assert.equal(C.strip(`${char}a${char}`), `${char}a${char}`);            // trim() takes the first of them
+  assert.deepEqual([C.stripChars(" -a- ", "-"), C.stripChars("--a-b--", "-"), C.stripChars("---", "-"), C.stripChars("", " ")], [" -a- ", "a-b", "", ""]);
+  assert.deepEqual([C.stripEnd("  a \t", " \t"), C.stripEnd(" \t", " \t"), C.stripEnd("a\n ", " \t"), C.stripEnd("", " ")], ["  a", "", "a\n", ""]);
+});
+
 console.log(`\n${n} checks passed`);

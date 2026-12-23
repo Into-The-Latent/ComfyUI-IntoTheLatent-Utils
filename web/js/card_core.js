@@ -73,8 +73,8 @@ const SAFE_KINDS = ["text", "textblock", "list", "icons"];      // what must not
 const MOST_BLEED_PX = 100000;           // a wider bleed is a mistake in the file; far too large to make, but still a whole number
 
 // What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
-const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
-const STRIP = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
+const SPACES = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
+const SPACE = `[${SPACES}]`;
 
 const COLUMN = /\[([^\[\]]+)\]/g;
 const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -97,8 +97,8 @@ const MARK = new RegExp([BOLD3_SRC, OUTER_ITALIC_SRC, OUTER_BOLD_SRC, ICON_SRC].
 const ICON = new RegExp(ICON_SRC, "g");
 const BOLD_IN = new RegExp(BOLD3_SRC + "|" + BOLD_SRC, "g");
 const ITALIC_IN = new RegExp(ITALIC_SRC, "g");
-const NAME_EDGE = /^[ \t\u00a0]+|[ \t\u00a0]+$/g;               // what is stripped from an icon's name
-const BLANK_EDGE = /^[ \t]+|[ \t]+$/g;                          // a line can be broken at these two only
+const NAME_EDGE = " \t\u00a0";           // what is stripped from an icon's name
+const BLANK = " \t";                     // a line can be broken at these two only
 const WORD = /[^ \t]+[ \t]*|[ \t]+/g;
 const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
@@ -107,7 +107,7 @@ const PLACE_NUMBER = String.raw`(-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))`;
 const PLACE_GAP = String.raw`(?:[ \t\u00a0]+(?:[,;][ \t\u00a0]*)?|[,;][ \t\u00a0]*)`;
 const PLACE = new RegExp(String.raw`^[ \t\u00a0]*${PLACE_NUMBER}${PLACE_GAP}${PLACE_NUMBER}(?:${PLACE_GAP}${PLACE_NUMBER})?[ \t\u00a0]*$`);
 const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
-const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
+const CSV_NAME_EDGE = " \t\r\n\u00a0";                          // what is stripped from the name of a column in a sheet
 export const MOST_QUOTED = 60;          // characters of a cell or a name that a sentence shows
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
 const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;    // no folder can have such a name on Windows
@@ -121,8 +121,25 @@ const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*
 /** The nearest whole number, exact halves up (half_up in Python). */
 export const halfUp = (x) => Math.round(x);
 
+// What stands at the ends of a text is taken off by walking in from there. A pattern such as / +$/ tries every place of a long run
+// inside the text as well: 100,000 blanks between two words of a card would stop the page for many seconds.
+/** The text without the characters of `chars` at its end, as `rstrip(chars)` does it in Python. */
+export function stripEnd(text, chars) {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
+/** The text without the characters of `chars` at both ends, as `strip(chars)` does it in Python. */
+export function stripChars(text, chars) {
+  const inner = stripEnd(text, chars);
+  let start = 0;
+  while (start < inner.length && chars.includes(inner[start])) start++;
+  return inner.slice(start);
+}
+
 /** `strip()` as Python does it. */
-export const strip = (text) => text.replace(STRIP, "");
+export const strip = (text) => stripChars(text, SPACES);
 
 class Refused extends Error {}          // carries the sentence out to the reader that was called
 
@@ -697,7 +714,7 @@ function* csvRows(text, separator) {
 
 // [[place in the row, name of the column], ...] of the first line. A cell without a name is no column.
 function csvNames(header) {
-  const names = header.map((cell, i) => [i, cell.replace(CSV_NAME_EDGE, "")]).filter(([, name]) => name);
+  const names = header.map((cell, i) => [i, stripChars(cell, CSV_NAME_EDGE)]).filter(([, name]) => name);
   if (names.length > MOST_COLUMNS) {
     throw new Refused(`The sheet has ${names.length} columns; a card can have at most ${MOST_COLUMNS}.`);
   }
@@ -713,7 +730,7 @@ function csvNames(header) {
 // Refuses a text that no column would take. A cell with nothing but blanks is none: Excel writes empty ones.
 function checkCsvRow(row, number, header, places) {
   row.forEach((cell, i) => {
-    if (places.has(i) || !cell.replace(CSV_NAME_EDGE, "")) return;
+    if (places.has(i) || !stripChars(cell, CSV_NAME_EDGE)) return;
     const shown = quoted(cell);
     throw new Refused(i >= header
       ? `Row ${number} of the sheet has a text beyond its last column: "${shown}". A text that holds the separator needs quotes around it.`
@@ -750,7 +767,7 @@ export function readCsv(raw) {
 }
 
 /** Whether a column can stand in a sheet: one whose name is empty there could not be read back. */
-export const isSheetColumn = (column) => column.replace(CSV_NAME_EDGE, "") !== "";
+export const isSheetColumn = (column) => stripChars(column, CSV_NAME_EDGE) !== "";
 
 /**
  * A sheet for a spreadsheet and for readCsv: "\r\n", and a byte order mark, so that Excel reads umlauts. `separator` is a
@@ -767,7 +784,7 @@ export function writeCsv(columns, cards, separator = ",") {
 /** The name a report uses for a card, on one line: its name, title or id, else its number in the deck. */
 export function cardLabel(card, index) {
   for (const column of ["name", "title", "id"]) {
-    const text = asText(own(card, column)).replace(/[ \t\r\n]+/g, " ").replace(/^ +| +$/g, "");
+    const text = stripChars(asText(own(card, column)).replace(/[ \t\r\n]+/g, " "), " ");
     if (text) return text;
   }
   return `card ${index + 1}`;
@@ -883,7 +900,7 @@ export function addSingles(files, entries) {
 }
 
 /** The name of a picture as it is looked for: case and blanks around it do not count. */
-const plainName = (text) => text.replace(CSV_NAME_EDGE, "").toLowerCase();
+const plainName = (text) => stripChars(text, CSV_NAME_EDGE).toLowerCase();
 
 // A list of files -> its files by plain name, the first of each. Every cell and every drawing asks; a changed list is a new one.
 const indexes = new WeakMap();
@@ -1028,7 +1045,7 @@ export function matchByName(cards, column, files, nameColumn) {
   const used = new Set(cards.map((card) => slug(own(card, column))));
   let matched = 0, open = 0;
   const out = cards.map((card, at) => {
-    if (cellText(card, column).replace(CSV_NAME_EDGE, "")) return card;
+    if (stripChars(cellText(card, column), CSV_NAME_EDGE)) return card;
     const hasRoom = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS, choices = hasRoom ? names.choices(...keys[at]) : [];
     if (!choices.length) { open++; return card; }
     const i = choices.find((c) => !used.has(names.names[c])) ?? choices[0], filled = { ...card };
@@ -1043,7 +1060,7 @@ export function matchByName(cards, column, files, nameColumn) {
 /** The folders a deck needs: the picture columns of the layout, then "icons" when a cost or a text can show some. */
 export function pictureSources(layout, cards) {
   if (!layout) return [];
-  const isIcon = ([, name]) => !NO_ICON.test(name.replace(NAME_EDGE, ""));
+  const isIcon = ([, name]) => !NO_ICON.test(stripChars(name, NAME_EDGE));
   const hasIcon = (text) => text.includes("{") && [...text.matchAll(BRACES)].some(isIcon);
   const sources = pictureFields(layout).map((field) => field.takes);
   if (layout.fields.some((field) => own(field, "kind") === "icons")
@@ -1128,7 +1145,7 @@ function markedParts(paragraph) {
       parts.push(["bold", (m[1] ?? m[3]).replace(ITALIC_IN, (_, inner) => inner)]);
     } else if (m[2] !== undefined) {
       parts.push(["italic", m[2].replace(BOLD_IN, (_, three, two) => three ?? two)]);
-    } else parts.push(["icon", m[4].replace(NAME_EDGE, "")]);
+    } else parts.push(["icon", stripChars(m[4], NAME_EDGE)]);
     at = m.index + m[0].length;
   }
   if (at < paragraph.length) parts.push(["text", paragraph.slice(at)]);
@@ -1146,7 +1163,7 @@ export function parseRuns(paragraph) {
     let at = 0;
     for (const m of text.matchAll(ICON)) {
       if (m.index > at) runs.push([kind, text.slice(at, m.index)]);
-      runs.push(["icon", m[1].replace(NAME_EDGE, "")]);
+      runs.push(["icon", stripChars(m[1], NAME_EDGE)]);
       at = m.index + m[0].length;
     }
     if (at < text.length) runs.push([kind, text.slice(at)]);
@@ -1156,7 +1173,7 @@ export function parseRuns(paragraph) {
 
 /** [{ runs, flavour }, ...]: one per line that is not empty. A paragraph that is italic as a whole is flavour text. */
 export function splitParagraphs(text) {
-  return (text || "").split(/\r\n|\r|\n/).map((line) => line.replace(BLANK_EDGE, "")).filter(Boolean)
+  return (text || "").split(/\r\n|\r|\n/).map((line) => stripChars(line, BLANK)).filter(Boolean)
     .map((line) => ({ runs: parseRuns(line), flavour: markedParts(line).every(([kind]) => kind === "italic") }));
 }
 
@@ -1179,7 +1196,7 @@ export function fitLine(text, width, startPx, measure) {
   return [px, px < startPx * 0.5];
 }
 
-const isSpace = ([kind, text]) => kind !== "icon" && text.replace(BLANK_EDGE, "") === "";
+const isSpace = ([kind, text]) => kind !== "icon" && stripChars(text, BLANK) === "";
 const endsWithSpace = ([kind, text]) => kind !== "icon" && /[ \t]$/.test(text);
 
 // Runs cut into what a line can be broken between: words with their trailing space, spaces, icons.
@@ -1190,7 +1207,7 @@ function unitsOf(runs) {
 /** The width of one unit of a line; with `ink` without its trailing space. */
 export function unitWidth([kind, text], px, measure, ink = false) {
   if (kind === "icon") return ICON_ADVANCE * px;
-  const shown = ink ? text.replace(/[ \t]+$/, "") : text;
+  const shown = ink ? stripEnd(text, BLANK) : text;
   return shown ? measure(kind, shown, px) : 0;
 }
 
@@ -1315,9 +1332,12 @@ export const PACK_FONTS = {
 
 // ---------- names and texts ----------
 const NAME_LENGTH = 80;                 // a longer text is cut to it, and only its first 1000 characters are looked at
-const trimName = (name) => name.replace(/^[. ]+|[. ]+$/g, "");
+const trimName = (name) => stripChars(name, ". ");
 
-const withoutJson = (name) => name.replace(/(\.json[. ]*)+$/i, "");               // also "x.json.json"
+function withoutJson(name) {            // also "x.json.json"
+  const inner = stripEnd(name, ". ");
+  return /\.json$/i.test(inner) ? withoutJson(inner.slice(0, -".json".length)) : name;
+}
 const cutName = (name) => trimName(name).slice(0, NAME_LENGTH).replace(/[\ud800-\udbff]$/, "");       // no half of an emoji
 const noDevice = (name) => name.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?= *(\.|$))/i, "$1_");  // Windows keeps these
 
@@ -1523,7 +1543,7 @@ function shortHash(text) {
  * "b-c". `salt` is given for a folder that takes the place of another one of the same name for the same column.
  */
 export function pictureSubfolder(deckName, part, folderName, salt = "") {
-  const plain = (name) => name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const plain = (name) => stripChars(name.replace(/[^A-Za-z0-9_-]+/g, "-"), "-").slice(0, 60);
   const deck = plain(deckName);
   const first = deck && deck === deckName && !DEVICE_NAME.test(deck) ? deck : `${deck || "x"}-${shortHash(deckName)}`;
   const second = `${plain(`${part}-${folderName}`) || "x"}-${shortHash(`${part}\u0000${folderName}\u0000${salt}`)}`;
