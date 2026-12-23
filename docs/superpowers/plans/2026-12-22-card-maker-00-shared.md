@@ -565,7 +565,7 @@ def place_columns(layout: dict, cards: list[dict]) -> list[str]    # the "<pictu
 ### Plan 12
 ```js
 // web/js/card_core.js. Those that change a text give { text, start, end }. One that cannot do what was meant changes nothing and
-// gives refused: true with why: "stars" | "touching" | "inside" | "icon" | "long" | "list".
+// gives refused: true with why: "stars" | "touching" | "icon" | "long" | "list" ("inside" went with plan 13).
 export function toggleMarks(text, start, end, mark)   // "**" or "*"; with nothing chosen: on or off for what is typed next
 export function toggleFlavour(text, cursor)
 export function insertToken(text, start, end, name)
@@ -593,9 +593,9 @@ export function deletedPair(text, start, end)
 - **The helpers act only where the card reads marks.** `cellMarks` says where: a text block everywhere, a list in the first part of
   a row (and, with a pattern, only for the columns in front of its first `|`), a cost for icons alone, every other box nowhere.
 - **Everything a helper writes is read again by the card's reader** (`lineStyles`, which reads as `parseRuns` does). A press that
-  would be drawn in another way than it is meant changes nothing and says why. A word is plain, bold or italic, never two of them.
-- **With nothing chosen, B and I are on and off for what is typed next,** judged with a letter typed at the cursor. The rules are in
-  plan 12, Tasks 6 to 8: a pair that waits for its words is finished (`finishPair`); at an end of marked words the cursor steps over
+  would be drawn in another way than it is meant changes nothing and says why. (Plan 13: a word can be bold and italic.)
+- **With nothing chosen, B and I are on and off for what is typed next,** judged with a letter typed at the cursor. (Plan 13 replaced
+  the rules that follow by one; see there.) The rules were in plan 12, Tasks 6 to 8: a pair that waits for its words is finished (`finishPair`); at an end of marked words the cursor steps over
   their stars; inside them they end and begin again; the other key ends them and begins its own.
 - **Blanks stay outside the marks,** because the reader takes no mark with a blank on its inner side. That is why the page asks the
   core before the browser types a blank, a line break, a `|` in a list, or deletes in an empty pair (`beforeinput`).
@@ -614,6 +614,47 @@ export function deletedPair(text, start, end)
   stars until the key is pressed again; a blank typed last inside a pair needs a key after it; a keyboard that composes and a
   pasted text are the browser's; texts with three stars or with marks inside marks, which the buttons never write, are served
   less well; no check in the repo runs the page code; a real Firefox was not driven.
+
+### Plan 13
+```python
+# nodes/card_core.py (twin: web/js/card_core.js)
+def parse_runs(paragraph: str) -> list[tuple[str, str]]     # kinds: "text", "bold", "italic", "both", "icon"
+# split_paragraphs: flavour is true when every part is italic or both
+# nodes/card_draw.py: Fonts.run_font(role, "both", px, weight): the italic file at the weight of bold; without an italic file as "bold"
+```
+```js
+// web/js/card_core.js, for the page alone. A style is two flags, bold 1 and italic 2; MARKS.both is "***".
+export function lineStyles(line)                      // styles: "plain" | "bold" | "italic" | "both" | null; stretches: [from, to, kind, stars, isInner]
+export function toggleMarks(text, start, end, mark, countsIcons = false)
+// toggleFlavour, typedBlank, typedBreak, deletedPair as in plan 12; why is "stars" | "touching" | "icon" | "long" | "list"
+// inside the block: remarked(line, wanted, from, to, isNested), restyled, settled(line, at), touching(stretches, start, end), pressedAt(line, cursor, mark)
+```
+
+**What the build and the two reviews of plan 13 settled** (merged 2026-12-23):
+
+- **A word can be plain, bold, italic, or both.** `***x***` is both, and marks inside marked words add theirs. Three stars take no star
+  between them but one with a blank on each side. A card without three stars and without marks inside marks is drawn pixel for
+  pixel as before. A line that is italic or both as a whole is flavour text.
+- **Both is drawn with the italic file at the weight of bold;** a role without an italic file draws it as bold and says `the font
+  "<role>" has no italic file, so nothing in it is drawn italic`. No font file was added. Plan 10 must know this, and that an
+  italic file of one weight draws both as italic without a word.
+- **B and I are two switches.** With words chosen the key's flag goes on for all of them, or off when all have it; an icon beside
+  words does not count, but for the flavour button it does. With nothing chosen there is ONE rule: a letter is typed at the
+  cursor in thought, gets the style with the key's flag switched, the marked words that touch it are written anew (`remarked`),
+  and the letter is taken out again. Enter and Backspace use the same rule. What is written is read again and must be read as
+  meant, else the press is refused.
+- **What the marks cannot say is refused, with the sentence about the space.** By trying every way to set stars: of the 336 rows
+  of two to four glued letters in every mix of styles, 66 cannot be said (bold right behind italic words, in short).
+- **A rule about keys is tested with every key in every order.** The first prototype of this plan failed at B and then I, because
+  its sequences pressed one key at a time; the builder found it and stopped. The checks "both keys, in every order" and "every row
+  of styles" in `tests/js/card_core.check.mjs` are that test now; a new key goes into both.
+- **One general rule with "read it again" in place of a row of special ones:** it replaced four rules and `finishPair`, took 22,000
+  needless refusals away, and made the places between the stars of a mark work by themselves.
+- **A refusal is judged against what can be written at all,** found by trying the notation out, not against an idea of it.
+- **Known and left:** the lists in Tasks 3 and 6 of plan 13. In short: bold right behind italic words needs a space typed first; a
+  word of four styles in a row without a space is refused when it is typed; a blank typed last inside a pair shows stars until
+  the next key; stars of pasted text that are no marks are not put right by a press; the flavour button on `*one* *two*`; no
+  check in the repo runs the page code.
 
 ### Plan 06
 ```python

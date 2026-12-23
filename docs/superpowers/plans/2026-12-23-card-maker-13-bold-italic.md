@@ -296,12 +296,18 @@ Added on 2026-12-23, after Tasks 1 to 5 were built and reviewed (pull request 40
 - [x] **A blank between the stars of a mark** (`typedBlank`, see the rules above). Reason: `Deal *|*3** damage` and a blank gave `Deal * *3** damage`, with stars on the card and the bold lost.
 - [x] **Three stars may hold a star with a blank on each side** (`BOLD3_SRC` in both languages: `(?:[^*\n]|(?<=[ \t\u00a0])\*(?=[ \t\u00a0]))*?` in place of `[^*\n]*?`). Reason: `***Gain 5 * X.***` drew its outer stars, though `**Gain 5 * X.**` is bold with its star. `***2*3***` and `***Deal *3* damage***` stay as they are read now: a star that touches a letter is a mark. The pinned stamps of the made-up lines changed for 8 of 20; both languages give the new ones, and they agree on 100,000 more random lines.
 - [x] **Chosen words: the marked words glued to them are written anew too** (`restyled` uses `touching`, as a press does). Reason: B on "Swift" in `***Swift****Haste*` was refused with the sentence about the space, though the result, italic beside italic, can be said: `*SwiftHaste*`.
+- [x] **And when the glued row cannot be written as a whole, only the words that the choice touches are written anew,** as before (`restyled` tries the wide part, then the narrow one). Added after the second review (2026-12-23): with the wide part alone, B on "d" in `***a*****b***cd*` was refused, which it was not before; of 21,510 presses on a word of five letters 30 were refused only now, and 247 only before.
 - [x] **A long row of blanks inside marked words** (`remarked` finds the ink beside every blank in one pass). Reason: `**a`, 3,994 blanks, `b**`: a press took 245 to 440 ms, 24 such lines chosen 7.7 s; now 8 ms and 92 ms.
 - [x] **The sentence about a missing italic file** is `the font "<role>" has no italic file, so nothing in it is drawn italic`, in both drawings. Reason: "its regular file is used" was untrue for bold and italic words of a role with a bold file.
 - [x] **Backspace takes back a press that ended marked words at the cursor** (`deletedPair`; it was put in before the review, `8559387`).
 - [x] Checks: the rows of the review's findings in `tests/js/card_core.check.mjs` (flavour with icons, blanks between stars, glued words, the rows of blanks), two cases in `tests/card_cases.json`. In the browser, without a window, in both node designs: the reviewer's `proof.py`, the seven steps of the issue, the steps of issue 12, `extra.py`, `mine1.py` to `mine3.py`: no bad line.
 
-**Known and left, from the review:**
+**The second review (2026-12-23, of this task): fit to merge.** 2,357,959 texts read alike by Python and JavaScript, and none changed its reading but those with a star between blanks inside three stars; `remarked` after its rewrite gives what it gave on 1.5 million calls; 4.7 million blanks lost no letter and no star.
+
+**Known and left, from both reviews:**
+- A blank typed between the stars that close `***`, at a place where a letter would be drawn right (`***Both**|*`), still shows stars until a letter follows: it is a blank typed last inside a pair.
+- The flavour button on `*one* *two*` takes the italic away, though the blank between them keeps that line from being flavour text on the card.
+- Enter right beside a star of the text inside marked words (`**Gain 5 * X.**`, cursor at the star) is the browser's and leaves stars on both lines.
 - I, a word, a blank, I, Backspace right behind an icon can leave stars (`{ember}***J*F***x*`): the blank last inside a pair, and the Backspace that takes that blank away. 4 of 750,000 random sequences.
 - `***2*3***` and `***Deal *3* damage***`, typed by hand, are read with loose stars; the keys never write them.
 - A line that is `***Boss***` alone is flavour text now, with its short line above: it is bold and italic as a whole.
