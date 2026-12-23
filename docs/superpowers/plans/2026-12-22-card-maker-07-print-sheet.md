@@ -4,13 +4,13 @@
 
 **Goal:** A node ITL Card Print Sheet that lays the cards out on pages with the user's own gap and cut marks, with backs, and saves a PDF, a picture per page, or a picture per card with the back once.
 
-**Architecture:** Where a card and a mark lie on a page is a pure function in `nodes/card_core.py` with a twin for the page's draft. `nodes/card_print.py` builds the pages with Pillow and writes the files. The node is an output node; its settings are stock widgets, and its part of the page shows the pages as a draft before a run and where the files are after it.
+**Architecture:** Where a card and a mark lie on a page is a pure function in `nodes/card_core.py` with a twin for the page's sketch. `nodes/card_print.py` builds the pages with Pillow and writes the files. The node is an output node; its settings are stock widgets, and its part of the page shows a sketch of a page before a run and where the files are after it (see "Brought in line", point 13).
 
-**Tech Stack:** Python, Pillow (PDF through `Image.save(..., save_all=True)`), ComfyUI schema node, ES modules.
+**Tech Stack:** Python, Pillow (the PDF page by page, `Image.save(path, "PDF", append=True)`), ComfyUI schema node, ES modules.
 
 **Spec:** `docs/issues/2026-12-22-card-maker-7-print-sheet.md`, with the milestone file.
 
-**Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`.
+**Read first:** `docs/superpowers/plans/2026-12-22-card-maker-00-shared.md`, then the section "Brought in line" below: where it and a task differ, it counts.
 
 **Branch:** `feature/card-print-sheet`, cut from the milestone branch `feature/card-maker`. **Needs:** plans 03, 04 and 06 merged (bleed; the deck; `card_file_names` and `folder_name`).
 
@@ -33,6 +33,79 @@ All of "Global constraints" in the shared file. For this plan in particular:
 3. Numbers that make no sense: a gap of 500, a margin of 200, a mark length of 0 or 99, a custom paper of 10 x 10: held to a range (gap 0 to 50, margin 0 to 50, mark length 0.5 to 20, mark width 0.05 to 2), or the sentence that the card does not fit the page. Tasks 1 and 3.
 4. A back of another shape, with see-through parts, or as a batch of several pictures: the first picture, covered and centred, on white. Task 2.
 5. Pages too big for memory as one batch (A3 at 600 dpi, 40 pages): every file is still written, page by page; `pages` gives the first page only and the report says so. Task 3.
+
+## Brought in line with plans 01 to 06 and 11 to 13
+
+Written on 2026-12-23, after plan 06 was merged (`5d22817`), from the code as it is and from a prototype (`proto\print7.py`, `proto\pdf7.py` in `E:\AI\ideas\trading-card-game-with-comfyui\11_milestone\drafts\`; it gives every number of Task 1). **Where this section and a task below differ, this section counts.** Every point is decided.
+
+### The grid and the marks (Task 1)
+
+**1. The count of the grid gets a hair.** `cols = floor((room - 2 * margin + gap) / (size + gap) + 1e-9)`, rows likewise, in both languages. Reason: with floats, three cards of 70 mm on 210 mm with no gap and no margin came out as 2. New shared case: paper `[210, 297]`, card `[70, 99]`, gap 0, margin 0 gives 3 columns and 3 rows, not turned.
+
+**2. Marks at the page edge are cut at the edge that can be printed, and stand 0.5 mm from the grid, not 1.** Reason: with poker cards on A4 and a gap of 3 the grid begins 6.75 mm from the left edge. A mark of 3 mm that ends 1 mm from the grid lies from 2.75 to 5.75 mm, and `margin_mm` says the printer cannot print the first 5.
+- A mark of the kind `short marks at the page edge` lies between `margin` and `grid - 0.5` on its side; where that room is shorter than the asked length the mark is as long as the room; a rest of less than 0.5 mm is dropped. So no mark leaves the page (with a margin of 0 and a length of 20 the prototype gave `y = -8.85`).
+- `cut_marks(grid, card_w, card_h, kind, length, width, margin)` takes the margin as its last argument (the grid does not hold it), held between 0 and 50 as in `print_grid`.
+- It gives the rectangles as before. A second function says what was shortened: `short_marks(grid, length, margin) -> bool`, true when a mark at the page edge has less room than `length` on any side. The node's note for it: `The cut marks at the page edge are shorter than <n> mm: there is no more room between the cards and the edge the printer can print. A smaller gap gives them room.`
+- Not chosen: more margin in the count of the grid. It would take the third column from poker cards on A4, the main use.
+- The rule was run as a prototype (`proto\print7b.py`, its `cut_marks` and `short_marks` are the code to follow): on 39,199 random pages no mark lies outside the edge that can be printed and none touches a card; marks were dropped for lack of room on 2,875 of them, each time with `short_marks` true.
+- The numbers of the plan's test change: the first mark above the grid is `(6.625, 8.65, 0.25, 3)` (it ends 0.5 mm above `12.15`). Add the mark at the left of the first row: `x` from 5 to 6.25, so `(5, 12.025, 1.25, 0.25)`: 1.25 mm long, because the room between the margin and the grid is 1.75 mm and 0.5 of it stays free. With these numbers `short_marks` is true for a length of 3 and false for a length of 1.
+- The crosses and the lines across the page are as the plan has them; a part of a cross that would lie outside the page is cut at the page.
+
+**3. `expand_copies` reads a value as the cards of a deck are read.** The value through `_as_text` (a deck from JSON can hold the number 3, or 2.0, which is "2"), blanks cut with `strip(" \t\u00a0")`, then `[0-9]{1,3}` as a whole: at most 999 copies of one card. Empty or missing is 1, `0` is none, anything else is 1 with the note. And a limit for the whole: more than 20,000 cards on the sheets of one run raises `<n> cards on the sheets are more than the 20,000 one run can lay out. Print fewer copies, or fewer cards at a time.` Reason: 5,000 cards with 999 copies each would be five million. The plan's test stays; add `{"copies": 3}` (three times), `{"copies": "1000"}` (once, with the note) and the limit.
+
+**4. `mirror_places` holds on a turned page** (checked in the prototype: 4 columns, the fifth card lies in column 4 of row 2). No change; add that case.
+
+### Pages and files (Task 2)
+
+**5. The PDF is written page by page.** The first page with `save(path, "PDF", resolution=dpi)`, every further one with `save(path, "PDF", resolution=dpi, append=True)`. Tried with Pillow 12.3 in ComfyUI's Python: six pages of A4 at 300 dpi, the right page size, 849 KB against 806 KB in one call. So only one page is in memory, `save_pdf` takes a generator, and **the second making of the pages for big batches in Task 3 goes**: the pages are made once, each is written to every file that is wanted, and kept for `pages` only while the batch stays under the limit.
+- A file written like this keeps the page objects of the steps before. The test counts the pages by the last `/Count` in the file, not by `/Type /Page`.
+- `save_pdf(pages, path, dpi)` so becomes a writer that is fed: `PdfWriter(path, dpi)` with `add(page)` and `count`, or a generator loop inside the node; the builder chooses, the test is "ten cards give a file whose last `/Count` is 2 and whose page size is A4 in points".
+- A PDF that cannot be written (the file is open in a viewer on Windows) raises `The file output/<folder>/<name>.pdf could not be written: <reason>. Is it open in another program?`
+
+**6. Names and folders come from plan 06, with no second rule.**
+- `file_name` (default `cards/[deck]/print`) is a folder pattern and a file stem: cut at the last `/` (a `\` counts as `/`, as in `folder_name`). The folder part goes through `folder_name(pattern, deck_name)`, the stem through `clean_name`; a stem that is empty after that raises `file_name needs a name behind the last "/", as in cards/[deck]/print.`
+- The path through `_output_path` and `_make_folder` of `nodes/card_nodes.py`.
+- A `file_name` without a `/` (`print`) writes into ComfyUI's output folder itself. That is the one case in which no folder is asked of `_output_path`, which refuses the output folder; the single cards then lie in `output/print-cards/`, which goes through `_output_path` as every folder.
+- The single cards: folder `<stem>-cards` beside the PDF, names from `card_file_names(card_file_name, <the deck's cards>, suffix)` with the suffix `_bleed` when the batch has bleed, as the Composer names them; without a deck, or with a deck of another number of cards than the batch, `card-001.png` and so on. `back.png` once. If a card is named `back.png` by its pattern, the back is `back-2.png`; say so in the notes.
+- `[deck]` without a wired deck is `untitled`, as `folder_name` has it.
+
+**7. `card_kind` tries the layout's DPI first, then 150, 300, 600, each at cut size and with bleed** (the Composer's `dpi` choices). Keep the sentence of the plan. A batch of pictures with a fourth channel cannot come (IMAGE is RGB).
+
+**8. The memory limit is the Composer's `MAX_GB`,** not a new constant: the plan's `MAX_BATCH_BYTES` does not exist. `pages` holds all pages while `count * width * height * 12 / 1e9` stays under `MAX_GB`, else the first page with the note of the plan. The test sets `N.MAX_GB` small with `monkeypatch`.
+
+### The node (Task 3)
+
+**9. `mark_colour` is read with `parse_colour`;** a text that is no colour raises `mark_colour is no colour: write it as #rrggbb, for example #000000.`
+
+**10. Numbers are held, not refused:** gap 0 to 50, margin 0 to 50, mark length 0.5 to 20, mark width 0.05 to 2, a custom paper side 20 to 2,000 mm. A value that is no finite number counts as the default. Reason: a workflow can hold anything.
+
+**11. The report for the page is `ui["itl_card_print"]`: one JSON text** with `folder`, `files` (paths under `output`, `/` between the parts), `per_page`, `pages`, `back_pages`, `landscape`, `cards` (in the batch), `deck_cards` (or null), `on_sheets` (with copies), `notes`. The node also keeps ComfyUI's own preview: `ui["images"]` are the made pages, small (at most 800 px high), in the temp folder.
+
+**12. Wires that can be wrong are said, not guessed:** `cards` of another number than the deck (the note of the plan); a `deck` that cannot be read (`The text wired into deck is no deck: <reason>`, as the Composer says it); a `layout` that cannot be read likewise.
+
+### The node's part of the page (Task 4)
+
+**13. ComfyUI's own preview shows the made pages; the node adds a sketch before a run and the list of files after it.** This follows the owner's choice for the Composer on 2026-12-23 (ComfyUI's preview and a report under it) and replaces the drawn draft of the plan.
+- **Before a run:** a small sketch of one page in its proportions: the cards as boxes with their number in the deck, the marks in their colour and at their places, the margin as a dotted line. Two arrows when there is more than one page ("Page 2 of 14, the backs"). Under it the line of the plan ("9 cards a page, portrait. 60 cards make 7 pages and 7 pages of backs.") and what a run will write. No card is drawn before a run: the Deckbuilder has the draft of a card, and nine drafts a page at every change of a number would cost what plan 06 measured for a check pass.
+- The sketch needs the card's size and the number of cards: from the Layout node wired into `layout` (`upstreamLayoutNode`-like lookup; export what is needed from `web/js/card_deckbuilder.js`, do not copy it) and from the Deckbuilder wired into `deck`. Without them it says what to wire.
+- **After a run:** ComfyUI's preview has the pages. Under it one line per file that was written, as a link to `/view?filename=…&subfolder=…&type=output` (`target="_blank"`, the names through `encodeURIComponent`), and the notes in yellow. The lines are built as elements with `textContent`, never as HTML.
+- The widget of this part follows what plan 06 settled for the Composer's report: `serialize = false`, never the height 0, the wheel rule, `memory()` for what must survive an undo, and hearing of a run through the `executed` event and `onExecuted` both.
+- `paper_width_mm` and `paper_height_mm` are shown only with `Custom`, `card_file_name` only with `save_cards`; `mark_colour` gets a colour picker beside it. Hide a widget as the pack's other nodes do it (look at `web/js/image_edit.js` and the Layout editor); a hidden widget keeps its value.
+- **"▶ Make the print sheet"** queues this node alone, with the care for subgraphs of `makeCard` in `web/js/card_deckbuilder.js` (`serverNames`); export it, do not copy it.
+
+**14. Nothing in the page is built anew on an event the user did not cause** (plan 06): the end of a run changes the list of files and nothing else.
+
+### The check on screen (Task 5)
+
+**15. Without a window** (shared file, "How to check on screen", point 7). "Print the page at 100 % and measure" and "hold the sheet against the light" cannot be done by a script. In their place: read the PDF's page size in points; compare the place of a card and of a mark in the page picture, in pixels, with the grid in mm; compare the places of fronts and backs in two page pictures. The report says that nobody printed a page, and names the two steps for the owner.
+
+**16. Bold and italic together (plan 13)** changes nothing here: the print sheet takes finished pictures.
+
+### Review Focus, added
+
+6. A mark that leaves the page, lies on a card, or lies in the edge the printer cannot print. Task 1.
+7. A `file_name` that would leave the output folder, is empty, ends in `/`, or names a file that is open: a sentence. Task 3.
+8. 5,000 cards with copies: the limit of 20,000, and the time and memory of a long PDF (written page by page). Tasks 1 and 3.
 
 ## File Structure
 

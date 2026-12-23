@@ -732,10 +732,12 @@ export const runKey = (layout, pictures, wired, card) => ...  // under which the
 PAPERS = {"A4, 210 x 297 mm": (210.0, 297.0), "US Letter, 8.5 x 11 in": (215.9, 279.4), "A3, 297 x 420 mm": (297.0, 420.0)}
 def print_grid(paper_w, paper_h, card_w, card_h, gap, margin) -> dict
         # {"cols", "rows", "landscape", "paper": (w, h), "places": [(x, y)], "xs": [...], "ys": [...]}; raises when no card fits
-def cut_marks(grid: dict, card_w, card_h, kind: str, length: float, width: float) -> list[tuple[float, float, float, float]]
+def cut_marks(grid: dict, card_w, card_h, kind: str, length: float, width: float, margin: float) -> list[tuple[float, float, float, float]]
+def short_marks(grid: dict, length: float, margin: float) -> bool      # a mark at the page edge has less room than its length
 def expand_copies(cards: list[dict], column: str = "copies") -> tuple[list[int], list[str]]   # (indexes, repeated; notes)
 def mirror_places(grid: dict, count: int) -> list[tuple[float, float]]
-# nodes/card_print.py: card_kind, fit_back, build_pages, save_pdf, save_page_pictures, save_single_cards, grid_note
+# nodes/card_print.py: card_kind, fit_back, build_pages, the PDF written page by page, save_page_pictures, save_single_cards, grid_note
+# Plan 07 has a section "Brought in line" (2026-12-23) that counts where it differs from this block.
 class ITLCardPrintSheet(io.ComfyNode)
 ```
 
