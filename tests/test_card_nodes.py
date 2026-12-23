@@ -593,7 +593,7 @@ def test_numbers_out_of_range_are_held(out_dir):
     from nodes.card_nodes import ITLCardPrintSheet
     told = printed(sheet(1, gap_mm=500.0, margin_mm=float("nan"), mark_length_mm=99.0, mark_width_mm=0.0))
     assert told["per_page"] == 4 and told["landscape"] is False
-    assert printed(sheet(1, paper="US Letter, 8.5 x 11 in"))["landscape"] is True
+    assert printed(sheet(1, paper="Custom", paper_width_mm=330.0, paper_height_mm=200.0))["landscape"] is True
     assert ITLCardPrintSheet.validate_inputs(gap_mm=500.0) is True
 
 
@@ -652,6 +652,13 @@ def test_the_settings_of_the_marks_reach_the_pages(out_dir):
     assert is_colour(marks(margin_mm=2.0, mark_length_mm=20.0), 0, x, in_px(3)[0], black)
     behind = marks(mark_colour="#ff0000", **{**BACK, "back": torch.ones((1, 50, 50, 3))})
     assert behind.shape[0] == 2 and is_colour(behind, 1, x, y, red)
+
+
+def test_the_page_of_the_pdf_has_the_dpi_of_the_cards_not_of_the_layout(out_dir):
+    out = sheet(cards=torch.zeros((1, 1050, 750, 3)))                       # of 300 dpi; the layout says 100
+    data = (out_dir / "cards" / "untitled" / "print.pdf").read_bytes()
+    assert out.result[0].shape == (1, 3508, 2480, 3)
+    assert [float(v) for v in re.search(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", data).groups()] == pytest.approx([595.3, 841.9], abs=0.5)
 
 
 def test_no_back_pages_with_a_back_wired(out_dir):
