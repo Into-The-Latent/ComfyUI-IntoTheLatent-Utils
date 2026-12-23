@@ -249,12 +249,13 @@ function keepStep() {
 
 const shortened = (text) => { const [start, isCut] = C.cutText(text, MOST_NAMED); return isCut ? `${start}...` : start; };
 const counted = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const sixLetters = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => String.fromCharCode(97 + n % 26)).join("");
 
 // ---------- pictures ----------
 const COLUMN_LABELS = { art: "Art", frame: "Frames", icons: "Icons" };
 const labelOf = (column) => (Object.hasOwn(COLUMN_LABELS, column) ? COLUMN_LABELS[column] : C.quoted(column.charAt(0).toUpperCase() + column.slice(1)));
 const folderWord = (column) => (column === "frame" ? "frames" : "art");       // as in the sentence of drawCard
-const shownFolder = (name) => C.cutText(name, C.MOST_FOLDER_NAME)[0];         // the name of a folder as a deck keeps it
+const keptFolder = (name) => C.cutText(name, C.MOST_FOLDER_NAME)[0] || "folder";       // its name in a deck; "" is for single pictures
 
 /** A small picture, loaded when it comes into sight; without an address the words instead. */
 function setThumb(box, url, words = "") {
@@ -274,6 +275,8 @@ function thumb(url, title = "", cls = "") {
 
 // "a.png, b.png, c.png and 4 more"
 const firstThree = (texts) => texts.slice(0, 3).join(", ") + (texts.length > 3 ? ` and ${texts.length - 3} more` : "");
+
+const inLowerCase = (files) => files.map((file) => ({ ...file, name: file.name.toLowerCase() }));
 
 // ---------- deck files ----------
 // The text of a deck as a node holds it when its file has a name: with that name in it, and every value as text.
@@ -785,7 +788,8 @@ class DeckEditor {
     const again = this.button("\u27f3", "Read the folder again: new and changed pictures only", () => this.readAgain(column));
     choose.disabled = again.disabled = this.isReading;
     line.append(el("b", Object.hasOwn(COLUMN_LABELS, column) ? "" : "wide", labelOf(column)),
-      part ? el("span", "itl-card-deck-from", `\u{1F4C1} ${C.quoted(part.folder)}`) : el("span", "itl-card-hint", "no folder chosen"),
+      part?.folder ? el("span", "itl-card-deck-from", `\u{1F4C1} ${C.quoted(part.folder)}`)
+        : el("span", "itl-card-hint", part ? "single pictures" : "no folder chosen"),
       ...(part ? [el("span", "itl-card-hint", counted(files.length, "picture"))] : []), thumbs, choose, again);
     const { isMissing, gone } = this.lackOf(part);
     if (isMissing) line.append(el("div", "itl-card-hint missing", "Some copies are missing in ComfyUI's input folder. \u27f3 brings them back."));
@@ -864,7 +868,7 @@ class DeckEditor {
     const { name, pictures } = this.deck;
     if (name && name !== "untitled") return name;
     const known = Object.values(pictures).map((part) => part.subfolder.split("/")[1]).find((place) => /^untitled-[a-z]{6}$/.test(place));
-    return known ?? "untitled-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => String.fromCharCode(97 + n % 26)).join("");
+    return known ?? `untitled-${sixLetters()}`;
   }
 
   /** Open the folder dialog: what was picked, or null. */
@@ -886,38 +890,48 @@ class DeckEditor {
     }
   }
 
-  /** The same folder as before is read again. Another one takes its place, and the list starts anew. */
+  /** Take the pictures of a folder that has been picked, by the rules of takeFolder. */
   chooseFolder(column) {
     return this.reading(async () => {
       const { deck } = this, picked = await this.askFolder();
-      if (!picked || deck !== this.deck) return;
-      const old = partOf(deck, column), { folder, files, handle } = picked;
-      const isSame = old !== null && (await isSameFolder(old.subfolder, handle) ?? shownFolder(folder) === old.folder);
-      // Another folder never gets the place of the one before it, also when it has the same name: its pictures would be
-      // written over the old copies, and an undo would then show the new pictures in the old list.
-      const salt = old === null || isSame ? "" : Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => String.fromCharCode(97 + n % 26)).join("");
-      const subfolder = isSame ? old.subfolder : C.pictureSubfolder(this.placeName(), column, folder, salt);
-      await this.bringIn(deck, column, files, { folder, subfolder, handle }, { isOther: old !== null && !isSame });
+      if (picked && deck === this.deck) await this.takeFolder(deck, column, picked);
     });
   }
 
-  /** Read the folder of a column again. Its pictures stay where they are, whatever the deck or the folder is called now. */
+  /**
+   * The folder of a column when it was picked in the dialog. The first one joins the single pictures that are there. The same one
+   * as before is read again. Another one takes its place, and the list starts anew.
+   */
+  async takeFolder(deck, column, { folder, files, handle }) {
+    const old = partOf(deck, column), isFirst = !old?.folder;
+    const isSame = !isFirst && (await isSameFolder(old.subfolder, handle) ?? keptFolder(folder) === old.folder), isOther = !isFirst && !isSame;
+    // Another folder never gets the place of the one before it, also when it has the same name: its pictures would be
+    // written over the old copies, and an undo would then show the new pictures in the old list.
+    const subfolder = old && !isOther ? old.subfolder : C.pictureSubfolder(this.placeName(), column, folder, isOther ? sixLetters() : "");
+    await this.bringIn(deck, column, files, { folder: keptFolder(folder), subfolder, handle }, { isOther });
+  }
+
+  /**
+   * Read the folder of a column again. Its pictures stay where they are, whatever the deck or the folder is called now. One that
+   * is not remembered, or cannot be read any more, is asked for.
+   */
   readAgain(column) {
     const { deck } = this, part = partOf(deck, column);
     if (!part) return this.chooseFolder(column);
     return this.reading(async () => {
-      let found = await rereadFolder(part.subfolder);
-      if (found === "ask") found = await this.askFolder();
-      if (found && deck === this.deck) await this.bringIn(deck, column, found.files, { ...found, subfolder: part.subfolder });
+      const found = await rereadFolder(part.subfolder), picked = found === "ask" ? await this.askFolder() : null;
+      if (deck !== this.deck) return;
+      if (picked) await this.takeFolder(deck, column, picked);
+      else if (found !== "ask") await this.bringIn(deck, column, found.files, { folder: keptFolder(found.folder), subfolder: part.subfolder });
     });
   }
 
+  /** Add pictures that are picked one by one. A list that is made of them alone has no folder: its name is empty. */
   addPictures(column) {
     return this.reading(async () => {
       const { deck } = this, picked = await pickFiles();
       if (!picked.length || deck !== this.deck) return;
-      const folder = column === "frame" ? "frames" : column;
-      const place = partOf(deck, column) ?? { folder, subfolder: C.pictureSubfolder(this.placeName(), column, folder) };
+      const place = partOf(deck, column) ?? { folder: "", subfolder: C.pictureSubfolder(this.placeName(), column, "") };
       await this.bringIn(deck, column, picked, place, { isWhole: false });
     });
   }
@@ -931,12 +945,13 @@ class DeckEditor {
     const old = partOf(deck, column), known = old && !isOther ? old.files : [], notes = [];
     const good = picked.filter((file) => C.isPictureName(file.name)), odd = picked.filter((file) => !C.isPictureName(file.name));
     if (odd.length) notes.push(`${counted(odd.length, "picture")} left out, because the name cannot be used: ${firstThree(odd.map((f) => C.quoted(f.name)))}.`);
-    const names = new Set(known.map((file) => file.name));
-    let room = C.MOST_PICTURES - (isWhole ? 0 : names.size);
-    const taken = good.filter((file) => (!isWhole && names.has(file.name)) || room-- > 0), tooMany = good.length - taken.length;
+    // What is added to single pictures leaves them in the list: there is only room beside them.
+    const plain = (name) => (isWhole ? name : name.toLowerCase()), names = new Set((isWhole && old?.folder ? [] : known).map((file) => plain(file.name)));
+    let room = C.MOST_PICTURES - names.size;
+    const taken = good.filter((file) => names.has(plain(file.name)) || room-- > 0), tooMany = good.length - taken.length;
     if (tooMany) notes.push(`${counted(tooMany, "picture")} left out: a folder can have at most ${C.MOST_PICTURES} here.`);
     if (!taken.length && !notes.length) notes.push("There is no .png, .jpg, .jpeg or .webp directly in this folder.");
-    if (!taken.length && !(isWhole && known.length)) { this.status.say(notes.join(" "), "warn"); return; }
+    if (!taken.length && !(isWhole && old?.folder && known.length)) { this.status.say(notes.join(" "), "warn"); return; }
     if (!old && Object.keys(deck.pictures).length >= MOST_FOLDERS) {
       this.status.say(`A deck can have at most ${MOST_FOLDERS} folders with pictures.`, "warn");
       return;
@@ -964,7 +979,7 @@ class DeckEditor {
     const now = partOf(deck, column), before = new Set(isOther ? old.files.map((file) => file.name) : []);
     const there = now?.subfolder === subfolder ? now.files.filter((file) => !before.has(file.name)) : [];
     const after = isWhole ? C.afterUploads(there, read, entries, failed)
-      : { files: C.addSingles(there, entries), text: C.reread(known, entries).text };
+      : { files: C.addSingles(there, entries), text: C.reread(inLowerCase(known), inLowerCase(entries)).text };
     const remade = plan.unchanged.filter(({ name }) => lost.has(name) && copied.has(name)).length;
     if (failed.length) notes.push(`${counted(failed.length, "picture")} could not be uploaded: ${firstThree(failed.map((f) => `${C.quoted(f.name)} (${f.reason})`))}.`);
     const files = after.files.slice(0, C.MOST_PICTURES), tooLong = after.files.length - files.length, news = taken.length ? [`${after.text}.`] : [];
@@ -973,7 +988,7 @@ class DeckEditor {
     if (files.length && old?.files.length && isOther) {
       news.push(`The ${counted(old.files.length, "picture")} of the folder chosen before ${old.files.length === 1 ? "is" : "are"} no longer listed.`);
     }
-    const part = { ...(isOther ? {} : now), folder: shownFolder(folder), subfolder, files };
+    const part = { ...(isOther ? {} : now), folder, subfolder, files };
     if (files.length && JSON.stringify(part) !== JSON.stringify(now)) {
       this.edit(() => {
         deck.pictures = { ...deck.pictures };

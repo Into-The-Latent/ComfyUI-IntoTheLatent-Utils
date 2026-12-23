@@ -653,14 +653,16 @@ one for the **Icons** when the layout or a text uses some. Each takes its pictur
   the ones in its subfolders, with `2.png` before `10.png`. For pictures made in ComfyUI, pick the folder your Save Image
   node writes to, for example `output/cards/art`. Another folder than before starts the list anew: the pictures of the old one
   are no longer listed, their copies stay on the disk, and a card whose picture the new folder does not have is marked.
-- **Add single pictures…** adds pictures, or replaces the ones of the same name, and leaves the rest alone.
+- **Add single pictures…** adds pictures, or replaces the ones of the same name (upper and lower case do not count), and leaves
+  the rest alone. A folder that is chosen for a column with nothing but single pictures joins them; they stay in the list.
 - **The pictures are copied** into `ComfyUI/input/itl_cards/<deck>/<folder>/`. Both are cleaned forms of the names: other
   signs than plain letters, digits, `_` and `-` are replaced, and the folder's part starts with the column and ends in a
   short code, as in `art-pics-3f9a1c` for the folder `pics` of **Art**. Your folder is never changed, and the deck and a saved workflow
   keep working when it moves. "Save as…" under another name keeps using the same copies.
 - **⟳** brings in what is new or changed in the folder; the line under the file bar says how much that was. A picture that
   is gone from the folder stays in the deck and on its cards. Chrome, Edge and the ComfyUI desktop app remember the folder
-  and may ask once whether they may read it again; Firefox opens the folder dialog each time.
+  and may ask once whether they may read it again; Firefox opens the folder dialog each time. When the dialog opens, the same
+  rule holds as for "Choose folder…": another folder starts the list anew.
 - **A deck opened on another PC** has the list of its pictures, but not the copies, and a line under the folder says so. ⟳ or
   "Choose folder…" with the same folder makes the missing copies again. A picture that is in neither the folder nor ComfyUI's
   input folder any more is named in that line, and marked on its cards, which keep its name.

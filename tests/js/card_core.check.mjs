@@ -608,6 +608,15 @@ t("single pictures that are added to a list", () => {
   assert.deepEqual(C.addSingles(files, [F("b.png"), F("x.png", 77)]), [F("drake.png"), F("x.png", 77), F("drake.jpg"), F("b.png")]);
   assert.deepEqual([C.addSingles([], [F("b.png")]), C.addSingles(files, []), files.length], [[F("b.png")], files, 3]);
   assert.equal(C.findPicture(C.addSingles(files, [F("zzz.png")]), "drake").name, "drake.png");
+  // Case does not count: on Windows both names are one file. The entry gets the new name.
+  assert.deepEqual(C.addSingles(files, [F("X.PNG", 77)]), [F("drake.png"), F("X.PNG", 77), F("drake.jpg")]);
+  assert.deepEqual(namesOf(C.addSingles(files, [F("X.png"), F("x.PNG"), F("x.jpg")])), ["drake.png", "x.PNG", "drake.jpg", "x.jpg"]);
+  assert.deepEqual(C.addSingles([F("a.png"), F("A.png")], [F("A.png", 77)]), [F("a.png"), F("A.png", 77)]);       // the same name first
+});
+
+t("a list of single pictures has no folder", () => {
+  const deck = { cards: [], pictures: { art: { folder: "", subfolder: "itl_cards/d/art-1", files: [F("a.png")] } } };
+  assert.deepEqual(C.readDeck(deck).deck.pictures, deck.pictures);
 });
 
 t("a card's value finds its file", () => {

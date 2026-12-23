@@ -852,10 +852,19 @@ export function afterUploads(files, read, entries, failed) {
     text: textOfRead({ new: read.new.filter(isCopied), changed: read.changed.filter(isCopied), unchanged: read.unchanged }) };
 }
 
-/** A list with single pictures added: one whose name is in it takes that place, a new one goes to the end, and nothing else moves. */
+/**
+ * A list with single pictures added: one whose name is in it takes that place, a new one goes to the end, and nothing else
+ * moves. Case does not count, because on Windows `a.png` and `A.png` are one file; the new name is the one that is kept.
+ */
 export function addSingles(files, entries) {
-  const added = new Map(entries.map((file) => [file.name, file])), names = new Set(files.map((file) => file.name));
-  return [...files.map((file) => added.get(file.name) ?? file), ...[...added.values()].filter((file) => !names.has(file.name))];
+  const out = [...files], names = new Map(files.map(({ name }, at) => [name, at])), places = new Map();
+  files.forEach(({ name }, at) => { if (!places.has(name.toLowerCase())) places.set(name.toLowerCase(), at); });
+  for (const entry of entries) {
+    const key = entry.name.toLowerCase(), at = names.get(entry.name) ?? places.get(key) ?? out.length;       // the very same name first
+    out[at] = entry;
+    if (!places.has(key)) places.set(key, at);
+  }
+  return out;
 }
 
 /** The name of a picture as it is looked for: case and blanks around it do not count. */

@@ -720,6 +720,11 @@ def test_a_path_stays_inside_its_folder(tmp_path):
         assert str(e.value).endswith(f": {sub}/{name}")
 
 
+def test_a_list_of_single_pictures_has_no_folder():
+    deck = {"cards": [], "pictures": {"art": {"folder": "", "subfolder": "itl_cards/d/art-1", "files": [F("a.png")]}}}
+    assert C.read_deck(deck)["pictures"] == deck["pictures"]
+
+
 def test_a_part_lists_at_most_2000_pictures():
     def deck(count):
         files = [F(f"{i}.png") for i in range(count)]
