@@ -729,17 +729,60 @@ export const runKey = (layout, pictures, wired, card) => ...  // under which the
 
 ### Plan 07
 ```python
+# nodes/card_core.py (twins in web/js/card_core.js, shared cases in tests/card_cases.json). All lengths in mm.
 PAPERS = {"A4, 210 x 297 mm": (210.0, 297.0), "US Letter, 8.5 x 11 in": (215.9, 279.4), "A3, 297 x 420 mm": (297.0, 420.0)}
+MARK_KINDS = ("short marks at the page edge", "a cross at every card corner", "lines across the page", "none")
+def paper_size(paper, width, height)                        # the two sides of a paper by its name, or of "Custom"
+def print_number(name, value)                               # a number of the sheet, held to its range
 def print_grid(paper_w, paper_h, card_w, card_h, gap, margin) -> dict
         # {"cols", "rows", "landscape", "paper": (w, h), "places": [(x, y)], "xs": [...], "ys": [...]}; raises when no card fits
-def cut_marks(grid: dict, card_w, card_h, kind: str, length: float, width: float, margin: float) -> list[tuple[float, float, float, float]]
-def short_marks(grid: dict, length: float, margin: float) -> bool      # a mark at the page edge has less room than its length
-def expand_copies(cards: list[dict], column: str = "copies") -> tuple[list[int], list[str]]   # (indexes, repeated; notes)
-def mirror_places(grid: dict, count: int) -> list[tuple[float, float]]
-# nodes/card_print.py: card_kind, fit_back, build_pages, the PDF written page by page, save_page_pictures, save_single_cards, grid_note
-# Plan 07 has a section "Brought in line" (2026-12-23) that counts where it differs from this block.
-class ITLCardPrintSheet(io.ComfyNode)
+def cut_marks(grid, card_w, card_h, kind, length, width, margin, bleed=0) -> list[tuple[float, float, float, float]]
+def short_marks(grid, length, margin, bleed=0) -> bool      # a mark at the page edge is shorter than asked
+def marks_note(grid, kind, length, margin, bleed=0) -> str  # said only when a mark is under a millimetre or left out
+def grid_note(layout, has_bleed, gap) -> tuple[float, str]  # the gap used (twice the bleed at least), and a note
+def expand_copies(cards, column="copies") -> tuple[list[int], list[str]]
+def sheet_order(count, cards) -> tuple[list[int], list[str]]    # which picture goes where; copies count only when the batch is the deck
+def mirror_places(grid, count) -> list[tuple[float, float]]
+def page_count(cards, per_page) -> int
+# nodes/card_print.py: card_kind, fit_back, page_px, build_pages (a generator of (page, "front" | "back")),
+#   PdfWriter(path, dpi, shown) with add(page) and close(), save_picture, back_name, save_single_cards
+# class ITLCardPrintSheet(io.ComfyNode): an output node; output "pages"; ui["itl_card_print"] = [<JSON text>] with
+#   folder, files, per_page, pages, back_pages, landscape, cards, deck_cards, on_sheets, notes
 ```
+```js
+// web/js/card_deckbuilder.js exports runAlone(nodes, wanted) (queue some nodes alone; it was makeCard), sheetSources(composer),
+//   sourceBehind(node, input) (the node behind the reroutes), serverNames(node), isAsleep, keepStep.
+// web/js/card_composer.js exports what the Composer and the Print Sheet share for their part of the page:
+//   scrollingList, addSupportBar, addFittingWidget, onRunOf, keepUnderPreview, EDGE.
+```
+
+**What the build and the three reviews of plan 07 settled** (merged 2026-12-24):
+
+- **The PDF is written by the pack itself** (`PdfWriter`): one JPEG picture (quality 92, full colour detail) per page in its true
+  size, the objects one after the other, the list of pages and the table at the end; `close()` also after a run that was stopped.
+  Pillow's own writer reads the whole file again for every page it appends (200 pages 42 s, near 1,000 it gives up).
+- **A PDF is checked with a reader that is not ours:** Windows' own (`Windows.Data.Pdf` from PowerShell 5.1; `readpdf.ps1` in the
+  drafts folder of the idea). The tests read the file as a reader does and look at what each page draws.
+- **What grows with the deck is timed at the largest size the limits allow before it is decided.** The first decision for the PDF
+  was made on six pages.
+- **Marks at the page edge end at the edge the printer can print and stand 0.5 mm from the cards, outside their bleed;** a rest
+  under 0.5 mm is dropped; the node speaks of it only when a mark is under a millimetre or left out. With the settings of a new
+  node (poker cards on A4, gap 3, margin 5) the marks at the sides are 1.25 mm long.
+- **Which side to turn the paper over** depends on how the page lies: an upright page over its long side, a page that lies across
+  over its short side.
+- **The sketch before a run is boxes, not cards.** It is laid out by the functions the run uses (`sheet_order`, `print_grid`,
+  `cut_marks`): where the page had a short rule of its own for "which cards", it differed from the run.
+- **The sketch counts cards only along the plain way** (the Composer straight at `cards`, its Deckbuilder straight at its `deck`,
+  nothing muted or bypassed, `make`, `card_number` and `edge` not through a wire). Anything else it says in one line with the
+  reason, and shows the page with empty boxes. An input of its own that comes through a wire it names.
+- **A line that says a run is under way is counted, not switched:** one more per press, one less at the node's report or at a
+  failure of this node or one in front of it, none when ComfyUI's queue is empty.
+- **Numbers that a workflow can hold are held, not refused** (`validate_inputs`).
+- **Known and left:** the lists at the ends of Tasks 6 and 7 of plan 07. In short: nobody printed a page; Adobe's and the browsers'
+  PDF viewers were not tried; a wide mark at the page edge can lie in the margin by half its width; the line about a run can go
+  early when another run with the sheet or the Composer in it ends first; the timer of a sheet in a background tab goes on; the
+  small picture of the wired back is left out; a `copies` column comes into a deck only with a sheet or a JSON file; no check in
+  the repo runs the page code.
 
 ### Plan 08
 ```python

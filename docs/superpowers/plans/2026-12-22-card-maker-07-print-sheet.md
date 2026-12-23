@@ -618,3 +618,15 @@ Reason: the review found eight set-ups in which the sketch showed cards and page
 - [ ] **D3: A comment on pull request 41** with what this task changed, the test output, and what was left. No new pull request, no merge.
 
 **Known and left:** a Composer in a subgraph with the sheet outside it; two sheets behind one Composer count a failure of that Composer for both.
+
+**After the build of Task 7 and the third review (2026-12-24): fit to merge after one small fix.** The plain way works: 22 random set-ups give the run's pages, and the same sketch as before the round. The fix: a bypassed node at `back` made the sketch lose its cards also with "no back pages" (B2 had asked for that reason; the back never changes the number of pages). A bypassed node at `back` now counts as none, as a muted one does: a Load Image hands nothing on, and the sketch says the run's sentence about back pages.
+
+**Known and left, from the builder and the third review:**
+- The line "The print sheet is being made." is counted by number, not by run: another run with the sheet or the Composer in it that reports, fails or is stopped while a press of the button still waits takes that press from the count, and the line goes early. ComfyUI's own queue shows the truth then. Counting by run would need the id of each run, which ComfyUI's page does not hand to a node.
+- A press that "waits in line behind" a run which ComfyUI then refuses leaves its line until the next run empties the queue.
+- A reroute that is muted is not seen (few people mute a reroute); a bypassed one is.
+- A sheet in a subgraph that is used at two places gets two reports for one press.
+- An undo during a run builds the node anew: the line is gone while the run works on.
+- A muted or bypassed Layout node is not said by the sketch.
+- A bypassed node at `back` that does hand a picture on (one with a picture input of its own) is taken as none by the sketch.
+
