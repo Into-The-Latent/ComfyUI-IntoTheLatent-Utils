@@ -1,11 +1,13 @@
-# Card Maker: what all twelve plans share
+# Card Maker: what all thirteen plans share
 
 This file is not a plan to execute. It holds what every plan of the milestone "Card Maker" needs: the working rules,
 where the reference material is, which file does what, the names and signatures the plans share, and how to test.
 Each plan names this file in its header. Read it before the plan.
 
-**The design:** `docs/issues/2026-12-22-card-maker-milestone.md` and the twelve issue files beside it. The owner
-approved it on 2026-12-22 ("design approved, write the plan for everything").
+**The design:** `docs/issues/2026-12-22-card-maker-milestone.md` and the thirteen issue files beside it. The owner
+approved it on 2026-12-22 ("design approved, write the plan for everything"). Issue 13 came on 2026-12-23, from the
+owner's answer on bold and italic: "can it be bold and italic at the same time in a software like word? the user
+should have the same experience here".
 
 ## The plans, in build order
 
@@ -19,10 +21,11 @@ approved it on 2026-12-22 ("design approved, write the plan for everything").
 | 6 | `2026-12-22-card-maker-11-place-picture.md` | 11 | `feature/card-place-picture` |
 | 7 | `2026-12-22-card-maker-12-writing-helpers.md` | 12 | `feature/card-writing-helpers` |
 | 8 | `2026-12-22-card-maker-06-check-and-report.md` | 6 | `feature/card-check-report` |
-| 9 | `2026-12-22-card-maker-07-print-sheet.md` | 7 | `feature/card-print-sheet` |
-| 10 | `2026-12-22-card-maker-08-frame-from-layout.md` | 8 | `feature/card-frame-from-layout` |
-| 11 | `2026-12-22-card-maker-09-example-and-readme.md` | 9 | `feature/card-example-readme` |
-| 12 | `2026-12-22-card-maker-10-own-fonts.md` | 10 | `feature/card-own-fonts` |
+| 9 | `2026-12-23-card-maker-13-bold-italic.md` | 13 | `feature/card-bold-italic` |
+| 10 | `2026-12-22-card-maker-07-print-sheet.md` | 7 | `feature/card-print-sheet` |
+| 11 | `2026-12-22-card-maker-08-frame-from-layout.md` | 8 | `feature/card-frame-from-layout` |
+| 12 | `2026-12-22-card-maker-09-example-and-readme.md` | 9 | `feature/card-example-readme` |
+| 13 | `2026-12-22-card-maker-10-own-fonts.md` | 10 | `feature/card-own-fonts` |
 
 A plan is one issue and ends in one pull request.
 
