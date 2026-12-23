@@ -169,11 +169,11 @@ class Draft {
     return C.parseColour(C.pick(this.field.colorBy, this.card, this.field.color || standard));
   }
 
-  // The family and the weight of a run: bold words have at least 700, italic ones their own file.
+  // The family and the weight of a run: bold words have at least 700, italic ones their own file, and words that are both have both.
   face(role, kind, weight) {
     let w = weight || REGULAR_WEIGHT;
-    if (kind === "bold") w = Math.max(BOLD_WEIGHT, w);
-    const italic = kind === "italic", problem = missingFont(this.layout, role, italic, w);
+    if (kind === "bold" || kind === "both") w = Math.max(BOLD_WEIGHT, w);
+    const italic = kind === "italic" || kind === "both", problem = missingFont(this.layout, role, italic, w);
     if (problem) this.warn("font", problem);
     return [fontFamily(this.layout, role, italic, w), w];
   }
@@ -182,7 +182,7 @@ class Draft {
     const [family, w] = this.face(role, kind, weight);
     node.style.fontFamily = family;
     node.style.fontWeight = w;
-    if (kind === "italic" && !this.layout.fonts[role]?.italic) {
+    if ((kind === "italic" || kind === "both") && !this.layout.fonts[role]?.italic) {
       this.warn("font", `the font "${role}" has no italic file, its regular file is used`);
     }
     return node;

@@ -94,14 +94,15 @@ class Fonts:
 
     def run_font(self, role, kind, px, weight=None):
         """The font of a run: ``bold`` at weight 700 or the field's own if that is larger, ``italic`` from the
-        italic file, ``text`` as it is."""
+        italic file, ``both`` from the italic file at the weight of bold, ``text`` as it is."""
         weight = weight or REGULAR_WEIGHT
-        if kind == "bold":
-            return self.get(role, px, max(BOLD_WEIGHT, weight))
-        return self.get(role, px, weight, italic=kind == "italic")
+        if kind in ("bold", "both"):
+            weight = max(BOLD_WEIGHT, weight)
+        return self.get(role, px, weight, italic=kind in ("italic", "both"))
 
     def measure(self, role, weight=None):
-        """A measuring function ``(kind, text, px) -> width`` for ``fit_line`` and ``fit_block``."""
+        """A measuring function ``(kind, text, px) -> width`` for ``fit_line`` and ``fit_block``, with the kinds of
+        ``run_font``."""
         widths = {}                 # breaking a line asks for the same word several times
 
         def width(kind, text, px):
@@ -396,7 +397,7 @@ class _Card:
                 if icon is not None:
                     _over(layer, icon, round(x + (core.ICON_ADVANCE * px - d) / 2), round(base - d * 0.86))
             else:
-                if kind == "italic":
+                if kind in ("italic", "both"):
                     self.check_italic(role)
                 draw.text((x, base), text, font=self.fonts.run_font(role, kind, px, weight), fill=colour, anchor="ls")
             x += core.unit_width(unit, px, measure)
@@ -421,7 +422,7 @@ class _Card:
             self.warn_text("is too long for its box")
         elif shrunk:
             self.warn_text("had to shrink a lot")
-        if kind == "italic":
+        if kind in ("italic", "both"):
             self.check_italic(role)
         x += {"left": 0, "center": (w - width) / 2, "right": w - width}.get(align, 0)
         draw.text((x, self.baseline(role, px, weight, top, h)), text, font=self.fonts.run_font(role, kind, px, weight),
