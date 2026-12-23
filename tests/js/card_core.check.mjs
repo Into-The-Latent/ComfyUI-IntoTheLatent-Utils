@@ -1610,10 +1610,20 @@ t("the cut marks", () => {
   assert.match(C.marksNote(poker(4, 5), edge, 0.5, 5), /^Cut marks at the page edge are shorter than 0\.5 mm or left out/);
   assert.deepEqual([C.marksNote(g, edge, 1, 5), C.marksNote(g, cross, 3, 5), C.marksNote(g, none, 3, 5), C.marksNote(g, cross, 4, 5, 3)], ["", "", "", ""]);
   assert.match(C.marksNote(g, cross, 3, 5, 3), /above 3 mm/);
+  assert.match(C.marksNote(C.printGrid(210, 297, 63.5, 94, 2, 5), edge, 3, 5), /^Cut marks at the page edge are shorter than 1 mm/);      // above and below alone
   const lay = { size: { bleed_mm: 2.54 } };
   assert.deepEqual(C.gridNote(lay, true, 1), [5.08, "The gap is 5.08 mm: cards with bleed need twice the bleed between them."]);
   assert.deepEqual([C.gridNote(lay, true, 6), C.gridNote(lay, false, 1)], [[6, ""], [1, ""]]);
   assert.match(C.gridNote({ size: { bleed_mm: 25.5 } }, true, 3).error, /at most 25 mm/);
+});
+
+t("which picture goes where on the sheets", () => {
+  for (const { count, copies, order, notes, error } of CASES.sheet_order) {
+    const found = C.sheetOrder(count, copies && copies.map((text) => ({ copies: text })));
+    if (error) assert.deepEqual(found, { ok: false, error });
+    else assert.deepEqual(found, [order, notes]);
+  }
+  assert.match(C.sheetOrder(21, Array(21).fill({ copies: "999" })).error, /^20,979 cards on the sheets/);
 });
 
 t("copies, mirrored backs, pages", () => {

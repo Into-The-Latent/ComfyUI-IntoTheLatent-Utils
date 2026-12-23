@@ -593,6 +593,7 @@ def test_numbers_out_of_range_are_held(out_dir):
     from nodes.card_nodes import ITLCardPrintSheet
     told = printed(sheet(1, gap_mm=500.0, margin_mm=float("nan"), mark_length_mm=99.0, mark_width_mm=0.0))
     assert told["per_page"] == 4 and told["landscape"] is False
+    assert printed(sheet(1, paper="US Letter, 8.5 x 11 in"))["landscape"] is True
     assert ITLCardPrintSheet.validate_inputs(gap_mm=500.0) is True
 
 
@@ -621,3 +622,72 @@ def test_a_print_sheet_can_be_stopped(out_dir, monkeypatch):
     with pytest.raises(comfy.model_management.InterruptProcessingException):
         sheet(3, save_cards=True)                                          # one page, then the second card
     assert files_in(out_dir) == ["cards/untitled/print-cards/card-001.png", "cards/untitled/print.pdf"]
+
+
+def in_px(*mm):
+    return tuple(int(v / 25.4 * 100 + 0.5) for v in mm)
+
+
+def is_colour(pages, page, x, y, colour):
+    """Whether a pixel of the output ``pages`` has this colour, 0 or 1 for each channel."""
+    return pages[page, y, x].tolist() == list(colour)
+
+
+def test_the_settings_of_the_marks_reach_the_pages(out_dir):
+    def marks(**kw):
+        return sheet(cards=torch.zeros((9, 350, 250, 3)), gap_mm=0.0, **kw).result[0]
+
+    # With a gap of 0 the cards begin at 9.75, 15.15 mm. A mark above the first cut goes from 11.65 to 14.65 mm.
+    white, black, red = (1, 1, 1), (0, 0, 0), (1, 0, 0)
+    x, _ = in_px(9.75, 0)
+    y, far = in_px(13, 10)
+    plain = marks()
+    assert is_colour(plain, 0, x, y, black) and is_colour(plain, 0, x, far, white) and is_colour(plain, 0, x - 3, y, white)
+    assert is_colour(marks(cut_marks="none"), 0, x, y, white)
+    assert is_colour(marks(cut_marks="lines across the page"), 0, x, 2, black) and is_colour(plain, 0, x, 2, white)
+    assert is_colour(marks(mark_colour="#ff0000"), 0, x, y, red)
+    assert is_colour(marks(mark_length_mm=6.0), 0, x, far, black)                       # from 8.65 mm
+    assert is_colour(marks(mark_width_mm=2.0), 0, x - 3, y, black)
+    assert is_colour(marks(margin_mm=9.5, mark_length_mm=6.0), 0, x, in_px(9)[0], white)      # it ends where the printer cannot print
+    assert is_colour(marks(margin_mm=2.0, mark_length_mm=20.0), 0, x, in_px(3)[0], black)
+    behind = marks(mark_colour="#ff0000", **{**BACK, "back": torch.ones((1, 50, 50, 3))})
+    assert behind.shape[0] == 2 and is_colour(behind, 1, x, y, red)
+
+
+def test_no_back_pages_with_a_back_wired(out_dir):
+    out = sheet(3, back=BACK["back"], save_pages=True)
+    told = printed(out)
+    assert out.result[0].shape[0] == 1 and (told["pages"], told["back_pages"]) == (1, 0)
+    assert told["files"] == ["cards/untitled/print.pdf", "cards/untitled/print-01.png"]
+
+
+def test_every_page_holds_its_own_picture(out_dir):
+    cards = torch.zeros((20, 350, 250, 3))
+    for i in range(20):
+        cards[i] = i / 51                                                  # a grey of its own: 5 of 255 apart
+    out = sheet(cards=cards, save_pages=True)
+    told, pages = printed(out), out.result[0]
+    assert told["files"] == ["cards/untitled/print.pdf", *(f"cards/untitled/print-0{i}.png" for i in (1, 2, 3))] and len(pages) == 3
+    x, y = in_px(6.75 + 30, 12.15 + 40)                                    # in the first card of a page
+    for i, first in enumerate((0, 9, 18)):
+        assert pages[i, y, x].tolist() == pytest.approx([first / 51] * 3, abs=0.002)
+        with Image.open(out_dir / told["files"][i + 1]) as im:
+            assert im.getpixel((x, y)) == (first * 5,) * 3
+
+
+def test_a_run_that_is_stopped_between_two_pages_leaves_a_whole_pdf(out_dir, monkeypatch):
+    import comfy.model_management
+    asked = []
+
+    def stop_at_the_second():
+        asked.append(1)
+        if len(asked) == 2:
+            raise comfy.model_management.InterruptProcessingException()
+
+    monkeypatch.setattr(comfy.model_management, "throw_exception_if_processing_interrupted", stop_at_the_second)
+    with pytest.raises(comfy.model_management.InterruptProcessingException):
+        sheet(20)
+    data = (out_dir / "cards" / "untitled" / "print.pdf").read_bytes()
+    assert data.endswith(b"%%EOF\n") and re.findall(rb"/Count (\d+)", data) == [b"1"] and data.count(b"/Type /Page ") == 1
+    start = int(re.search(rb"startxref\n(\d+)\n", data).group(1))
+    assert data[start:].startswith(b"xref\n0 6\n")

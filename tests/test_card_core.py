@@ -1,6 +1,7 @@
 # tests/test_card_core.py
 import json
 import random
+import re
 import time
 from pathlib import Path
 
@@ -1076,6 +1077,8 @@ def test_the_notes_of_the_sheet():
     assert C.marks_note(C.print_grid(*A4_POKER, 4, 5), C.MARK_KINDS[0], 0.5, 5).startswith("Cut marks at the page edge are shorter than 0.5 mm")
     assert C.marks_note(g, C.MARK_KINDS[0], 1, 5) == C.marks_note(g, C.MARK_KINDS[1], 3, 5) == C.marks_note(g, C.MARK_KINDS[3], 3, 5) == ""
     assert "above 3 mm" in C.marks_note(g, C.MARK_KINDS[1], 3, 5, bleed=3) and C.marks_note(g, C.MARK_KINDS[1], 4, 5, bleed=3) == ""
+    tight = C.print_grid(210, 297, 63.5, 94, 2, 5)                                         # 2.25 mm at the sides, nothing above and below
+    assert tight["cols"] == tight["rows"] == 3 and C.marks_note(tight, C.MARK_KINDS[0], 3, 5) == note
     lay = {"size": {"bleed_mm": 2.54}}
     assert C.grid_note(lay, True, 1.0) == (5.08, "The gap is 5.08 mm: cards with bleed need twice the bleed between them.")
     assert C.grid_note(lay, True, 6.0) == (6.0, "") and C.grid_note(lay, False, 1.0) == (1.0, "")
@@ -1088,6 +1091,16 @@ def test_the_copies_of_a_deck(values, order, said):
     found, notes = C.expand_copies([{} if value is None else {"copies": value} for value in values])
     assert found == order and len(notes) == len(said)
     assert all(note == f"{start} is no number of copies, it is printed once" for note, start in zip(notes, said))
+
+
+@pytest.mark.parametrize("case", CASES["sheet_order"])
+def test_which_picture_goes_where_on_the_sheets(case):
+    cards = None if case["copies"] is None else [{"copies": text} for text in case["copies"]]
+    if "error" in case:
+        with pytest.raises(ValueError, match="^" + re.escape(case["error"]) + "$"):
+            C.sheet_order(case["count"], cards)
+    else:
+        assert C.sheet_order(case["count"], cards) == (case["order"], case["notes"])
 
 
 def test_too_many_copies_and_many_wrong_ones():
