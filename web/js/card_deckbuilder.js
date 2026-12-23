@@ -12,6 +12,8 @@
  * Buttons over a text box write the marks for bold, italic, icons and numbers into it, a cost has a palette under its field, and
  * an open brace brings a list of the names; what they make of a text is worked out in web/js/card_core.js ("writing marks into
  * a text"). Only a box whose text the card reads for marks has them: `marks` of its column (cellMarks) says where it does.
+ * A row of chips says what is still missing in the deck, and every card carries its own mark. Both are made of the warnings of the
+ * drawing: every card is drawn once, out of sight, and a run of the Composer has the last word on the cards it made ("the check").
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -22,6 +24,8 @@
  *                                  With any other, or none, every card that is shown shows what the object holds now
  *   node._cardRedraw()             the wired layout has changed
  *   node._cardLayoutSaved(name, before)   its file has been saved as `name`; until then it was `before`
+ *   node._cardTakeReport(report)   what a run of a Composer behind the node says of the cards: `itl_card_report`, read as JSON
+ *   node._cardShow(index, stamp)   choose a card of such a report and bring it into sight; false when it is not in the deck any more
  *
  * A deck has up to 5,000 cards. The list is made of pieces of 40; a piece gets its cards when it comes into sight, and a card
  * that has been built is kept and moved, never built again, as long as the columns stay the same. A cell whose text has a line
@@ -44,6 +48,10 @@ const DEFAULT_WIDTH = 760, MIN_WIDTH = 620;
 const DRAFT_WIDTH = 150;
 const PIECE = 40;                       // cards that are built at a time
 const REST = 150;                       // ms without a key until what depends on all cards follows
+const CHECK_REST = 300;                 // ms after a change of the layout or of the pictures until all cards are checked again
+const SLICE = 8;                        // ms the check works at a time: the page stays free between two slices
+const QUIET = 200, TELL = 100;          // ms until a check says how far it is, and between two times it says so
+const NO_FILE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";        // a picture of one pixel
 const LINE = 20, BOX_EDGE = 12;         // of a text box in px: the height of a line; its padding and border
 const LINES = { cards: [5, 12], table: [3, 8] };                // of a text box: at least, and at most before it scrolls
 const GUESSED_HEIGHT = { cards: 330, table: 84 };               // of a card that has not been built yet
@@ -81,6 +89,17 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck :is(input,select,textarea):focus{outline:none;border-color:#e0a030}
   .itl-card-deck-made{overflow-wrap:anywhere}
   .itl-card-deck-made .itl-card-btn{margin-left:7px;padding:1px 7px;white-space:normal;text-align:left;overflow-wrap:anywhere}
+  .itl-card-deck-check{display:flex;flex-wrap:wrap;gap:6px}
+  .itl-card-deck-chip{box-sizing:border-box;max-width:100%;padding:2px 9px;background:none;border:1px solid #4a6a4a;border-radius:99px;color:#8fd18f;
+    font:11.5px/1.4 ${FONT};text-align:left;overflow-wrap:anywhere}
+  .itl-card-deck-chip.busy{border-color:#555;color:#999}
+  .itl-card-deck-chip.warn{border-color:#a8843a;color:#f0c674}
+  .itl-card-deck-chip.warn:enabled{cursor:pointer}
+  .itl-card-deck-chip.warn:enabled:hover,.itl-card-deck-chip.on{background:#f0c67430}
+  .itl-card-deck-chip:focus-visible{outline:1px solid #e0a030}
+  .itl-card-deck-mark{font:10.5px/1.25 ${FONT};color:#8fd18f;text-align:center;overflow-wrap:anywhere;max-height:6.4em;overflow:hidden}
+  .itl-card-deck-mark.warn{color:#f0c674}
+  .itl-card-deck td>.itl-card-deck-mark{margin-top:4px;font-size:13px}
   .itl-card-deck-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px}
   .itl-card-deck-tools input{flex:1 1 180px;width:auto}
   .itl-card-deck-views{display:flex}
@@ -104,7 +123,7 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-card.on{border-color:#e0a030;box-shadow:0 0 0 1px #e0a030 inset}
   .itl-card-deck-card.drag{opacity:.45}
   .itl-card-deck-card.over{border-color:#46b4e6;box-shadow:0 0 0 1px #46b4e6 inset}
-  .itl-card-deck-left{flex:none;width:30px;display:flex;flex-direction:column;align-items:center;gap:7px}
+  .itl-card-deck-left{flex:none;width:52px;display:flex;flex-direction:column;align-items:center;gap:7px}
   .itl-card-deck-no{min-width:22px;height:22px;box-sizing:border-box;padding:0 5px;border-radius:11px;background:#3a3a38;color:#aaa;
     font:600 11px/22px Consolas,monospace;text-align:center}
   .on>*>.itl-card-deck-no{background:#e0a030;color:#1a1a19}
@@ -215,6 +234,17 @@ export function upstreamLayoutNode(node) {
 /** The layout object of the ITL Card Layout wired into "layout", or null: none is wired, or it cannot be read now. */
 export const upstreamLayout = (node) => upstreamLayoutNode(node)?._cardLayout ?? null;
 
+/** The Deckbuilder wired into "deck" of an ITL Card Composer, also through reroutes, or null. */
+export function deckbuilderOf(composer) {
+  let source = sourceOf(composer, "deck");
+  const seen = new Set();
+  while (source && !isOfType(source, NODE_ID) && !seen.has(source)) {
+    seen.add(source);
+    source = /reroute/i.test(source.type) && source.inputs?.length === 1 ? sourceOf(source, source.inputs[0].name) : null;
+  }
+  return isOfType(source, NODE_ID) ? source : null;
+}
+
 /** The Deckbuilders that take their layout from an ITL Card Layout node, nearest first. */
 export const deckbuildersBehind = (layoutNode) => downstreamNodes(layoutNode)
   .filter((n) => isOfType(n, NODE_ID) && upstreamLayoutNode(n) === layoutNode);
@@ -290,6 +320,27 @@ function makeCard(composers, cardNumber) {
   making = making.then(run, run);
   return making;
 }
+
+const MOST_KEPT = 10;                   // nodes whose state is remembered
+
+/**
+ * A place for what a node knows from its last run. ComfyUI's undo builds every node anew, and the pictures of the last run stay: so does
+ * what is kept here, by the workflow and the id of the node. `of(node)` gives it or null; a node that is not in a workflow has none.
+ */
+export function memory() {
+  const kept = new Map(), keyOf = (node) => (node.graph && node.id !== -1 ? `${flowOf(node)}|${node.id}` : null);
+  return {
+    of: (node) => kept.get(keyOf(node)) ?? null,
+    keep(node, state) {
+      const key = keyOf(node);
+      if (key === null) return;
+      kept.delete(key);
+      kept.set(key, state);
+      if (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value);
+    },
+  };
+}
+const checks = memory();
 
 /** Tell ComfyUI that one change is complete: it keeps a step of undo now. One that cannot be told does so when it likes. */
 function keepStep() {
@@ -387,12 +438,19 @@ class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
       foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
-      known: null, lastBox: null, helper: null, spent: "" });
+      known: null, lastBox: null, helper: null, spent: "",
+      // Of the check. `turn` counts its starts: a pass that is not the last one ends. `judged` has what is known of a card, `counts` of all.
+      checking: 0, turn: 0, lookAt: 0, isOpened: false, judged: new WeakMap(), counts: null, progress: 0, filter: "", chips: new Map(),
+      // What stays when the node is built anew: `look` is what all cards are judged by, as text, `lookNo` its number, and `drawn` holds
+      // what the drawing said of a card by it. `run` has the last run's word on the card at a place, `startedBy` the look it started with.
+      check: { look: null, lookNo: 0, drawn: new Map(), run: new Map(), startedBy: null, secondsPerCard: undefined } });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
     node._cardRedraw = () => this.redrawSoon();
     node._cardLayoutSaved = (name, before) => this.layoutSaved(name, before);
+    node._cardTakeReport = (report) => this.takeReport(report);
+    node._cardShow = (index, stamp) => this.showCard(index, stamp);
     this.root = el("div", "itl-card-deck");
     this.inner = el("div", "itl-card-deck-in");
     this.root.append(this.inner);
@@ -415,14 +473,18 @@ class DeckEditor {
       if (isMine) this.takeRun(detail.output);
     };
     app.api.addEventListener("executed", onRun);
+    const onStart = () => { this.check.startedBy = this.check.lookNo; };
+    app.api.addEventListener("execution_start", onStart);
     const onKey = (e) => this.key(e);
     window.addEventListener("keydown", onKey, true);
     chainCallback(node, "onRemoved", () => {
       this.isGone = true;
       app.api.removeEventListener("executed", onRun);
+      app.api.removeEventListener("execution_start", onStart);
       window.removeEventListener("keydown", onKey, true);
       clearTimeout(this.rest);
       clearTimeout(this.soon);
+      clearTimeout(this.checking);
       this.sight?.disconnect();
     });
   }
@@ -540,6 +602,7 @@ class DeckEditor {
   // ----- the parts that stay -----
   build() {
     this.folders = el("div", "itl-card-deck-pics");
+    this.strip = el("div", "itl-card-deck-check");
     this.tools = el("div", "itl-card-deck-tools");
     const views = el("div", "itl-card-deck-views");
     this.viewButtons = { cards: this.button("Cards", "One block per card, with room for long texts", () => this.setView("cards")),
@@ -581,7 +644,7 @@ class DeckEditor {
     this.add.style.flex = "2";
     this.make = this.button("\u25b6 Make this card", "Runs only the ITL Card Composer, for the chosen card", () => this.makeChosen());
     this.actions.append(this.add, this.make);
-    this.inner.append(this.folders, this.tools, this.shared, this.main, this.foot, this.actions);
+    this.inner.append(this.folders, this.strip, this.tools, this.shared, this.main, this.foot, this.actions);
   }
 
   button(text, title, run) {
@@ -633,6 +696,8 @@ class DeckEditor {
     this.copies.clear();
     this.look = "";
     this.search.value = "";
+    this.filter = "";
+    this.isOpened = true;
     this.redraw();
     this.showChosen();
     this.showSample();
@@ -682,6 +747,7 @@ class DeckEditor {
     this.drawFolders();
     this.drawFoot();
     this.showSample();
+    this.recheck();
   }
 
   /** Run a change of the deck, unless there is none that can be changed. */
@@ -713,7 +779,7 @@ class DeckEditor {
 
   addCard() {
     if (!this.hasRoom()) return;
-    this.search.value = "";                                 // an empty card would not be found
+    this.search.value = this.filter = "";                   // an empty card would not be found
     this.edit((cards) => {
       cards.push(C.blankCard(this.columnsOf(cards)[0]));
       this.node._cardChosen = cards.length - 1;
@@ -749,8 +815,9 @@ class DeckEditor {
   copyCard(card) {
     if (!this.hasRoom()) return;
     this.edit((cards) => {
-      const at = cards.indexOf(card) + 1;
-      cards.splice(at, 0, { ...card });
+      const at = cards.indexOf(card) + 1, copy = { ...card };
+      if (this.judged.has(card)) this.judged.set(copy, this.judged.get(card));
+      cards.splice(at, 0, copy);
       this.node._cardChosen = at;
     });
     this.showChosen();
@@ -807,6 +874,7 @@ class DeckEditor {
     this.drawFoot();
     this.drawDraft();
     if (layout) loadFonts(layout).then(() => { if (upstreamLayout(this.node) === layout) this.drawDraft(); });
+    this.recheck();
   }
 
   setView(view) {
@@ -844,7 +912,8 @@ class DeckEditor {
       else this.noLayout.replaceChildren("Wire an ITL Card Layout into ", el("code", "", "layout"), " to see the card.");
       return;
     }
-    const wrong = drawCard(this.pic, layout, card, DRAFT_WIDTH, deckPictures(this.deck)).map((w) => w.message);
+    const drawn = drawCard(this.pic, layout, card, DRAFT_WIDTH, deckPictures(this.deck));
+    const wrong = (this.runOf(this.node._cardChosen, C.cardStamp(card)) ?? drawn).map((w) => w.message);
     this.about.replaceChildren(el("b", "", shortened(C.cardLabel(card, this.node._cardChosen))),
       `Card ${this.node._cardChosen + 1} of ${this.cards.length}`,
       ...(wrong.length ? [el("div", "", shortened(`\u26a0 ${wrong[0]}${wrong.length > 1 ? ` (and ${wrong.length - 1} more)` : ""}`), wrong.join("\n"))] : []));
@@ -854,6 +923,186 @@ class DeckEditor {
   showSample() {
     const layoutNode = upstreamLayoutNode(this.node);
     if (layoutNode && deckbuildersBehind(layoutNode)[0] === this.node) layoutNode._cardLayoutEditor?.takeSample();
+  }
+
+  // ----- the check -----
+  /**
+   * Judge every card by the warnings of its drawing. A card whose text has not changed is not drawn again, so after a change of one card
+   * this is one drawing. All of them are drawn after a change of the layout or of the lists of pictures; that one waits until the changes
+   * rest. A new start ends the one before.
+   */
+  recheck() {
+    const { check } = this, layout = upstreamLayout(this.node), look = JSON.stringify([layout, this.deck?.pictures ?? null]), turn = ++this.turn;
+    if (look !== check.look) {
+      Object.assign(check, { look, lookNo: check.lookNo + 1 });
+      check.drawn.clear();
+      this.lookAt = performance.now();
+    }
+    const wait = this.isOpened ? 0 : this.lookAt + CHECK_REST - performance.now();
+    clearTimeout(this.checking);
+    this.checking = setTimeout(async () => {
+      if (layout) await loadFonts(layout);
+      if (turn === this.turn && !this.isGone) this.judge(layout, turn);
+    }, Math.max(0, wait));
+  }
+
+  /** One pass over all cards, in slices. */
+  judge(layout, turn) {
+    const { cards, check: { drawn } } = this, root = el("div"), shown = deckPictures(this.deck), began = performance.now(), isNew = this.isOpened || !this.counts;
+    // The drawing only has to know that there is a picture: with its address the browser would load the pictures of the whole deck.
+    const pictures = { url: (...of) => shown.url(...of) && NO_FILE, iconUrl: (name) => shown.iconUrl(name) && NO_FILE };
+    let at = 0, told = 0;
+    this.isOpened = false;
+    const slice = () => {
+      if (turn !== this.turn || this.isGone) return;
+      const start = performance.now();
+      do {
+        const card = cards[at];
+        if (!card) break;
+        const text = JSON.stringify(card);
+        if (!drawn.has(text)) {
+          drawn.set(text, { stamp: C.cardStamp(card), warnings: layout ? drawCard(root, layout, card, DRAFT_WIDTH, pictures) : null });
+        }
+        this.judged.set(card, drawn.get(text));
+        at++;
+      } while (performance.now() - start < SLICE);
+      if (at >= cards.length) { this.judgedAll(); return; }
+      const now = performance.now();
+      if ((isNew || now - began > QUIET) && now - told > TELL) {
+        told = now;
+        this.counts = null;
+        this.progress = at;
+        this.drawCheck();
+        this.drawFoot();
+        this.mark();
+      }
+      this.checking = setTimeout(slice, 0);
+    };
+    slice();
+  }
+
+  judgedAll() {
+    const reasons = this.cards.map((card, i) => this.reasonsOf(card, i));
+    this.counts = reasons.every(Boolean) ? C.checkCounts(reasons) : null;
+    this.progress = null;
+    const { drawn } = this.check;
+    if (drawn.size > 2 * this.cards.length + PIECE) {       // the texts a card had while it was typed
+      const used = new Set(this.cards.map((card) => this.judged.get(card)));
+      for (const [text, one] of drawn) if (!used.has(one)) drawn.delete(text);
+    }
+    checks.keep(this.node, this.check);
+    this.mark();
+    this.drawCheck();
+    // A card that has been put right leaves a filtered list, but never while someone types in it.
+    if (this.filter && !(isTextField(document.activeElement) && this.list.contains(document.activeElement))
+      && this.findCards().join() !== this.found.join()) this.drawList();
+    this.drawFoot();
+  }
+
+  /** The warnings the last run had for the card at a place, or null: it did not make it, or the card, the layout or the pictures are others now. */
+  runOf(index, stamp) {
+    const run = this.check.run.get(index);
+    return run && run.lookNo === this.check.lookNo && run.stamp === stamp ? run.warnings : null;
+  }
+
+  /** The warnings of a card: those of the last run, where it speaks of this card, else those of the draft; null while there are none. */
+  warningsOf(card, index) {
+    const drawn = this.judged.get(card);
+    if (!drawn) return null;
+    return this.runOf(index, drawn.stamp) ?? drawn.warnings;
+  }
+
+  reasonsOf(card, index) {
+    const warnings = this.warningsOf(card, index);
+    return warnings && C.cardReasons(warnings);
+  }
+
+  /**
+   * Keep what a run says of the cards it made: { cards: [{ index, stamp, warnings }], seconds }. A run of one card leaves the others as
+   * they are. It speaks of the layout and the pictures there were when it started.
+   */
+  takeReport(report) {
+    const { check } = this, lookNo = check.startedBy ?? check.lookNo;
+    for (const { index, stamp, warnings } of report.cards) check.run.set(index, { stamp, warnings, lookNo });
+    if (report.cards.length && report.seconds > 0) check.secondsPerCard = report.seconds / report.cards.length;
+    checks.keep(this.node, check);
+    this.drawDraft();
+    if (this.progress === null) this.judgedAll();           // else the pass that runs takes it in at its end
+  }
+
+  /** The chips over the list. One stays the same element as long as it is there: it may be pressed while the check goes on. */
+  drawCheck() {
+    const { counts, cards } = this, layout = upstreamLayout(this.node), chips = [];
+    const add = (id, words, look, title = "") => chips.push({ id, words, look, title });
+    const number = layout?.fields.length;
+    if (number) add("layout", `\u2713 Layout: ${shortened(this.layoutFile() || "not saved yet")}, ${counted(number, "field")}`, "good");
+    else add("layout", `\u26a0 ${layout ? "The layout has no fields yet" : upstreamLayoutNode(this.node) ? "The wired layout cannot be read" : "No layout is wired in"}`, "warn");
+    // While a check runs: what it has found so far. That all is well can only be said at its end.
+    const { progress } = this, seen = progress ? C.checkCounts(cards.slice(0, progress).map((card, i) => this.reasonsOf(card, i) ?? [])) : counts;
+    const say = (id, good, bad, end = "") => {
+      if (seen[id]) add(id, `\u26a0 ${counted(seen[id], "card")} ${bad}${end}`, "warn", "Click to show only these cards");
+      else if (good && !progress) add(id, `\u2713 ${good}${end}`, "good");
+    };
+    if (seen?.cards) {
+      const hasPicture = layout?.fields.some((field) => field.kind === "picture");
+      const isFromRun = !progress && cards.every((card, i) => this.runOf(i, this.judged.get(card)?.stamp));
+      if (hasPicture || seen.pictures) say("pictures", "every card has its pictures", "without a picture");
+      if (seen.icons || (!progress && C.pictureSources(layout, cards).includes("icons"))) say("icons", "all icons found", "with an unknown icon");
+      if (progress) add("text", `checking \u2026 ${progress} of ${cards.length}`, "busy");
+      else say("text", "all texts fit", "with text that does not fit", isFromRun ? ", checked by the last run" : "");
+      say("other", "", "with another warning");
+    }
+    if (this.filter) add("", "Show all cards", "warn");
+    this.strip.style.display = this.deck ? "" : "none";
+    const boxes = chips.map(({ id, words, look, title }) => {
+      let box = this.chips.get(id);
+      if (!box) this.chips.set(id, box = this.button("", "", () => this.setFilter(this.filter === id ? "" : id)));
+      if (box.textContent !== words) box.textContent = words;
+      box.className = `itl-card-deck-chip ${look}${id && id === this.filter ? " on" : ""}`;
+      box.title = title;
+      box.disabled = look !== "warn" || id === "layout";
+      return box;
+    });
+    if (boxes.length !== this.strip.children.length || boxes.some((box, i) => box !== this.strip.children[i])) this.strip.replaceChildren(...boxes);
+  }
+
+  /** Show only the cards that a chip counts, or all with "". */
+  setFilter(filter) {
+    this.filter = filter;
+    this.drawCheck();
+    this.drawList();
+    this.list.scrollTop = 0;
+    this.drawFoot();
+  }
+
+  /** The mark at the start of a card. One that has not been judged yet keeps the mark it had. */
+  showMark(block, card, index) {
+    const warnings = this.warningsOf(card, index), box = block.itlMark;
+    if (!warnings || box.itlOf === warnings) return;
+    box.itlOf = warnings;
+    const reasons = C.cardReasons(warnings);
+    box.textContent = !reasons.length ? "\u2713" : this.view === "table" ? "\u26a0" : `\u26a0 ${reasons.join(", ")}`;
+    box.title = reasons.length ? [reasons.join(", "), ...warnings.map((w) => w.message)].join("\n") : "This card is ready.";
+    box.classList.toggle("warn", reasons.length > 0);
+  }
+
+  /** Choose a card that a report speaks of, and bring it into sight. It may have been moved or changed since. */
+  showCard(index, stamp) {
+    const { cards } = this, isIt = (card) => C.cardStamp(card) === stamp;
+    const moved = cards[index] && isIt(cards[index]) ? index : cards.findIndex(isIt), at = moved < 0 ? index : moved;
+    if (!cards[at]) {
+      this.status.say("That card is not in the deck any more.", "warn");
+      return false;
+    }
+    if (!this.found.includes(at)) {
+      this.search.value = this.filter = "";
+      this.drawCheck();
+      this.drawList();
+      this.drawFoot();
+    }
+    this.choose(at);
+    this.showChosen();
+    return true;
   }
 
   // ----- the folders with the pictures -----
@@ -1652,9 +1901,11 @@ class DeckEditor {
 
   // ----- the list -----
   drawFoot() {
-    const [, unused, noRoom] = this.columnsOf(this.cards), lines = [];
-    if (this.search.value.trim()) lines.push(`${this.found.length} of ${counted(this.cards.length, "card")} match the search.`);
-    else if (this.deck) lines.push(`${counted(this.cards.length, "card")}.`);
+    const [, unused, noRoom] = this.columnsOf(this.cards), lines = [], count = this.cards.length;
+    if (this.search.value.trim()) lines.push(`${this.found.length} of ${counted(count, "card")} match the search${this.filter ? " and have this warning" : ""}.`);
+    else if (this.filter) lines.push(`${this.found.length} of ${counted(count, "card")} ${this.found.length === 1 ? "is" : "are"} shown.`);
+    // While a check runs, or when there is nothing to check by, the cards are counted and no more.
+    if (this.deck) lines.push(this.counts?.cards === count || !count ? C.checkStatus(count ? this.counts : { cards: 0 }, this.check.secondsPerCard) : `${counted(count, "card")}.`);
     if (unused.length) {
       lines.push(shortened(`${counted(unused.length, "column")} ${unused.length === 1 ? "is" : "are"} not used by this layout: ${unused.join(", ")}`) + ".");
     }
@@ -1664,9 +1915,15 @@ class DeckEditor {
     this.foot.replaceChildren(...lines.map((line) => el("div", "", line)));
   }
 
+  /** The places of the cards that the search and the chip that is on leave in the list. */
+  findCards() {
+    const { cards, filter } = this, found = C.filterCards(cards, this.search.value, C.placeColumns(upstreamLayout(this.node), cards));     // a placing cannot be seen in the list
+    return filter ? found.filter((i) => C.hasReason(this.reasonsOf(cards[i], i) ?? [], filter)) : found;
+  }
+
   drawList() {
     const { cards, list, view } = this, scroll = [list.scrollLeft, list.scrollTop];
-    this.found = C.filterCards(cards, this.search.value, C.placeColumns(upstreamLayout(this.node), cards));       // a placing cannot be seen in the list
+    this.found = this.findCards();
     this.sight?.disconnect();
     this.sight = new IntersectionObserver((seen) => this.fill(seen.filter((s) => s.isIntersecting).map((s) => s.target)),
       { root: list, rootMargin: "400px 0px" });
@@ -1675,6 +1932,7 @@ class DeckEditor {
     let hint = "";
     if (!this.deck) hint = "This deck cannot be read. Start with New, or open another deck.";
     else if (!cards.length) hint = "No cards yet. \"+ Add card\" makes the first one.";
+    else if (!this.found.length && this.filter && !this.search.value.trim()) hint = "No card has this warning. Show all cards.";
     else if (!this.found.length) hint = "No card matches. Clear the search to see all cards.";
     else if (!this.columns.length) hint = "The cards have no columns yet. They come from the fields of the layout.";
     if (hint) {
@@ -1738,7 +1996,7 @@ class DeckEditor {
     this.holdLines();
   }
 
-  /** The numbers of the cards, and which one is chosen. */
+  /** The numbers of the cards, which one is chosen, and what the check says of them. */
   mark() {
     const chosen = this.cards[this.node._cardChosen];
     this.cards.forEach((card, i) => {
@@ -1746,6 +2004,7 @@ class DeckEditor {
       if (!block) return;
       block.classList.toggle("on", card === chosen);
       block.querySelector(".itl-card-deck-no").textContent = i + 1;
+      this.showMark(block, card, i);
     });
   }
 
@@ -1907,7 +2166,7 @@ class DeckEditor {
   tableRow(card) {
     const row = el("tr"), first = el("td"), last = el("td");
     row.itlCells = [];
-    first.append(el("div", "itl-card-deck-no"));
+    first.append(el("div", "itl-card-deck-no"), row.itlMark = el("div", "itl-card-deck-mark"));
     last.append(this.acts(card));
     const small = el("td");
     if (this.artColumn !== null) small.append(row.itlThumb = this.cardThumb(card));
@@ -1931,7 +2190,7 @@ class DeckEditor {
       left.classList.add("pic");
       left.append(block.itlThumb = this.cardThumb(card), ...(this.canPlace ? [this.placeButton(card, "\u2725 Place")] : []));
     }
-    left.append(grip);
+    left.append(block.itlMark = el("div", "itl-card-deck-mark"), grip);
     Object.assign(block, { itlCells: [], itlHeads: [] });
     for (const type of ["pointerenter", "focusin"]) block.addEventListener(type, () => this.buildRows(block));
     cells.append(...this.columns.map((c) => {
@@ -2030,6 +2289,7 @@ app.registerExtension({
 
     chainCallback(nodeType.prototype, "onConfigure", function () {
       this._cardConfigured = true;
+      if (this._cardDeckEditor) this._cardDeckEditor.check = checks.of(this) ?? this._cardDeckEditor.check;
       requestAnimationFrame(() => {
         this._cardDeckEditor?.rebuild();
         this._cardDeckEditor?.files.reload();

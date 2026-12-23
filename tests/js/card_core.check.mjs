@@ -1341,6 +1341,8 @@ t("the reasons of a card, from the warnings of its drawing", () => {
 t("the deck check counts cards, not warnings", () => {
   const cards = [[], ["no picture"], ["no picture", "text too long"], ["icon missing", "no font"], ["no font", "a placing"]];
   assert.deepEqual(C.checkCounts(cards), { cards: 5, ready: 1, pictures: 2, icons: 1, text: 1, other: 2 });
+  assert.deepEqual(["pictures", "icons", "text", "other"].map((count) => cards.map((reasons) => Number(C.hasReason(reasons, count))).join("")),
+    ["01100", "00010", "00100", "00011"]);
   assert.deepEqual(C.checkCounts([]), { cards: 0, ready: 0, pictures: 0, icons: 0, text: 0, other: 0 });
 });
 

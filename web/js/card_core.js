@@ -1096,28 +1096,28 @@ export function cardStamp(card) {
   return h.toString(16).padStart(8, "0");
 }
 
-// The check is made of the warnings of the drawing (drawCard, or the report of a run), and is for the page alone. The words a
-// card carries for the kinds of its warnings, in the order they stand in; a warning of another kind says its own message.
-const REASONS = [["picture", "no picture"], ["icon", "icon missing"], ["text", "text too long"]];
-const REASON_WORDS = REASONS.map(([, words]) => words);
+// The check is made of the warnings of the drawing (drawCard, or the report of a run), and is for the page alone. By the name of
+// its count: the kind of a warning and the word a card carries for it, in the order the words stand in. A warning of another
+// kind says its own message.
+const REASONS = { pictures: ["picture", "no picture"], icons: ["icon", "icon missing"], text: ["text", "text too long"] };
 const MOST_REASON = 80;                 // characters of such a message
 
 /** Why a card needs a look: the words for its warnings, [{ kind, message }], each once; [] for a card that is ready. */
 export function cardReasons(warnings) {
-  const known = REASONS.filter(([kind]) => warnings.some((w) => w.kind === kind)).map(([, words]) => words);
-  const others = warnings.filter((w) => !REASONS.some(([kind]) => kind === w.kind)).map((w) => cutText(w.message, MOST_REASON)[0]);
-  return [...new Set([...known, ...others])];
+  const known = Object.values(REASONS), others = warnings.filter((w) => !known.some(([kind]) => kind === w.kind));
+  return [...new Set([...known.filter(([kind]) => warnings.some((w) => w.kind === kind)).map(([, word]) => word),
+    ...others.map((w) => cutText(w.message, MOST_REASON)[0])])];
 }
 
-/** Whether a card has a reason that is none of the three words. */
-export const hasOtherReason = (reasons) => reasons.some((reason) => !REASON_WORDS.includes(reason));
+/** Whether the reasons of a card count for "pictures", "icons" or "text", or for "other": one that is none of the three words. */
+export const hasReason = (reasons, count) => (Object.hasOwn(REASONS, count) ? reasons.includes(REASONS[count][1])
+  : reasons.some((reason) => !Object.values(REASONS).some(([, word]) => word === reason)));
 
 /** How many cards are ready, and how many have each reason: a card with two reasons counts for both. */
 export function checkCounts(reasonsOfCards) {
-  const having = (words) => reasonsOfCards.filter((reasons) => reasons.includes(words)).length;
-  const [pictures, icons, text] = REASON_WORDS.map(having);
-  return { cards: reasonsOfCards.length, ready: reasonsOfCards.filter((reasons) => !reasons.length).length, pictures, icons, text,
-    other: reasonsOfCards.filter(hasOtherReason).length };
+  const having = (count) => reasonsOfCards.filter((reasons) => hasReason(reasons, count)).length;
+  return { cards: reasonsOfCards.length, ready: reasonsOfCards.filter((reasons) => !reasons.length).length,
+    pictures: having("pictures"), icons: having("icons"), text: having("text"), other: having("other") };
 }
 
 /** The sentence under the list of the cards: what is ready, and how long a run of all cards takes. */
