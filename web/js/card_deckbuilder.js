@@ -73,7 +73,6 @@ const NAME_KEYS = ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"];         //
 const REFUSED = {
   stars: "The stars in this text would be read as marks, so nothing was changed.",
   touching: "Bold and italic words need a space between them, so nothing was changed.",
-  inside: "A word is bold or italic, never both. Mark the words to change them.",
   icon: "There is no bold or italic inside the braces of an icon, so nothing was changed.",
   long: "This line has more than 4,000 characters. A card does not show that much, so nothing was changed.",
   list: "A list shows bold, italic and icons only in the first part of a row.",
@@ -659,7 +658,7 @@ class DeckEditor {
     let typing = 0;
     this.search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { this.drawList(); this.drawFoot(); }, REST); });
     this.fromJson = this.button("Read from JSON", "Take the cards of the node wired into json_in", () => this.readJson());
-    this.tools.append(views, this.search, this.fromJson, el("span", "itl-card-hint itl-card-deck-help", "{ember} icon   {3} number   **bold**   *italic*"));
+    this.tools.append(views, this.search, this.fromJson, el("span", "itl-card-hint itl-card-deck-help", "{ember} icon   {3} number   **bold**   *italic*   ***both***"));
 
     this.shared = el("div", "itl-card-deck-tools");         // in table view: one row of buttons for all text boxes
     this.sharedRow = this.writingRow(() => (this.lastBox && this.list.contains(this.lastBox) ? this.lastBox : null));
@@ -1847,8 +1846,8 @@ class DeckEditor {
       if (icons === shown) return;
       shown = icons;
       row.replaceChildren(
-        this.markButton(el("b", "", "B"), "Bold (Ctrl+B): for the marked words, or for what you type next until you press it again.", "**"),
-        this.markButton(el("i", "", "I"), "Italic (Ctrl+I): for the marked words, or for what you type next until you press it again.", "*"), line(),
+        this.markButton(el("b", "", "B"), "Bold (Ctrl+B): for the marked words, or for what you type next until you press it again. Italic stays as it is.", "**"),
+        this.markButton(el("i", "", "I"), "Italic (Ctrl+I): for the marked words, or for what you type next until you press it again. Bold stays as it is.", "*"), line(),
         ...icons.slice(0, ROW_ICONS).map((icon) => this.iconButton(icon)),
         ...(icons.length > ROW_ICONS ? [this.writeButton("more", `All ${icons.length} icons`, (box, b) => this.openIcons(box, b))] : []),
         ...ROW_NUMBERS.map((name) => this.tokenButton(name, disc(name))), line(),
