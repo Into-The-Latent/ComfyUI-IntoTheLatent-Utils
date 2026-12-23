@@ -2,7 +2,7 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
- * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, units and the file of own sizes,
+ * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, the check of a deck, units and the file of own sizes,
  * colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
  * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
@@ -1077,6 +1077,93 @@ export function pictureSources(layout, cards) {
 // The picture fields that take one column. A pattern puts a name together, and there is no folder for that.
 const pictureFields = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "picture"
   && own(field, "takes") && !field.takes.includes("["));
+
+// ---------- the check of a deck ----------
+/**
+ * Eight hex digits that change when a card changes: FNV-1a over its columns in the order of their names, of each name and each
+ * value first the length, then the UTF-16 units. The report of a run has the stamp of each card it made (card_stamp in Python).
+ */
+export function cardStamp(card) {
+  let h = 0x811c9dc5;
+  const step = (byte) => { h = Math.imul(h ^ byte, 0x01000193) >>> 0; };
+  const add = (unit) => { step(unit & 0xff); step(unit >> 8 & 0xff); step(unit >> 16); };
+  for (const key of Object.keys(card).sort()) {
+    for (const text of [key, cellText(card, key)]) {
+      add(text.length);
+      for (let i = 0; i < text.length; i++) add(text.charCodeAt(i));
+    }
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * The stamp of the picture lists of a deck, `deck.pictures`: it changes with each file a card could show. It is the stamp of a card
+ * that has, in the column of each list, the place of the copies and a line for every file (pictures_stamp in Python).
+ */
+export function picturesStamp(pictures) {
+  const card = {};
+  for (const [column, { subfolder, files }] of Object.entries(pictures)) {
+    setCell(card, column, [subfolder, ...files.map(({ name, size, modified }) => `${name} ${size} ${modified}`)].join("\n"));
+  }
+  return cardStamp(card);
+}
+
+/**
+ * The lines of the report list after a run, [{ index, label, file, stamp, warnings }] in the order of the deck. `before` is what the list
+ * showed until now, { folder, cards }, or null. A run of all cards replaces them. One of fewer cards tells the stamp and the file name of
+ * every card of the deck, and a line of before stays for the card that is still the same and still has this file in this folder.
+ */
+export function linesAfter(before, { folder, cards, stamps, files }) {
+  if (!stamps) return cards;
+  const made = new Map(cards.map((line) => [line.index, line]));
+  const old = new Map((before?.folder === folder ? before.cards : []).map((line) => [line.file, line]));
+  return stamps.flatMap((stamp, index) => {
+    const kept = old.get(files[index]), line = made.get(index) ?? (kept?.stamp === stamp ? kept : null);
+    return line ? [{ ...line, index }] : [];
+  });
+}
+
+export const WIRED_COLUMNS = ["art", "frame"];          // the columns that a wire into the ITL Card Composer can fill
+
+/** The columns that every Composer behind a deck gets through a wire; `ofEach` has the wired inputs of each. Without a Composer, none. */
+export const wiredByAll = (ofEach) => WIRED_COLUMNS.filter((name) => ofEach.length > 0 && ofEach.every((wired) => wired.includes(name)));
+
+/** The key of what a run said of a card. It counts only for the same layout, lists of pictures, wires into the Composer and card. */
+export const runKey = (layout, pictures, wired, card) =>
+  `${layout} ${pictures} ${WIRED_COLUMNS.filter((name) => Array.isArray(wired) && wired.includes(name)).join("+")} ${card}`;
+
+// The check is made of the warnings of the drawing (drawCard, or the report of a run), and is for the page alone. By the name of
+// its count: the kind of a warning and the word a card carries for it, in the order the words stand in. A warning of another
+// kind says its own message.
+const REASONS = { pictures: ["picture", "no picture"], icons: ["icon", "icon missing"], text: ["text", "text too long"] };
+const MOST_REASON = 80;                 // characters of such a message
+
+/** Why a card needs a look: the words for its warnings, [{ kind, message }], each once; [] for a card that is ready. */
+export function cardReasons(warnings) {
+  const known = Object.values(REASONS), others = warnings.filter((w) => !known.some(([kind]) => kind === w.kind));
+  return [...new Set([...known.filter(([kind]) => warnings.some((w) => w.kind === kind)).map(([, word]) => word),
+    ...others.map((w) => cutText(w.message, MOST_REASON)[0])])];
+}
+
+/** Whether the reasons of a card count for "pictures", "icons" or "text", or for "other": one that is none of the three words. */
+export const hasReason = (reasons, count) => (Object.hasOwn(REASONS, count) ? reasons.includes(REASONS[count][1])
+  : reasons.some((reason) => !Object.values(REASONS).some(([, word]) => word === reason)));
+
+/** How many cards are ready, and how many have each reason: a card with two reasons counts for both. */
+export function checkCounts(reasonsOfCards) {
+  const having = (count) => reasonsOfCards.filter((reasons) => hasReason(reasons, count)).length;
+  return { cards: reasonsOfCards.length, ready: reasonsOfCards.filter((reasons) => !reasons.length).length,
+    pictures: having("pictures"), icons: having("icons"), text: having("text"), other: having("other") };
+}
+
+/** The sentence under the list of the cards: what is ready, and how long a run of all cards takes. */
+export function checkStatus({ cards, ready }, secondsPerCard = 2) {
+  if (!cards) return "No cards yet.";
+  const open = cards - ready, seconds = Math.max(1, halfUp(cards * secondsPerCard)), minutes = halfUp(seconds / 60);
+  const time = seconds < 60 ? `${seconds} s` : `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  return `${cards} card${cards === 1 ? "" : "s"}, ${ready} ready${open ? `, ${open} need${open === 1 ? "s" : ""} a look` : ""}. `
+    + `One run makes ${cards === 1 ? "it" : "them all"}, about ${time}.`;
+}
 
 // ---------- a picture in its box ----------
 // A placing is three numbers in percent, [across, down, zoom]. Across and down are those of `background-position` in CSS: 0

@@ -629,6 +629,7 @@ line. Wire `deck` into the ITL Card Composer.
 - **▶ Make this card** runs only the ITL Card Composer, for the chosen card: the quick look after a changed word. It does not
   change the Composer's own `make` and `card_number`: they keep showing what the next Run of ComfyUI does, which is the whole
   deck unless you set them otherwise.
+- **The check line** over the list says what is still missing, see [below](#what-is-still-missing).
 - **Another layout** never costs you a text. A column that the layout does not read stays in the deck, and a line under
   the list names it.
 - **Delete and Backspace** never remove the node while you work in it: in a text they delete letters, and on a list of
@@ -646,6 +647,28 @@ line. Wire `deck` into the ITL Card Composer.
 |---|---|
 | `deck` | The deck as JSON, for the ITL Card Composer. |
 | `count` | The number of cards. |
+
+#### What is still missing
+
+A row of chips over the list says how far the deck is: whether a layout is wired, how many cards have no picture, an icon that
+is not there, or a text that does not fit. A green chip is done. **A yellow chip is a button:** it shows only those cards, and a
+second click, or "Show all cards", shows all again.
+
+- **Every card** has its own mark under its number: a green tick, or a yellow sign with the reason, `no picture`, `icon missing` or
+  `text too long`. Anything else, a stat that is no number for example, stands there in its own words. In "Table" the sign stands
+  alone; hold the pointer over it for the reason.
+- **The line under the list** counts: "60 cards, 57 ready, 3 need a look. One run makes them all, about 2 minutes." The time is a
+  guess until the first run, then it is the one your last run took per card.
+- **While you type** the marks come from the draft, a moment after the last key. A change of the layout or of the picture folders
+  checks all cards again; with thousands of cards that takes a while, and the chip says how far it is. The check rests while you type.
+- **A picture wired into `art` or `frame`** of the ITL Card Composer counts as there, so the cards need none of their own in that column.
+  The draft leaves its box empty and says so under the card, and the card's picture cell says "(through the wire)". With several
+  Composers behind the deck, only a wire that all of them have counts. Whether a wire really brings a picture is known for sure only
+  after a run, because a node further up may be muted. Until then the page takes a wire as bringing one, unless the node at its other
+  end is muted or bypassed; it looks at that again at every change in the deck, and a run corrects it.
+- **After a run** the finished cards have the last word, and the chip says "checked by the last run". The run's word counts as long as
+  the card, the layout, the picture folders and these wires are as the run had them: change one of them, and the draft speaks again until
+  the next run. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
 
 #### Bold, italic, icons and costs
 
@@ -828,7 +851,10 @@ with a text like `001` before you rely on them.
 It makes finished cards from two things: a **layout** (where everything sits on the card) and a **deck**
 (what each card says). Pick a starter layout and press Run, and you see its sample cards; type your own
 card into `deck`, run again, and only that has changed. Cards are made by a run and by nothing else; the
-node shows them when they are done.
+node shows them when they are done, and saves each one [under its own name](#saving-the-cards).
+
+Under the pictures (in ComfyUI's new node design: over them) stands the report of the last run: a green line for every finished card
+with its file, a yellow one with what is wrong with it. A click on a line chooses that card in the ITL Card Deckbuilder wired into `deck`.
 
 ![The five starter layouts](assets/CardMaker-starters.jpg)
 
@@ -854,12 +880,32 @@ node shows them when they are done.
 | `edge` | `cut size`, or `with bleed`: the same card with its own edge mirrored outwards by the bleed of the layout on every side, so the picture is bigger and nothing on the card moves. Needs `square` corners, because such a card is cut later. |
 | `make` | `all cards`, or `only the chosen card`. "Make this card" on the ITL Card Deckbuilder makes one card and leaves this as it is. |
 | `card_number` | Which card that is, counted from 1. |
+| `save_to` | The folder the cards are saved to, inside ComfyUI's `output` folder. `[deck]` is the name of the deck. Empty: nothing is saved. |
+| `file_name` | The name of each card's file, with columns of the deck in square brackets: `[id]_[name]`. Without `.png`: it is added. |
 
 | Output | What it is |
 |---|---|
 | `cards` | The cards that were made, as one image batch. |
 | `mask` | The card shape: white is card, black is a cut corner. All white for `square`. |
-| `report` | One line per card: a tick and its name, or what is wrong with it (a missing picture or icon, a text that is too long). The card is made anyway. |
+| `report` | One line per card: a tick and its name, or what is wrong with it (a missing picture or icon, a text that is too long). The card is made anyway. At the end, where the cards were saved. |
+| `filenames` | The file names of the made cards, one per line, in the order of the deck. |
+
+#### Saving the cards
+
+A run writes every card as a PNG into `output/cards/<name of the deck>`, for example
+`output/cards/latent-realms/001_cinderwing-drake.png`.
+
+- **A file of the same name is overwritten.** That is the point: a card made again takes the place of its old picture. Other files in
+  the folder are left alone, also those of cards that you have removed from the deck or given another name.
+- **The name** comes from `file_name`: a column in square brackets becomes the card's text in lower case, with hyphens for everything
+  that is no letter and no digit. A card without a text there is called `card-001` after its number. Two cards with one name: the
+  second gets `-2`, and the report says so.
+- **"Make this card"** writes only that card, under the name it has in the whole deck.
+- With `corners` set to `round, see-through` the PNG has see-through corners. With `edge` set to `with bleed` the name ends in
+  `_bleed`, so both kinds can lie in one folder.
+- Nothing but the picture is in the file, no workflow: a card goes to a print shop or to other people.
+- ComfyUI does not make a run again in which nothing has changed. If you delete files in the folder, change something, `dpi` for
+  example, or empty `save_to` for one run, to get them back.
 
 A card is a list of columns and texts. Which columns there are is up to the layout; this one fits
 `creature-duel`:

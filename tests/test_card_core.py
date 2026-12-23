@@ -848,6 +848,112 @@ def test_the_placing_of_a_field_is_read_with_the_layout():
         assert _layout_with_fields([{"kind": "picture", "takes": "art", "place": place}])["fields"][0]["place"] == place
 
 
+# ---------- the files of the finished cards ----------
+def test_file_names_from_a_pattern():
+    cards = [{"id": "001", "name": "Cinderwing Drake"}, {"id": "002", "name": ""}, {"id": "", "name": "???"},
+             {"id": "001", "name": "Cinderwing Drake"}, {"id": "", "name": "CON"}, {"id": "9", "name": "x" * 300}]
+    names, notes = C.card_file_names("[id]_[name]", cards)
+    assert names[:5] == ["001_cinderwing-drake.png", "002.png", "card-003.png", "001_cinderwing-drake-2.png", "con_.png"]
+    assert len(names[5]) == 124 and names[5].startswith("9_xxx") and names[5].endswith(".png")
+    assert notes == ["Card 4 has the same file name as card 1; it is saved as 001_cinderwing-drake-2.png."]
+    assert C.card_file_names("[id]_[name]", cards[:1], "_bleed")[0] == ["001_cinderwing-drake_bleed.png"]
+    assert C.card_file_names("", cards[:2])[0] == ["001_cinderwing-drake.png", "002.png"]          # an empty pattern is the default
+    assert C.card_file_names("card [nothing]", cards[:1])[0] == ["card.png"]
+    assert C.card_file_names("[name]", [{"name": "\u6771\u4eac"}])[0] == ["\u6771\u4eac.png"]
+
+
+@pytest.mark.parametrize("pattern, name", [
+    ('a/b\\c:d*e?f"g<h>i|j', "a-b-c-d-e-f-g-h-i-j"), ("x..y...z", "x.y.z"), ("..[id]..", "7"), (".hidden", "hidden"), ("CON", "CON_"), ("con.x", "con_.x"),
+    ("Com1", "Com1_"), ("com10", "com10"), ("nul.", "nul_"), ("a\tb\nc", "a-b-c"), ("__a  -_b__", "a b"), ("[id] [name]", "7 ab"), ("Card [ID]", "Card"),
+    ("[id][id]", "77"), ("   ", "7_ab"), ("[", "["), ("[]", "[]"), ("\u00e9", "\u00e9"), ("???", "card-001"),
+])
+def test_what_a_file_name_cannot_hold(pattern, name):
+    assert C.card_file_names(pattern, [{"id": "7", "name": "Ab"}])[0] == [f"{name}.png"]
+
+
+@pytest.mark.parametrize("pattern, name", [
+    ("[id].png", "7"), ("[id].PNG", "7"), ("[id].png ", "7"), (".png", "7_ab"), (" .Png\t", "7_ab"), ("a.png.png", "a.png"), ("a.pngx", "a.pngx"), ("a.jpg", "a.jpg"),
+    ("png", "png"), ("[id]png", "7png"),
+])
+def test_png_at_the_end_of_the_pattern_is_taken_off_once(pattern, name):
+    assert C.card_file_names(pattern, [{"id": "7", "name": "Ab"}])[0] == [f"{name}.png"]
+
+
+@pytest.mark.parametrize("text, name", [
+    ("\u6771" * 120, "\u6771" * 66), ("\U0001F409" * 120, "\U0001F409" * 50), ("\u00e9" * 120, "\u00e9" * 100), ("x" * 300, "x" * 120),
+    ("a\ud83db", "a-b"), ("a\udc09b", "a-b"), ("\ud83d", ""),                            # half an emoji
+    ("\u6771" * 65 + "ab. -_" + "\u6771", "\u6771" * 65 + "ab"),                         # what stands at the new end goes too
+    ("x" * 118 + ". y", "x" * 118), ("x" * 119 + " " + "y", "x" * 119),
+    ("lpt0", "lpt0_"), ("LPT9.txt", "LPT9_.txt"), ("lpt10", "lpt10"), ("a\x7fb", "a-b"),
+], ids=["3 bytes", "4 bytes", "2 bytes", "1 byte", "first half", "second half", "half alone", "end after bytes", "end after characters", "blank at the end",
+        "lpt0", "lpt9", "lpt10", "u+007f"])
+def test_a_name_is_cut_to_what_a_file_system_holds(text, name):
+    assert C.clean_name(text) == name
+    assert len(name.encode("utf-8")) <= C.MOST_FILE_BYTES
+
+
+def test_the_number_of_a_twin_stands_behind_a_letter():
+    # the shortening for "-2" ends in front of the blank and the dot, so they go: no "x .-2"
+    name = "x" * 116 + ". yz"
+    assert len(name) == 120 and C.clean_name(name) == name
+    assert C.card_file_names(name, [{}, {}])[0] == [name + ".png", "x" * 116 + "-2.png"]
+    # other scripts get a name for every card too
+    names = C.card_file_names("[n]", [{"n": "\u6771" * 200}] * 12)[0]
+    assert len(set(names)) == 12 and all(len(name.encode("utf-8")) < 255 for name in names)
+
+
+def test_no_two_cards_get_one_file_name():
+    names = lambda pattern, values: C.card_file_names(pattern, [{"n": value} for value in values])[0]
+    assert names("[n]", ["a", "a", "a-2", "A"]) == ["a.png", "a-2.png", "a-2-2.png", "a-3.png"]
+    assert names("X[n]", ["a", "A"]) == ["Xa.png", "Xa-2.png"]
+    long = names("[n]", ["y" * 200] * 12)
+    assert all(len(name) == 124 for name in long) and len(set(long)) == 12 and long[-1].endswith("-12.png")
+    assert names("[n]", [12, None, True, 1.5]) == ["12.png", "card-002.png", "true.png", "1-5.png"]
+    many, notes = C.card_file_names("same", [{}] * 50)
+    assert len({name.lower() for name in many}) == 50 and len(notes) == 21 and notes[-1].startswith("29 more cards")
+    with pytest.raises(ValueError, match="file_name can have at most 300"):
+        C.card_file_names("x" * 301, [{}])
+
+
+def test_the_names_of_the_largest_deck_take_no_time():
+    started = time.perf_counter()
+    assert len(set(C.card_file_names("same", [{}] * C.MOST_CARDS)[0])) == C.MOST_CARDS
+    assert time.perf_counter() - started < 2
+
+
+def test_the_folder_cards_are_saved_to():
+    assert C.folder_name("cards/[deck]", "Latent Realms") == "cards/latent-realms"
+    assert C.folder_name("cards/[deck]", "") == "cards/untitled" and C.folder_name("", "x") == C.folder_name("  ", "x") == ""
+    assert C.folder_name("my cards\\set 1/", "x") == "my cards/set 1" and C.folder_name("a/ b /c", "x") == "a/b/c"
+    assert C.folder_name("cards/[deck]/[deck]", "A/B") == "cards/a-b/a-b" and C.folder_name("con/x:y", "d") == "con_/x-y"
+    for bad in ("../x", "cards/../../x", "C:/x", "c:x", "/x", "\\\\server\\share", "cards/[deck]/..", "a//b", "a/./b", "a/.../b", "a/ /b", "/"):
+        with pytest.raises(ValueError, match="output folder"):
+            C.folder_name(bad, "d")
+    for long in ("x" * 201, "x" * 121, "x" * 301):
+        with pytest.raises(ValueError, match="at most"):
+            C.folder_name(long, "d")
+    assert C.folder_name("a/" + "\u6771" * 66, "d") == "a/" + "\u6771" * 66                                    # 198 bytes
+    for long in ("a/" + "\u6771" * 67, "\U0001F409" * 51, "x" * 121):
+        with pytest.raises(ValueError, match="at most 120 characters and 200 bytes"):
+            C.folder_name(long, "d")
+    assert C.folder_name("a\ud83db", "d") == "a-b"
+
+
+def test_the_stamp_of_a_card():
+    for card, stamp in CASES["card_stamp"]:
+        assert C.card_stamp(card) == stamp, card
+    assert C.card_stamp({}) == "811c9dc5" and C.card_stamp({"n": "\U0001F409"}) == "73482952"
+    assert C.card_stamp({"id": "001", "name": "Cinderwing Drake"}) == "a0e9d0e2"
+
+
+def test_the_stamp_of_the_picture_lists():
+    for pictures, stamp in CASES["pictures_stamp"]:
+        assert C.pictures_stamp(pictures) == stamp, pictures
+        assert C.pictures_stamp(C.read_deck({"cards": [], "pictures": pictures})["pictures"]) == stamp          # as a run reads it
+    half = {"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10.0, "modified": 5.0}]}}
+    assert C.pictures_stamp(half) == C.card_stamp({"art": "itl_cards/d/art-1a2b\na.png 10 5"})               # a browser has no 10.0
+
+
 # ---------- long runs ----------
 def _run(char, count=100_000):
     return "5" + char * count + "x"
@@ -867,8 +973,10 @@ def _run(char, count=100_000):
     lambda: C.field_shown({"showIf": "a"}, {"a": _run("\u2003")}),
     lambda: C.split_paragraphs(_run(" ")),
     lambda: C.unit_width(("text", _run(" ")), 10, lambda kind, text, px: len(text), ink=True),
+    lambda: C.card_file_names("[a]", [{"a": _run(" ")}]),
+    lambda: C.card_stamp({"a": _run(" ")}),
 ], ids=["read_deck value", "read_deck raw", "read_csv name", "read_csv no name", "find_picture", "match_by_name", "picture_sources", "parse_colour",
-        "parse_fill", "read_sizes", "field_shown", "split_paragraphs", "unit_width"])
+        "parse_fill", "read_sizes", "field_shown", "split_paragraphs", "unit_width", "card_file_names", "card_stamp"])
 def test_a_long_run_of_blanks_inside_a_text_takes_no_time(call):
     started = time.perf_counter()
     try:

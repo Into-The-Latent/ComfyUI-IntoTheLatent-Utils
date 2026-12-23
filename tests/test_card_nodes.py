@@ -11,16 +11,22 @@ from PIL import Image  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def temp_dir(tmp_path, monkeypatch):
-    # the node saves its previews there: never into the ComfyUI these tests run in
+    # the node saves its previews and its cards there: never into the ComfyUI these tests run in
     import folder_paths
     monkeypatch.setattr(folder_paths, "get_temp_directory", lambda: str(tmp_path))
+    monkeypatch.setattr(folder_paths, "get_output_directory", lambda: str(tmp_path / "output"))
     return tmp_path
 
 
-def run(**kw):
+def compose(**kw):
     from nodes.card_nodes import ITLCardComposer
-    kw = {"starter": "creature-duel", "deck": "", "dpi": "as in the layout", "corners": "square", "make": "all cards", "card_number": 1, **kw}
-    return ITLCardComposer.execute(**kw).result
+    kw = {"starter": "creature-duel", "deck": "", "dpi": "as in the layout", "corners": "square", "make": "all cards", "card_number": 1,
+          "save_to": "", "file_name": "[id]_[name]", **kw}
+    return ITLCardComposer.execute(**kw)
+
+
+def run(**kw):
+    return compose(**kw).result[:3]
 
 
 def test_a_starter_gives_its_sample_cards():
@@ -88,8 +94,10 @@ def test_the_node_is_registered_under_its_schema_id():
     from nodes.card_nodes import ITLCardComposer
     schema = ITLCardComposer.define_schema()
     assert schema.node_id == "ITLCardComposer" and schema.is_output_node
-    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners", "edge", "make", "card_number"]
-    assert [o.display_name for o in schema.outputs] == ["cards", "mask", "report"]
+    assert [i.id for i in schema.inputs] == ["starter", "layout", "deck", "art", "frame", "dpi", "corners", "edge", "make", "card_number",
+                                              "save_to", "file_name"]
+    assert [o.display_name for o in schema.outputs] == ["cards", "mask", "report", "filenames"]
+    assert [i.default for i in schema.inputs[-2:]] == ["cards/[deck]", "[id]_[name]"]
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
@@ -289,3 +297,172 @@ def test_the_deckbuilder_runs_again_when_a_listed_picture_was_replaced(tmp_path,
         assert N.fingerprint_inputs(deck_json=broken) == broken
         with pytest.raises(ValueError, match="not valid JSON|must be itl_cards/<deck>/<folder>"):
             N.execute(deck_json=broken)
+
+
+# ---------- saving ----------
+@pytest.fixture
+def out_dir(temp_dir):
+    return temp_dir / "output"
+
+
+def deck3(**more):
+    return json.dumps({"format": "itl-card-deck", "version": 1, "name": "Pub Quiz", "layout": "party-quiz", "cards": [
+        {"id": "014", "category": "Nature", "question": "Cow?", "answer": "yes"},
+        {"id": "027", "category": "Science", "question": "Legs?", "answer": "eight"},
+        {"id": "027", "category": "History", "question": "Paper?", "answer": "papyrus"}], **more})
+
+
+def told(out):
+    return json.loads(out.ui["itl_card_report"][0])
+
+
+QUIZ_RUN = dict(starter="party-quiz", dpi="150", save_to="cards/[deck]", file_name="[id]")
+
+
+def test_cards_are_saved_under_their_names(out_dir):
+    from nodes.card_core import card_stamp
+    out = compose(**QUIZ_RUN, deck=deck3())
+    cards, mask, report, filenames = out.result
+    assert filenames.splitlines() == ["014.png", "027.png", "027-2.png"]
+    folder = out_dir / "cards" / "pub-quiz"
+    assert sorted(p.name for p in folder.iterdir()) == ["014.png", "027-2.png", "027.png"]
+    page = told(out)
+    assert (page["folder"], page["saved"]) == ("cards/pub-quiz", 3) and page["seconds"] > 0 and len(out.ui["images"]) == 3
+    assert [(c["index"], c["label"], c["file"]) for c in page["cards"]] == [(0, "014", "014.png"), (1, "027", "027.png"), (2, "027", "027-2.png")]
+    assert [c["stamp"] for c in page["cards"]] == [card_stamp(card) for card in json.loads(deck3())["cards"]]
+    assert "Card 3 has the same file name as card 2" in page["notes"][0]
+    assert report.splitlines()[3:] == [*page["notes"], "Saved 3 cards to output/cards/pub-quiz"]
+    # nothing but the picture is in the file, and it is the card
+    data = (folder / "014.png").read_bytes()
+    assert not any(chunk in data for chunk in (b"tEXt", b"iTXt", b"zTXt", b"eXIf"))
+    with Image.open(folder / "014.png") as im:
+        assert im.mode == "RGB" and im.info == {} and torch.equal(torch.tensor(list(im.getpixel((9, 9)))), (cards[0, 9, 9] * 255).round().int())
+
+
+def test_a_second_run_overwrites_and_leaves_strangers_alone(out_dir):
+    compose(**QUIZ_RUN, deck=deck3())
+    folder = out_dir / "cards" / "pub-quiz"
+    (folder / "mine.txt").write_text("keep", encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    for name in before:
+        if name != "mine.txt":
+            (folder / name).write_bytes(b"old")
+    out = compose(**QUIZ_RUN, deck=deck3(), make="only the chosen card", card_number=3)
+    after = {p.name: p.read_bytes() for p in folder.iterdir()}
+    assert after == {**before, "014.png": b"old", "027.png": b"old"}    # one card was made, under the name it has in the deck
+    assert out.result[3] == "027-2.png" and [c["index"] for c in told(out)["cards"]] == [2] and told(out)["saved"] == 1
+    assert out.result[2].splitlines()[-1] == "Saved 1 card to output/cards/pub-quiz"
+
+
+def test_round_corners_and_bleed(out_dir):
+    compose(**{**QUIZ_RUN, "save_to": "a"}, deck=deck3(), corners="round, see-through")
+    with Image.open(out_dir / "a" / "014.png") as im:
+        assert im.mode == "RGBA" and im.getpixel((0, 0))[3] == 0
+        size = im.size
+    out = compose(**{**QUIZ_RUN, "save_to": "a"}, deck=deck3(), edge="with bleed")
+    assert out.result[3].splitlines() == ["014_bleed.png", "027_bleed.png", "027-2_bleed.png"] and len(list((out_dir / "a").iterdir())) == 6
+    with Image.open(out_dir / "a" / "014_bleed.png") as im:
+        assert im.mode == "RGB" and im.size > size
+
+
+def test_nothing_is_saved_without_a_folder(out_dir):
+    out = compose(**{**QUIZ_RUN, "save_to": " "}, deck=deck3())
+    assert not out_dir.exists() and out.result[3].splitlines() == ["014.png", "027.png", "027-2.png"]
+    assert (told(out)["folder"], told(out)["saved"], told(out)["notes"]) == ("", 0, []) and len(out.result[2].splitlines()) == 3
+
+
+def test_a_folder_or_a_name_that_cannot_be_used_stops_before_a_card_is_made(out_dir, monkeypatch):
+    from nodes import card_nodes
+    monkeypatch.setattr(card_nodes, "render_card", lambda *args, **kw: pytest.fail("a card was drawn"))
+    for bad in ("../x", "C:/x", "/x"):
+        with pytest.raises(ValueError, match="output folder"):
+            compose(**{**QUIZ_RUN, "save_to": bad}, deck=deck3())
+    with pytest.raises(ValueError, match="file_name"):
+        compose(**{**QUIZ_RUN, "file_name": "x" * 301}, deck=deck3())
+    assert not out_dir.exists()
+    monkeypatch.setattr(card_nodes, "folder_name", lambda pattern, name: "../x")       # the path is looked at once more
+    with pytest.raises(ValueError, match="output folder"):
+        compose(**QUIZ_RUN, deck=deck3())
+
+
+def test_a_card_that_cannot_be_written_stops_the_run_and_is_named(out_dir):
+    (out_dir / "cards" / "pub-quiz" / "027.png").mkdir(parents=True)
+    with pytest.raises(ValueError, match="output/cards/pub-quiz/027.png"):
+        compose(**QUIZ_RUN, deck=deck3())
+    (out_dir / "file").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="output/file"):
+        compose(**{**QUIZ_RUN, "save_to": "file"}, deck=deck3())
+
+
+def test_the_report_says_which_layout_and_which_pictures_the_run_had(out_dir):
+    from nodes.card_core import card_stamp, pictures_stamp
+    from nodes.card_nodes import _read_file, ITLCardDeckbuilder, ITLCardLayout
+    starter = _read_file("layouts", "party-quiz")
+    page = told(compose(**QUIZ_RUN, deck=deck3()))
+    assert (page["layout"], page["pictures"]) == (card_stamp({"layout": starter}), "811c9dc5")
+    # through the wires, as the page has them: the text of the Layout node, and the lists of the Deckbuilder
+    pictures = {"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10, "modified": 5}]}}
+    text = json.dumps(json.loads(starter)) + "\n "
+    wired, deck = ITLCardLayout.execute(text).result[0], ITLCardDeckbuilder.execute(deck_json=deck3(pictures=pictures)).result[0]
+    page = told(compose(**QUIZ_RUN, layout=wired, deck=deck))
+    assert (page["layout"], page["pictures"]) == (card_stamp({"layout": text}), pictures_stamp(pictures))
+    assert page["layout"] != card_stamp({"layout": starter})
+
+
+def test_the_report_says_what_was_wired_into_the_composer(out_dir):
+    red = torch.zeros((1, 8, 8, 3))
+    assert told(compose(**QUIZ_RUN, deck=deck3()))["wired"] == []
+    assert told(compose(**QUIZ_RUN, deck=deck3(), art=red))["wired"] == ["art"]
+    assert told(compose(**QUIZ_RUN, deck=deck3(), frame=red))["wired"] == ["frame"]
+    assert told(compose(**QUIZ_RUN, deck=deck3(), frame=red, art=torch.zeros((3, 8, 8, 3))))["wired"] == ["art", "frame"]
+    assert told(compose(**QUIZ_RUN, deck=deck3(), art=red, make="only the chosen card", card_number=2))["wired"] == ["art"]     # of one card too
+
+
+def test_the_report_of_one_card_names_the_stamps_and_files_of_the_whole_deck(out_dir):
+    from nodes.card_core import card_stamp
+    whole = told(compose(**QUIZ_RUN, deck=deck3()))
+    assert "stamps" not in whole and "files" not in whole                 # its lines say the same
+    one = told(compose(**QUIZ_RUN, deck=deck3(), make="only the chosen card", card_number=3, edge="with bleed"))
+    assert one["stamps"] == [card_stamp(card) for card in json.loads(deck3())["cards"]] == [c["stamp"] for c in whole["cards"]]
+    assert one["files"] == ["014_bleed.png", "027_bleed.png", "027-2_bleed.png"] and one["cards"][0]["file"] == one["files"][2]
+    alone = json.dumps({"cards": json.loads(deck3())["cards"][:1]})
+    assert "stamps" not in told(compose(**QUIZ_RUN, deck=alone, make="only the chosen card"))      # all cards there are
+
+
+def test_the_report_for_the_page_stays_small(out_dir):
+    rows = "|".join("abcd")
+    card = {"name": "n" * 500, "art": "a" * 400, "attacks": "\n".join([rows] * 3), "cost": "".join(f"{{no{i}}}" for i in range(40))}
+    out = compose(starter="monster-battle", deck=json.dumps([card]), dpi="150")
+    (entry,) = told(out)["cards"]
+    assert len(entry["label"]) == 200 and all(len(w["message"]) <= 300 for w in entry["warnings"]) and len(entry["warnings"]) <= 20
+    assert all(set(w) == {"kind", "message"} for w in entry["warnings"]) and "picture" in [w["kind"] for w in entry["warnings"]]
+
+
+def test_a_card_without_a_name_is_called_after_its_place(out_dir):
+    deck = json.dumps([{"name": "One"}, {}, {"question": "Paper?"}])
+    assert [c["label"] for c in told(compose(**QUIZ_RUN, deck=deck))["cards"]] == ["One", "card 2", "card 3"]
+    one = told(compose(**QUIZ_RUN, deck=deck, make="only the chosen card", card_number=3))
+    assert [(c["index"], c["label"]) for c in one["cards"]] == [(2, "card 3")]
+
+
+def test_a_run_that_is_stopped_keeps_the_cards_it_has_made(out_dir, monkeypatch):
+    import comfy.model_management
+    asked = []
+
+    def stop_at_the_second():
+        asked.append(1)
+        if len(asked) == 2:
+            raise comfy.model_management.InterruptProcessingException()
+
+    monkeypatch.setattr(comfy.model_management, "throw_exception_if_processing_interrupted", stop_at_the_second)
+    with pytest.raises(comfy.model_management.InterruptProcessingException):
+        compose(**QUIZ_RUN, deck=deck3())
+    assert [p.name for p in (out_dir / "cards" / "pub-quiz").iterdir()] == ["014.png"]
+    with Image.open(out_dir / "cards" / "pub-quiz" / "014.png") as im:
+        im.load()                                                           # the whole file is there
+
+
+def test_the_folder_and_the_name_count_for_the_fingerprint():
+    from nodes.card_nodes import ITLCardComposer as N
+    assert N.fingerprint_inputs() == N.fingerprint_inputs(save_to="cards/[deck]", file_name="[id]_[name]")
+    assert len({N.fingerprint_inputs(), N.fingerprint_inputs(save_to=""), N.fingerprint_inputs(file_name="[id]")}) == 3

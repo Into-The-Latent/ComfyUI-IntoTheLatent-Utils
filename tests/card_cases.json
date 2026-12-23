@@ -655,5 +655,37 @@
       ["\u00fc 50% 'q'", "\u00dc 50% 'q'.JPEG"],
       [".png", null]
     ]
-  }
+  },
+  "card_stamp": [
+    [{}, "811c9dc5"],
+    [{"layout": "{\"a\": 1}"}, "dc21445b"],
+    [{"layout": ""}, "779235a9"],
+    [{"id": "001", "name": "Cinderwing Drake"}, "a0e9d0e2"],
+    [{"name": "Cinderwing Drake", "id": "001"}, "a0e9d0e2"],
+    [{"n": "\ud83d\udc09"}, "73482952"],
+    [{"a": "b"}, "5db69068"],
+    [{"ab": ""}, "97635656"],
+    [{"": "ab"}, "2f414380"],
+    [{"a": "1", "b": "2"}, "12f1e63d"],
+    [{"a": "2", "b": "1"}, "4a771565"],
+    [{"a": 1}, "e5ac4859"],
+    [{"a": 1.5}, "cd4d2292"],
+    [{"a": null}, "03b5bba5"],
+    [{"a": ""}, "03b5bba5"],
+    [{"a": true}, "0cf4d599"],
+    [{"2": "x", "name": "y", "10": "z"}, "ca50314a"],
+    [{"\uffff": "1", "\ud83d\udc09": "2"}, "f5ac8955"],
+    [{"__proto__": "x", "constructor": "y"}, "259f1226"],
+    [{"n": "\ud83d"}, "58049598"],
+    [{"rules": "**Swift.** x\n*\u6771\u4eac*\r\n\u0000"}, "94cdc897"],
+    [{"n": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "27d50dd7"]
+  ],
+  "pictures_stamp": [
+    [{}, "811c9dc5"],
+    [{"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10, "modified": 5}, {"name": "b.jpg", "size": 7, "modified": 0}]}, "icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}}, "cb904579"],
+    [{"icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}, "art": {"folder": "Another name", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10, "modified": 5}, {"name": "b.jpg", "size": 7, "modified": 0}]}}, "cb904579"],
+    [{"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 11, "modified": 5}, {"name": "b.jpg", "size": 7, "modified": 0}]}, "icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}}, "fed3ea20"],
+    [{"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "b.jpg", "size": 7, "modified": 0}, {"name": "a.png", "size": 10, "modified": 5}]}, "icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}}, "78df0ca9"],
+    [{"__proto__": {"folder": "", "subfolder": "itl_cards/d/x-1", "files": [{"name": "\u6771\ud83d\udc09.webp", "size": 9007199254740991, "modified": 1}]}, "2": {"folder": "y", "subfolder": "itl_cards/d/y-1", "files": []}}, "b4c4c507"]
+  ]
 }

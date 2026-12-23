@@ -1323,4 +1323,84 @@ t("what is taken off the ends of a text", () => {
   assert.deepEqual([C.stripEnd("  a \t", " \t"), C.stripEnd(" \t", " \t"), C.stripEnd("a\n ", " \t"), C.stripEnd("", " ")], ["  a", "", "a\n", ""]);
 });
 
+t("the stamp of a card", () => {
+  for (const [card, stamp] of CASES.card_stamp) assert.equal(C.cardStamp(card), stamp, JSON.stringify(card));
+  assert.equal(C.cardStamp({}), "811c9dc5");
+});
+
+t("the stamp of the picture lists", () => {
+  for (const [pictures, stamp] of CASES.pictures_stamp) {
+    assert.equal(C.picturesStamp(pictures), stamp, JSON.stringify(pictures));
+    assert.equal(C.picturesStamp(C.readDeck({ cards: [], pictures }).deck.pictures), stamp);
+  }
+});
+
+t("the columns that every Composer gets through a wire", () => {
+  for (const [ofEach, wired] of [[[], []], [[["art"]], ["art"]], [[["frame", "art"], ["art"]], ["art"]], [[["art"], []], []], [[["frame", "art"]], ["art", "frame"]]]) {
+    assert.deepEqual(C.wiredByAll(ofEach), wired, JSON.stringify(ofEach));
+  }
+});
+
+t("the key of what a run said of a card", () => {
+  const key = C.runKey("l", "p", ["art"], "c");
+  for (const other of [["m", "p", ["art"], "c"], ["l", "q", ["art"], "c"], ["l", "p", [], "c"], ["l", "p", ["frame"], "c"], ["l", "p", ["art", "frame"], "c"], ["l", "p", ["art"], "d"]]) {
+    assert.notEqual(C.runKey(...other), key, JSON.stringify(other));
+  }
+  assert.equal(C.runKey("l", "p", ["art"], "c"), key);
+  assert.equal(C.runKey("l", "p", ["frame", "art"], "c"), C.runKey("l", "p", ["art", "frame"], "c"));
+  assert.equal(C.runKey("l", "p", ["deck", "art", "x"], "c"), key);
+  for (const none of [undefined, null, "art"]) assert.equal(C.runKey("l", "p", none, "c"), C.runKey("l", "p", [], "c"));        // a report without `wired`
+});
+
+t("the lines of the report after a run", () => {
+  const line = (index, stamp, file, label = stamp) => ({ index, stamp, file, label, warnings: [] });
+  const before = { folder: "cards", cards: [line(0, "s1", "1.png"), line(1, "s2", "2.png"), line(2, "s3", "3.png")] };
+  const one = (made, stamps, files, folder = "cards") => ({ folder, cards: made, stamps, files });
+  const said = (report, old = before) => C.linesAfter(old, report).map(({ index, stamp, file }) => `${index} ${stamp} ${file}`);
+  assert.deepEqual(said({ folder: "cards", cards: [line(0, "n1", "1.png")] }), ["0 n1 1.png"]);                       // a run of all cards
+  assert.deepEqual(said(one([line(1, "n2", "2.png")], ["s1", "n2", "s3"], ["1.png", "2.png", "3.png"])), ["0 s1 1.png", "1 n2 2.png", "2 s3 3.png"]);
+  assert.deepEqual(said(one([line(0, "b1", "b1.png")], ["b1", "b2", "b3"], ["b1.png", "b2.png", "b3.png"])), ["0 b1 b1.png"]);  // another deck in the same folder
+  assert.deepEqual(said(one([line(1, "n2", "2.png")], ["s1", "n2", "s3"], ["1.png", "2.png", "3.png"], "other")), ["1 n2 2.png"]);
+  // the first card was removed: the others stand one place further up, and no line is there twice
+  assert.deepEqual(said(one([line(0, "s2", "2.png")], ["s2", "s3"], ["2.png", "3.png"])), ["0 s2 2.png", "1 s3 3.png"]);
+  // a card that was changed since, and one whose file has another name now
+  assert.deepEqual(said(one([line(0, "s1", "1.png")], ["s1", "x2", "s3"], ["1.png", "2.png", "3-2.png"])), ["0 s1 1.png"]);
+  assert.deepEqual(said(one([line(1, "s2", "2.png")], ["s1", "s2"], ["1.png", "2.png"]), null), ["1 s2 2.png"]);          // no run before
+});
+
+t("the reasons of a card, from the warnings of its drawing", () => {
+  const reasons = (...found) => C.cardReasons(found.map(([kind, message = "m"]) => ({ field: "f", kind, message })));
+  assert.deepEqual(reasons(), []);
+  assert.deepEqual(reasons(["picture"]), ["no picture"]);
+  assert.deepEqual(reasons(["text"], ["icon"], ["picture"], ["text", "n"], ["picture", "n"]), ["no picture", "icon missing", "text too long"]);
+  assert.deepEqual(reasons(["font", "no font"], ["text"], ["place", "a placing"], ["font", "no font"]), ["text too long", "no font", "a placing"]);
+  assert.deepEqual(reasons(["font", "x".repeat(81)]), ["x".repeat(80)]);
+  assert.deepEqual(reasons(["constructor", "odd"]), ["odd"]);
+  const fast = '"speed" is not a number from 0 to 100', away = '"name" lies outside the card';
+  assert.deepEqual(reasons(["layout", away], ["value", fast], ["text"]), ["text too long", away, fast]);
+  assert.deepEqual(C.checkCounts([reasons(["value", fast]), reasons(["layout", away])]), { cards: 2, ready: 0, pictures: 0, icons: 0, text: 0, other: 2 });
+});
+
+t("the deck check counts cards, not warnings", () => {
+  const cards = [[], ["no picture"], ["no picture", "text too long"], ["icon missing", "no font"], ["no font", "a placing"]];
+  assert.deepEqual(C.checkCounts(cards), { cards: 5, ready: 1, pictures: 2, icons: 1, text: 1, other: 2 });
+  assert.deepEqual(["pictures", "icons", "text", "other"].map((count) => cards.map((reasons) => Number(C.hasReason(reasons, count))).join("")),
+    ["01100", "00010", "00100", "00011"]);
+  assert.deepEqual(C.checkCounts([]), { cards: 0, ready: 0, pictures: 0, icons: 0, text: 0, other: 0 });
+});
+
+t("the status sentence", () => {
+  const status = (cards, ready, seconds) => C.checkStatus({ cards, ready }, seconds);
+  assert.equal(C.checkStatus(C.checkCounts([[], ["no picture"], ["no picture", "text too long"]])), "3 cards, 1 ready, 2 need a look. One run makes them all, about 6 s.");
+  assert.equal(status(60, 60), "60 cards, 60 ready. One run makes them all, about 2 minutes.");
+  assert.equal(status(1, 1), "1 card, 1 ready. One run makes it, about 2 s.");
+  assert.equal(status(1, 0), "1 card, 0 ready, 1 needs a look. One run makes it, about 2 s.");
+  assert.equal(status(0, 0), "No cards yet.");
+  assert.equal(status(29, 29), "29 cards, 29 ready. One run makes them all, about 58 s.");
+  assert.equal(status(30, 30), "30 cards, 30 ready. One run makes them all, about 1 minute.");
+  assert.equal(status(30, 30, 1.99), "30 cards, 30 ready. One run makes them all, about 1 minute.");
+  assert.equal(status(3, 3, 0.05), "3 cards, 3 ready. One run makes them all, about 1 s.");
+  assert.equal(status(5000, 5000, 0.4), "5000 cards, 5000 ready. One run makes them all, about 33 minutes.");
+});
+
 console.log(`\n${n} checks passed`);
