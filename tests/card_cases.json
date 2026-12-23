@@ -655,5 +655,27 @@
       ["\u00fc 50% 'q'", "\u00dc 50% 'q'.JPEG"],
       [".png", null]
     ]
-  }
+  },
+  "card_stamp": [
+    [{}, "811c9dc5"],
+    [{"id": "001", "name": "Cinderwing Drake"}, "a0e9d0e2"],
+    [{"name": "Cinderwing Drake", "id": "001"}, "a0e9d0e2"],
+    [{"n": "\ud83d\udc09"}, "73482952"],
+    [{"a": "b"}, "5db69068"],
+    [{"ab": ""}, "97635656"],
+    [{"": "ab"}, "2f414380"],
+    [{"a": "1", "b": "2"}, "12f1e63d"],
+    [{"a": "2", "b": "1"}, "4a771565"],
+    [{"a": 1}, "e5ac4859"],
+    [{"a": 1.5}, "cd4d2292"],
+    [{"a": null}, "03b5bba5"],
+    [{"a": ""}, "03b5bba5"],
+    [{"a": true}, "0cf4d599"],
+    [{"2": "x", "name": "y", "10": "z"}, "ca50314a"],
+    [{"\uffff": "1", "\ud83d\udc09": "2"}, "f5ac8955"],
+    [{"__proto__": "x", "constructor": "y"}, "259f1226"],
+    [{"n": "\ud83d"}, "58049598"],
+    [{"rules": "**Swift.** x\n*\u6771\u4eac*\r\n\u0000"}, "94cdc897"],
+    [{"n": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "27d50dd7"]
+  ]
 }

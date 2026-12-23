@@ -2,8 +2,8 @@
 #
 # Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
 # layout uses, decks as CSV, the cards a run makes, the pictures of a deck's folders and how they sit in their
-# boxes, units and the file of own sizes, colours and fills, text runs, and fitting text into a box.
-# Standard library only.
+# boxes, the file names of finished cards, units and the file of own sizes, colours and fills, text runs, and fitting
+# text into a box. Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
 #
 # The file formats are specified in docs/issues/2026-12-22-card-maker-1-composer.md. A broken file raises
@@ -74,6 +74,12 @@ DEFAULT_PLACE = (50.0, 45.0, 100.0)     # of a picture in its box: across, down 
 _MOST_ZOOM = 300.0
 _PLACE_END = "_place"       # the column with the placing of a card's picture is the picture's column with this at its end
 
+DEFAULT_FILE_NAME = "[id]_[name]"       # of a finished card: a pattern of columns
+MOST_PATTERN = 300          # characters of file_name and of save_to
+MOST_FILE_NAME = 120        # characters of a file name without ".png" and the suffix, and of the name of a folder
+MOST_SAVE_TO = 200          # characters of the whole folder
+MOST_NAME_NOTES = 20        # about names that occur twice; the rest is counted
+
 SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
 MOST_SIZES = 100            # of the file of own sizes
 MOST_SIZE_NAME = 60         # characters of the name of one
@@ -129,6 +135,11 @@ _SUBFOLDER = re.compile(r"itl_cards/[A-Za-z0-9_-]{1,80}/[A-Za-z0-9_-]{1,80}")
 _PIECE = re.compile(r"[0-9]+|[^0-9]")                         # of a name that is sorted
 _BRACES = re.compile(r"\{([^{}]*)\}")                         # finds the icons of a long text in one pass
 _NO_ICON = re.compile(r"[0-9]+|X|")                           # what stands in braces and is drawn by code, or is nothing
+_NO_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')             # what a file name cannot hold on Windows
+_DOTS = re.compile(r"\.{2,}")                                   # ComfyUI shows no file whose name has ".." in it
+_GAPS = re.compile(r"([_\- ])[_\- ]+")                          # a run of separators shrinks to its first
+_NAME_ENDS = "_- ."                                             # go from both ends of a name: Windows drops a dot there
+_DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])", re.I | re.A)       # no file on Windows can have such a name
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -1026,6 +1037,82 @@ def safe_subpath(base, subfolder, name=""):
     if not is_inside or not is_picture_subfolder(subfolder) or "/" in name or "\\" in name:
         raise ValueError(f"A picture path leaves ComfyUI's input folder: {subfolder}/{name}")
     return path
+
+
+# ---------- the files of the finished cards ----------
+# These have no twin in the browser: the page shows a file name only from the report of a run. The stamp has one.
+def clean_name(text):
+    """A text as the name of a file or a folder: without what a name cannot hold, at most ``MOST_FILE_NAME`` characters."""
+    name = _GAPS.sub(r"\1", _DOTS.sub(".", _NO_NAME.sub("-", text))).strip(_NAME_ENDS)[:MOST_FILE_NAME].strip(_NAME_ENDS)
+    first, dot, rest = name.partition(".")
+    return f"{first}_{dot}{rest}" if _DEVICE.fullmatch(first) else name
+
+
+def card_file_names(pattern, cards, suffix=""):
+    """The file name of every card, with ``suffix`` and ".png" at its end, and notes about the names that occur twice.
+
+    A ``[column]`` of the pattern becomes the card's value as ``slug`` writes it, the rest stays as it was typed. A card
+    whose name comes out empty is called after its number. Two names are the same without regard to case, as on Windows;
+    the later card then gets a number.
+    """
+    pattern = pattern if (pattern or "").strip(" \t") else DEFAULT_FILE_NAME
+    if len(pattern) > MOST_PATTERN:
+        raise ValueError(f"file_name can have at most {MOST_PATTERN} characters.")
+    names, taken, notes, twice = [], {}, [], 0
+    last = {}                                               # the number a name got last: the ones before it are taken for good
+    for i, card in enumerate(cards):
+        name = clean_name(_COLUMN.sub(lambda m: slug(card.get(m.group(1))), pattern)) or f"card-{i + 1:03}"
+        free, count = name, 1
+        while free.lower() in taken:
+            count = max(count, last.get(name, 1)) + 1
+            end = f"-{count}"
+            free = name[:MOST_FILE_NAME - len(end)].rstrip(_NAME_ENDS) + end
+        if count > 1:
+            last[name] = count
+            twice += 1
+            if twice <= MOST_NAME_NOTES:
+                notes.append(f"Card {i + 1} has the same file name as card {taken[name.lower()] + 1}; it is saved as "
+                             f"{free}{suffix}.png.")
+        taken[free.lower()] = i
+        names.append(f"{free}{suffix}.png")
+    if twice > MOST_NAME_NOTES:
+        notes.append(f"{twice - MOST_NAME_NOTES} more cards have a file name that another card has; each got a number at its end.")
+    return names, notes
+
+
+def folder_name(pattern, deck_name):
+    """The folder the cards are saved to, below ComfyUI's output folder and with "/" between its parts; "" is none."""
+    pattern = (pattern or "").strip(" \t")
+    if len(pattern) > MOST_PATTERN:
+        raise ValueError(f"save_to can have at most {MOST_PATTERN} characters.")
+    text = pattern.replace("[deck]", slug(deck_name) or "untitled").replace("\\", "/")
+    parts = [part.strip(" ") for part in text.rstrip("/").split("/")] if text else []
+    cleaned = [clean_name(part) for part in parts]
+    if len(text) > MOST_SAVE_TO or any(len(part) > MOST_FILE_NAME for part in parts):
+        raise ValueError(f"save_to can have at most {MOST_SAVE_TO} characters, and each folder in it at most {MOST_FILE_NAME}.")
+    if text.startswith("/") or re.match(r"[A-Za-z]:", text) or any(part in ("", ".", "..") for part in parts) or "" in cleaned:
+        raise ValueError(f"The folder must lie inside ComfyUI's output folder: {text[:_MOST_QUOTED]}")
+    return "/".join(cleaned)
+
+
+def card_stamp(card):
+    """Eight hex digits that change when a card changes, so the page can tell whether a report still speaks of it.
+
+    FNV-1a over the columns in the order of their names as UTF-16 units: a browser keeps a column named "2" in front of
+    "name", wherever the file has it. Of each name and each value first its length counts, then its units.
+    """
+    def units_of(text):
+        data = text.encode("utf-16-le", "surrogatepass")
+        return [low | high << 8 for low, high in zip(data[::2], data[1::2])]
+
+    h = 0x811C9DC5
+    for key in sorted(card, key=units_of):
+        for text in (key, _as_text(card[key])):
+            units = units_of(text)
+            for unit in (len(units), *units):
+                for byte in (unit & 0xFF, unit >> 8 & 0xFF, unit >> 16):
+                    h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return f"{h:08x}"
 
 
 # ---------- a picture in its box ----------

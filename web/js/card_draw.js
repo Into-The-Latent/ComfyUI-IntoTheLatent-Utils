@@ -378,7 +378,7 @@ class Draft {
       root.append(none);
     } else {
       const img = this.place(this.image(url, fill ? "fill" : "cover"), 0, 0, w, h), problem = fill ? "" : C.placeProblem(f, this.card, this.layout);
-      if (problem) this.warn("picture", problem);
+      if (problem) this.warn("place", problem);           // it has its picture: no "picture" is missing
       if (!fill) placeImage(img, C.placeOf(f, this.card, this.layout));
       root.append(img);
     }

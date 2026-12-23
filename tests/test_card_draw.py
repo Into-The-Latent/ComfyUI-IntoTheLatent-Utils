@@ -650,7 +650,7 @@ def test_a_placing_that_cannot_be_read_is_reported():
     lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
     _, warnings = draw(lay, {"art": "x", "art_place": "left top"}, pictures=halves())
     assert [(w["kind"], w["message"]) for w in warnings] == [
-        ("picture", 'the placing in "art_place" cannot be read; the layout\'s placing is used')]
+        ("place", 'the placing in "art_place" cannot be read; the layout\'s placing is used')]
     fill = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "fit": "fill"}])
     for lay, card in ((fill, {"art": "x", "art_place": "left top"}), (lay, {"art": "x", "art_place": ""}), (lay, {"art": "x", "art_place": "50,35"})):
         assert draw(lay, card, pictures=halves())[1] == []

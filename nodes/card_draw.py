@@ -499,7 +499,7 @@ class _Card:
         else:
             problem = core.place_problem(field, self.card, self.layout)
             if problem:
-                self.warn("picture", problem)
+                self.warn("place", problem)                             # it has its picture: no "picture" is missing
             part = core.cover_box(*picture.size, w, h, core.place_of(field, self.card, self.layout))
             shown = picture.resize((w, h), Image.LANCZOS, box=part)
         line_w = _number(field, "lineW", 1.5)

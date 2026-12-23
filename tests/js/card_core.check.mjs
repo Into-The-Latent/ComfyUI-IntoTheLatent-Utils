@@ -1323,4 +1323,39 @@ t("what is taken off the ends of a text", () => {
   assert.deepEqual([C.stripEnd("  a \t", " \t"), C.stripEnd(" \t", " \t"), C.stripEnd("a\n ", " \t"), C.stripEnd("", " ")], ["  a", "", "a\n", ""]);
 });
 
+t("the stamp of a card", () => {
+  for (const [card, stamp] of CASES.card_stamp) assert.equal(C.cardStamp(card), stamp, JSON.stringify(card));
+  assert.equal(C.cardStamp({}), "811c9dc5");
+});
+
+t("the reasons of a card, from the warnings of its drawing", () => {
+  const reasons = (...found) => C.cardReasons(found.map(([kind, message = "m"]) => ({ field: "f", kind, message })));
+  assert.deepEqual(reasons(), []);
+  assert.deepEqual(reasons(["picture"]), ["no picture"]);
+  assert.deepEqual(reasons(["text"], ["icon"], ["picture"], ["text", "n"], ["picture", "n"]), ["no picture", "icon missing", "text too long"]);
+  assert.deepEqual(reasons(["font", "no font"], ["text"], ["place", "a placing"], ["font", "no font"]), ["text too long", "no font", "a placing"]);
+  assert.deepEqual(reasons(["font", "x".repeat(81)]), ["x".repeat(80)]);
+  assert.deepEqual(reasons(["constructor", "odd"]), ["odd"]);
+});
+
+t("the deck check counts cards, not warnings", () => {
+  const cards = [[], ["no picture"], ["no picture", "text too long"], ["icon missing", "no font"], ["no font", "a placing"]];
+  assert.deepEqual(C.checkCounts(cards), { cards: 5, ready: 1, pictures: 2, icons: 1, text: 1, other: 2 });
+  assert.deepEqual(C.checkCounts([]), { cards: 0, ready: 0, pictures: 0, icons: 0, text: 0, other: 0 });
+});
+
+t("the status sentence", () => {
+  const status = (cards, ready, seconds) => C.checkStatus({ cards, ready }, seconds);
+  assert.equal(C.checkStatus(C.checkCounts([[], ["no picture"], ["no picture", "text too long"]])), "3 cards, 1 ready, 2 need a look. One run makes them all, about 6 s.");
+  assert.equal(status(60, 60), "60 cards, 60 ready. One run makes them all, about 2 minutes.");
+  assert.equal(status(1, 1), "1 card, 1 ready. One run makes it, about 2 s.");
+  assert.equal(status(1, 0), "1 card, 0 ready, 1 needs a look. One run makes it, about 2 s.");
+  assert.equal(status(0, 0), "No cards yet.");
+  assert.equal(status(29, 29), "29 cards, 29 ready. One run makes them all, about 58 s.");
+  assert.equal(status(30, 30), "30 cards, 30 ready. One run makes them all, about 1 minute.");
+  assert.equal(status(30, 30, 1.99), "30 cards, 30 ready. One run makes them all, about 1 minute.");
+  assert.equal(status(3, 3, 0.05), "3 cards, 3 ready. One run makes them all, about 1 s.");
+  assert.equal(status(5000, 5000, 0.4), "5000 cards, 5000 ready. One run makes them all, about 33 minutes.");
+});
+
 console.log(`\n${n} checks passed`);
