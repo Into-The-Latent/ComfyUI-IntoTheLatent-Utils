@@ -151,6 +151,7 @@ app.registerExtension({
       node._cardReportWidget = node.addDOMWidget("card_report", "report", report.root, {
         serialize: false, getMinHeight: () => height + EDGE, getMaxHeight: () => height + EDGE,
       });
+      node._cardReportWidget.serialize = false;     // a workflow keeps no empty value for it, which an input added later would get
       const watch = new ResizeObserver(() => {
         const { offsetWidth: width, offsetHeight: now } = report.inner;
         if (width < LEAST_WIDTH || !now || now === height) return;
