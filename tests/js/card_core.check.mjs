@@ -784,6 +784,48 @@ t("the fields whose picture can be placed: the first cover one of each column", 
   assert.deepEqual([C.placeFields(layout("party-quiz")), C.placeFields(null)], [[], []]);
 });
 
+t("the wheel is counted by its distance", () => {
+  // events as [deltaY, ms after the one before, deltaMode]
+  const turned = (...events) => {
+    let wheel = {}, now = 5000;
+    return events.map(([deltaY, wait = 10, deltaMode = 0]) => { wheel = C.turnWheel(wheel, { deltaY, deltaMode }, now += wait); return wheel.notches; });
+  };
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  assert.deepEqual(turned([-100], [-100], [100], [250], [50]), [-1, -1, 1, 2, 1]);          // a mouse: one notch an event, and what is left counts on
+  assert.deepEqual([sum(turned(...Array(60).fill([-4]))), sum(turned(...Array(60).fill([4])))], [-2, 2]);        // a touchpad: 240 px
+  assert.deepEqual(turned([60], [-60], [-60]), [0, 0, -1]);                                 // the direction turns: nothing is left of the first
+  assert.deepEqual([turned([60], [60, 299]), turned([60], [60, 300])], [[0, 1], [0, 0]]);   // a rest ends the turn
+  assert.deepEqual(turned([3, 10, 1], [3, 10, 1], [3, 10, 1]), [0, 0, 1]);                  // lines of 16 px
+  assert.deepEqual(turned([-1, 10, 2]), [-1]);                                              // a page
+  assert.deepEqual(turned([0], [99], [1]), [0, 0, 1]);
+});
+
+t("what a card keeps of a gesture", () => {
+  const standard = [50, 45, 100];                           // what it would have without a value of its own
+  for (const [before, now, left] of [
+    [null, "50 45 100", null], [null, "77 45 100", "77 45 100"],                  // away and back; away
+    ["", "50 45 100", ""], ["nonsense", "50 45 100", "nonsense"],                 // these count as none, and stay as they were
+    ["50 45 100", "50 45 100", "50 45 100"], ["10 20 150", "10 20 150", "10 20 150"], ["10,20,150", "10 20 150", "10,20,150"], ["10.4 20", "10 20 100", "10.4 20"],
+    ["10 20 150", "50 45 100", null],                                             // where the layout has it: the card follows it again
+    ["10 20 150", "50 45 101", "50 45 101"], ["", "1 2 100", "1 2 100"], ["nonsense", "1 2 100", "1 2 100"],
+  ]) assert.equal(C.placeAfter(before, now, standard), left, `${before} -> ${now}`);
+  assert.equal(C.placeAfter("1 2 100", "51 45 100", [50.5, 45, 100]), "51 45 100");         // not exactly the layout's
+  assert.equal(C.placeAfter(null, "51 45 100", [50.5, 45, 100]), null);                     // but it began there
+});
+
+t("the three number fields of a placing", () => {
+  const none = [null, null, null], typed = (numbers, i, number) => { const got = C.typedPlace(numbers, i, number); return [got.numbers, got.place]; };
+  assert.deepEqual(typed(none, 0, 30), [[30, 45, 100], "30 45 100"]);                       // one filled fills the others
+  assert.deepEqual(typed(none, 2, 150.4), [[50, 45, 150], "50 45 150"]);
+  assert.deepEqual(typed(none, 0, 0), [[0, 45, 100], "0 45 100"]);                          // 0 is a number
+  assert.deepEqual(typed([30, 20, 150], 1, null), [[30, null, 150], "30 45 150"]);          // one emptied counts as the default
+  assert.deepEqual(typed([30, null, null], 0, null), [none, ""]);                           // all empty: the field has none
+  assert.deepEqual(typed([30, null, 150], 2, 200), [[30, 45, 200], "30 45 200"]);
+  const numbers = [1, 2, 100];
+  C.typedPlace(numbers, 0, 9);
+  assert.deepEqual(numbers, [1, 2, 100]);                                                   // the given list is not changed
+});
+
 // ---------- long runs ----------
 t("a long run of blanks inside a text takes no time", () => {
   const run = (char, count = 100000) => `5${char.repeat(count)}x`, EM = "\u2003", NBSP = "\u00a0", half = (kind, text) => text.length;

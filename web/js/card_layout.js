@@ -895,10 +895,9 @@ class LayoutEditor {
         parse: (text) => (/^[ \t\u00a0]*$/.test(text) ? NaN : C.parseNumber(text)),            // NaN: emptied, which is allowed
         allowed: (number) => Number.isNaN(number) || (number >= low && number <= high),
         take: (number) => {
-          numbers[i] = Number.isNaN(number) ? null : number;
-          const filled = numbers.map((n, k) => C.halfUp(n ?? C.DEFAULT_PLACE[k])), isEmpty = numbers.every((n) => n === null);
-          if (numbers[i] !== null) numbers = filled;
-          setPlace(isEmpty ? "" : C.writePlace(filled));
+          const typed = C.typedPlace(numbers, i, Number.isNaN(number) ? null : number);
+          numbers = typed.numbers;
+          setPlace(typed.place);
           showOthers(i);
         },
         held: () => field.place, putBack: (place) => { setPlace(place); numbers = read(); showOthers(i); },

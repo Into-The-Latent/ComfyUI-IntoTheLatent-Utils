@@ -1583,6 +1583,41 @@ export function nudgePlace([across, down, zoom], dx, dy, ...sizes) {
   return [overX < 1 ? across : heldIn(across - dx, 0, 100), overY < 1 ? down : heldIn(down - dy, 0, 100), zoom];
 }
 
+const WHEEL_NOTCH = 100;                // px
+const WHEEL_PX = [1, 16, WHEEL_NOTCH];  // of one step of `deltaMode`: a pixel, a line, a page
+export const WHEEL_REST = 300;          // ms without an event until a turn of the wheel is over
+
+/**
+ * The wheel after one more event: { notches, rest, at }, with whole notches of 100 px, below 0 for a turn away from the person. It
+ * is counted by its distance, because a touchpad sends many small events. `wheel` is what the event before gave, {} for the first;
+ * its `rest` counts on until the wheel has rested or its direction turns. `now` is the time in ms.
+ */
+export function turnWheel({ rest = 0, at = -Infinity }, { deltaY, deltaMode }, now) {
+  const px = deltaY * (WHEEL_PX[deltaMode] ?? 1), sum = now - at < WHEEL_REST && rest * px >= 0 ? rest + px : px;
+  const notches = Math.trunc(sum / WHEEL_NOTCH) || 0;       // never -0
+  return { notches, rest: sum - notches * WHEEL_NOTCH, at: now };
+}
+
+/**
+ * What a card keeps in its place column when a gesture is over (a drag, a turn of the wheel, a held key, a pull of the slider), or
+ * null for no value. `before` is the text it had there when the gesture began, null when it had none; `now` is the one the gesture
+ * wrote last, and `standard` the placing without a value of its own. A picture that is where it was leaves the text it had. One
+ * that is where the layout has it leaves none, so the card follows its layout.
+ */
+export function placeAfter(before, now, standard) {
+  if (now === writePlace(parsePlace(before) ?? standard)) return before;
+  return parsePlace(now).every((value, i) => value === standard[i]) ? null : now;
+}
+
+/**
+ * The three number fields of a placing when `number` was typed into field `i`, or null when it was emptied: { numbers, place }.
+ * `place` is the text the layout keeps, "" when all three are empty. One number brings the defaults into the others.
+ */
+export function typedPlace(numbers, i, number) {
+  const typed = numbers.with(i, number), filled = typed.map((n, k) => halfUp(n ?? DEFAULT_PLACE[k]));
+  return { numbers: number === null ? typed : filled, place: typed.every((n) => n === null) ? "" : writePlace(filled) };
+}
+
 /** The column of the first text of a layout, which names a card, or null. */
 export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "text").flatMap(takesColumns)[0] ?? null;
 

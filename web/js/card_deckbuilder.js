@@ -49,8 +49,8 @@ const MOST_FOLDERS = 20;                // of a deck, as read_deck has it
 const FOLDER_THUMBS = 7;                // pictures shown in the line of a folder
 const FRAME = 300;                      // px of the longer side of the frame in which a picture is placed
 const NOTCH = 10;                       // percent of zoom for one notch of the wheel
-const WHEEL_REST = 300;                 // ms without a notch until the turning of the wheel counts as one change
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const SLIDER_KEYS = ["PageUp", "PageDown", "Home", "End"];      // the arrows move the picture
 const NO_PICTURE = "This card has no picture the page can show. Choose one first.";
 const MOST_TILES = 60;                  // pictures shown at a time to choose from: each is the whole file, there is no small one
 
@@ -1151,18 +1151,23 @@ class DeckEditor {
     return button;
   }
 
-  /** The panel in which the picture of a card is moved and zoomed. With several picture columns it has a tab for each. */
-  openPlacing(card, anchor) {
+  /**
+   * The panel in which the picture of a card is moved and zoomed. With several picture columns it has a tab for each; the one of the
+   * column `wanted` is open, else the first that has a picture.
+   */
+  openPlacing(card, anchor, wanted = null) {
     if (this.isReading) return;
     const layout = upstreamLayout(this.node), fields = C.placeFields(layout), seen = fields.map((field) => this.seenPicture(card, field.takes));
     this.choose(this.cards.indexOf(card));                  // its draft follows
-    const first = seen.findIndex(Boolean);
+    const first = Math.max(fields.findIndex(({ takes }, i) => takes === wanted && seen[i]), seen.findIndex(Boolean));
     if (first < 0) { this.status.say(NO_PICTURE, "warn"); return; }
     const box = el("div", "itl-card-deck-placing"), tabs = el("div", "itl-card-deck-tabs"), frame = el("div", "itl-card-deck-frame");
-    const zoom = Object.assign(el("input", "", null, "The mouse wheel over the picture does the same"), { type: "range", min: 100, max: C.MOST_ZOOM, step: 1 });
+    const zoom = Object.assign(el("input", "", null, "Arrow keys move the picture. Page Up and Page Down change the zoom."), { type: "range", min: 100, max: C.MOST_ZOOM, step: 1 });
     const zoomText = el("b"), where = el("span", "itl-card-hint"), about = el("div", "itl-card-hint itl-card-pop-foot");
     let field, column, img, size;                           // of the tab that is open; size: the width and height of the frame
-    let isChanged = false, rest = 0;                        // whether ComfyUI has still to be told of a change
+    // A gesture is a drag, a turn of the wheel, a held key or a pull of the slider: { before, text, layout }, what the card had in
+    // its column, and the deck, when it began to change something. A drag that is not over holds the end of the others back.
+    let gesture = null, drag = null, wheel = {}, rest = 0, isHeld = false;
 
     const placing = () => C.placeOf(field, card, layout);
     const show = () => {
@@ -1172,19 +1177,28 @@ class DeckEditor {
       zoomText.textContent = `${percent} %`;
       where.textContent = `across ${across} %, down ${down} %`;
     };
-    /** One drag, one turn of the wheel or one held key is over: a step of undo. */
+    /** A gesture is over: a step of undo, or nothing at all when the picture is where it was. */
     const finish = () => {
       clearTimeout(rest);
-      if (isChanged) keepStep();
-      isChanged = false;
+      const began = gesture;
+      gesture = null;
+      if (!began || !this.cards.includes(card)) return;
+      const now = C.cellText(card, column), left = C.placeAfter(began.before, now, C.placeOf(field, {}, layout)), isAsBefore = left === began.before;
+      if (isAsBefore || left !== now) {
+        this.edit(() => { if (left === null) delete card[column]; else C.setCell(card, column, left); }, "typing");
+        show();
+      }
+      if (isAsBefore) [this.deck.layout, this.widget.value] = [began.layout, began.text];         // a first change writes the layout's name into the deck
+      else keepStep();
     };
+    const rested = () => { if (!drag) finish(); };
     // What is shown is what the card holds, in whole percent, so the finished card shows the same. No change writes nothing.
     const take = (place) => {
       const text = C.writePlace(place);
       if (text !== C.writePlace(placing()) && this.cards.includes(card) && this.hasRoomFor(card, column)) {
+        gesture ??= { before: Object.hasOwn(card, column) ? C.cellText(card, column) : null, text: this.widget.value, layout: this.deck.layout };
         this.node._cardChosen = this.cards.indexOf(card);
         this.edit(() => C.setCell(card, column, text), "typing");
-        isChanged = true;
       }
       show();
     };
@@ -1206,42 +1220,60 @@ class DeckEditor {
     };
 
     frame.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !img.naturalWidth) return;
+      if (e.button !== 0 || !e.isPrimary || drag || !img.naturalWidth) return;               // a second finger is no second drag
       e.preventDefault();
       box.focus({ preventScroll: true });
       finish();
-      const start = placing(), id = e.pointerId, around = new AbortController();
+      const id = e.pointerId, around = new AbortController(), written = () => C.writePlace(placing());
       const on = (type, run) => frame.addEventListener(type, (ev) => { if (ev.pointerId === id) run(ev); }, { signal: around.signal });
-      const end = () => { around.abort(); finish(); };
+      const end = () => { around.abort(); drag = null; finish(); };
+      const beginAt = ({ clientX, clientY }) => { drag = { from: placing(), start: { clientX, clientY }, at: { clientX, clientY }, left: written() }; };
+      beginAt(e);
       frame.setPointerCapture(id);
-      on("pointermove", (ev) => take(C.dragPlace(start, ev.clientX - e.clientX, ev.clientY - e.clientY, ...sizes())));
+      on("pointermove", (ev) => {
+        if (written() !== drag.left) beginAt(drag.at);      // the wheel, a key or the slider came in between: the drag goes on from there
+        const { from, start } = drag;
+        if (img.naturalWidth) take(C.dragPlace(from, ev.clientX - start.clientX, ev.clientY - start.clientY, ...sizes()));
+        Object.assign(drag, { at: { clientX: ev.clientX, clientY: ev.clientY }, left: written() });
+      });
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(type, end);
     });
     frame.addEventListener("wheel", (e) => {                // not passive, or the page would scroll
       e.preventDefault();
       e.stopPropagation();
       if (!e.deltaY) return;
+      wheel = C.turnWheel(wheel, e, e.timeStamp);
       const [across, down, percent] = placing();
-      take([across, down, Math.min(C.MOST_ZOOM, Math.max(100, percent - Math.sign(e.deltaY) * NOTCH))]);
+      if (wheel.notches) take([across, down, Math.min(C.MOST_ZOOM, Math.max(100, percent - wheel.notches * NOTCH))]);
       clearTimeout(rest);
-      rest = setTimeout(finish, WHEEL_REST);
+      rest = setTimeout(rested, C.WHEEL_REST);
     }, { passive: false });
     zoom.addEventListener("input", () => { const [across, down] = placing(); take([across, down, Number(zoom.value)]); });
-    zoom.addEventListener("change", finish);
+    // A slider that was pulled away and back gives no "change", and a held key gives one for every time it repeats.
+    zoom.addEventListener("change", () => { if (!isHeld) rested(); });
+    zoom.addEventListener("pointerdown", (e) => zoom.setPointerCapture(e.pointerId));         // it can be let go beside the slider
+    for (const type of ["pointerup", "pointercancel"]) zoom.addEventListener(type, rested);
+    const isMoving = (e) => Object.hasOwn(ARROWS, e.key) || SLIDER_KEYS.includes(e.key);
     box.addEventListener("keydown", (e) => {
-      if (!Object.hasOwn(ARROWS, e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!isMoving(e) || e.ctrlKey || e.altKey || e.metaKey) return;
+      isHeld = true;
+      if (!Object.hasOwn(ARROWS, e.key)) return;            // the slider takes the others
       e.preventDefault();                                   // also on the slider: the arrows move the picture
       const step = e.shiftKey ? 10 : 1, [dx, dy] = ARROWS[e.key];
       if (img.naturalWidth) take(C.nudgePlace(placing(), dx * step, dy * step, ...sizes()));
     });
-    box.addEventListener("keyup", (e) => { if (Object.hasOwn(ARROWS, e.key)) finish(); });
+    box.addEventListener("keyup", (e) => {
+      if (!isMoving(e)) return;
+      isHeld = false;
+      rested();
+    });
 
     const reset = this.button("Reset", "Back to the placing of the layout", () => {
       finish();
       if (this.cards.includes(card) && Object.hasOwn(card, column)) this.edit(() => { delete card[column]; });
       show();
     });
-    const same = this.button("Same for all cards", "Every card of the deck gets this placing", () => { finish(); this.placeAll(card, field, anchor); });
+    const same = this.button("Same for all cards", "Every card of the deck gets this placing", () => { finish(); this.placeAll(card, field, layout, anchor); });
     same.disabled = this.cards.length < 2;
     if (fields.length > 1) {
       tabs.append(...fields.map(({ takes }, i) => {
@@ -1262,10 +1294,13 @@ class DeckEditor {
     if (this.openPanel(anchor, box, FRAME + 40, finish)) box.focus({ preventScroll: true });
   }
 
-  /** Give every card the placing that one has. The question takes the place of the panel. */
-  async placeAll(card, field, anchor) {
-    const { deck } = this, layout = upstreamLayout(this.node), text = C.writePlace(C.placeOf(field, card, layout)), column = C.placeColumn(field, layout);
-    if (await ask(anchor, `Give all ${this.cards.length} cards this placing?`, ["Give it to all", "Cancel"]) !== "Give it to all" || deck !== this.deck) return;
+  /** Give every card the placing that one has. The question takes the place of the panel, and "Cancel" opens it again. */
+  async placeAll(card, field, layout, anchor) {
+    const { deck } = this, text = C.writePlace(C.placeOf(field, card, layout)), column = C.placeColumn(field, layout);
+    const answer = await ask(anchor, `Give all ${this.cards.length} cards this placing?`, ["Give it to all", "Cancel"]);
+    if (deck !== this.deck) return;
+    if (answer === "Cancel" && this.cards.includes(card)) this.openPlacing(card, anchor, field.takes);
+    if (answer !== "Give it to all") return;
     const taking = this.cards.filter((one) => this.hasRoomFor(one, column)), left = this.cards.length - taking.length;
     if (!taking.length) return;                             // hasRoomFor has said why
     this.edit(() => { for (const one of taking) C.setCell(one, column, text); });
