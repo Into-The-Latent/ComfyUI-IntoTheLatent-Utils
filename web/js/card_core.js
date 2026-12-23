@@ -44,6 +44,8 @@ const MOST_MM = 2000;                   // the longest side of a card
 const MOST_DPI = 2400;
 const MOST_BOX = 4;                     // how far the numbers of a box go, up and down: they are parts of the card
 export const MOST_FIELDS = 200;
+const MOST_FONT_ROLES = 50;             // of one layout
+const MOST_FONT_NAME = 200;             // characters of a font role's name and of the name of one of its files
 const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
 export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -239,10 +241,16 @@ function readSize(raw) {
 function readFonts(fonts) {
   if (fonts == null) return {};
   if (!isDict(fonts)) throw new Refused('"fonts" of the card layout must be an object of font roles.');
-  for (const [role, files] of Object.entries(fonts)) {
+  const roles = Object.entries(fonts), isLong = (text) => cutText(text, MOST_FONT_NAME)[1];
+  if (roles.length > MOST_FONT_ROLES) throw new Refused(`The card layout has ${roles.length} font roles; it can have at most ${MOST_FONT_ROLES}.`);
+  for (const [role, files] of roles) {
+    if (isLong(role)) throw new Refused(`A font role of the card layout has a name of more than ${MOST_FONT_NAME} characters.`);
     if (!isDict(files) || !Object.values(files).every((f) => typeof f === "string")) {
       throw new Refused(`The font role "${role}" of the card layout must name its files, `
         + 'e.g. {"regular": "Cinzel[wght].ttf"}.');
+    }
+    if (Object.values(files).some(isLong)) {
+      throw new Refused(`The font role "${role}" of the card layout names a file of more than ${MOST_FONT_NAME} characters.`);
     }
   }
   return fonts;
@@ -1588,7 +1596,9 @@ export function nudgePlace([across, down, zoom], dx, dy, ...sizes) {
 }
 
 const WHEEL_NOTCH = 100;                // px
-const WHEEL_PX = [1, 16, WHEEL_NOTCH];  // of one step of `deltaMode`: a pixel, a line, a page
+// Of one step of `deltaMode`: a pixel, a line, a page. A browser that counts in lines sends three of them for one notch of a
+// mouse wheel, so three lines are one notch here.
+const WHEEL_PX = [1, WHEEL_NOTCH / 3, WHEEL_NOTCH];
 export const WHEEL_REST = 300;          // ms without an event until a turn of the wheel is over
 
 /**

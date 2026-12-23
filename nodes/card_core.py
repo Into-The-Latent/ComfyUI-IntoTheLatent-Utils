@@ -49,6 +49,8 @@ _MOST_MM = 2000             # the longest side of a card
 _MOST_DPI = 2400
 _MOST_BOX = 4               # how far the numbers of a box go, up and down: they are parts of the card
 _MOST_FIELDS = 200
+_MOST_FONT_ROLES = 50       # of one layout
+_MOST_FONT_NAME = 200       # characters of a font role's name and of the name of one of its files
 _LONG_KEYS = ("takes", "showIf", "label", "name")
 _MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
 MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -215,10 +217,16 @@ def _read_fonts(fonts):
         return {}
     if not isinstance(fonts, dict):
         raise ValueError('"fonts" of the card layout must be an object of font roles.')
+    if len(fonts) > _MOST_FONT_ROLES:
+        raise ValueError(f"The card layout has {len(fonts)} font roles; it can have at most {_MOST_FONT_ROLES}.")
     for role, files in fonts.items():
+        if len(role) > _MOST_FONT_NAME:
+            raise ValueError(f"A font role of the card layout has a name of more than {_MOST_FONT_NAME} characters.")
         if not isinstance(files, dict) or not all(isinstance(f, str) for f in files.values()):
             raise ValueError(f'The font role "{role}" of the card layout must name its files, '
                              'e.g. {"regular": "Cinzel[wght].ttf"}.')
+        if any(len(f) > _MOST_FONT_NAME for f in files.values()):
+            raise ValueError(f'The font role "{role}" of the card layout names a file of more than {_MOST_FONT_NAME} characters.')
     return fonts
 
 

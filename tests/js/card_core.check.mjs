@@ -807,7 +807,8 @@ t("the wheel is counted by its distance", () => {
   assert.deepEqual([sum(turned(...Array(60).fill([-4]))), sum(turned(...Array(60).fill([4])))], [-2, 2]);        // a touchpad: 240 px
   assert.deepEqual(turned([60], [-60], [-60]), [0, 0, -1]);                                 // the direction turns: nothing is left of the first
   assert.deepEqual([turned([60], [60, 299]), turned([60], [60, 300])], [[0, 1], [0, 0]]);   // a rest ends the turn
-  assert.deepEqual(turned([3, 10, 1], [3, 10, 1], [3, 10, 1]), [0, 0, 1]);                  // lines of 16 px
+  assert.deepEqual(turned([3, 10, 1], [3, 10, 1], [-3, 10, 1]), [1, 1, -1]);                // three lines are one notch of a mouse wheel
+  assert.deepEqual(turned([1, 10, 1], [1, 10, 1], [1, 10, 1], [1, 10, 1]), [0, 0, 1, 0]);   // and single lines add up to it
   assert.deepEqual(turned([-1, 10, 2]), [-1]);                                              // a page
   assert.deepEqual(turned([0], [99], [1]), [0, 0, 1]);
 });
