@@ -1055,11 +1055,13 @@ t("a line break typed inside marks ends them in front of it, and begins them aga
 t("Backspace in a pair that nothing was typed into takes the pair", () => {
   for (const [text, at, after, cursor] of [["****", 2, "", 0], ["**", 1, "", 0], ["a****b", 3, "ab", 1], ["x\n**\ny", 3, "x\n\ny", 2],
     ["****Gain +**2**", 2, "Gain +**2**", 0], ["******", 3, "**", 1], ["**a****", 6, "**a**", 5], ["**Q ****", 5, "**Q **", 4], ["*a****b*", 4, "*ab*", 2],
-    ["a **b*", 3, "a b*", 2]]) {                                                    // a letter typed there would be italic
+    ["a **b*", 3, "a b*", 2],                                                       // a letter typed there would be italic
+    // words that a press has ended in front of the cursor and begun again behind it: the press is taken back
+    ["*T**he sky*", 3, "*The sky*", 2], ["**a****b**", 5, "**ab**", 3], ["*The **o****ld** sky*", 10, "*The **old** sky*", 8], ["***a******b***", 7, "***a**b***", 5]]) {
     assert.deepEqual(C.deletedPair(text, at, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
   }
-  for (const [text, start, end] of [["**a**", 2, 2], ["**a**", 3, 3], ["**a**", 4, 4], ["**b****b**", 4, 4], ["*T**he*", 3, 3], ["***", 1, 1], ["** **", 3, 3], ["**a****b**", 5, 5], ["****", 2, 3], ["ab", 1, 1],
-    ["", 0, 0]]) assert.equal(C.deletedPair(text, start, end), null, `${JSON.stringify(text)} ${start}`);
+  for (const [text, start, end] of [["**a**", 2, 2], ["**a**", 3, 3], ["**a**", 4, 4], ["**b****b**", 4, 4], ["***", 1, 1], ["** **", 3, 3], ["****", 2, 3], ["ab", 1, 1],
+    ["*a***b*", 3, 3], ["**a** **b**", 5, 5], ["", 0, 0]]) assert.equal(C.deletedPair(text, start, end), null, `${JSON.stringify(text)} ${start}`);
 });
 
 // The judge of the checks that type: a style is two flags, bold 1 and italic 2, and a key switches its own.

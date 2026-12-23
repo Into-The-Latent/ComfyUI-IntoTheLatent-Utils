@@ -2080,15 +2080,14 @@ export function typedBreak(text, start, end, typed = "\n") {
 }
 
 /**
- * Backspace or Delete with the cursor in a pair that nothing was typed into: the pair goes as a whole, as it came. It is the press
- * that takes that pair away; of two pairs that wait, bold goes first.
+ * Backspace or Delete with the cursor between stars that a press has written and nothing was typed into: they go as a whole, as
+ * they came. That is a pair that waits for its words, or the two marks of words that a press has ended in front of the cursor and
+ * begun again behind it. It is the press that takes them away again; where both keys could, bold goes first.
  */
 export function deletedPair(text, start, end) {
   const [first, last] = lineAt(text, start), line = text.slice(first, last), at = start - first;
   if (start !== end || line[at - 1] !== "*" || line[at] !== "*" || isTooLong(line) || inBraces(line, at) || settled(line, at) !== at) return null;
-  const waits = FLAG[seen(line, at).style];
   for (const mark of [MARKS.bold, MARKS.italic]) {
-    if (!(waits & flagOf(mark))) continue;
     const gone = pressedAt(line, at, mark);
     if (gone.text?.length === line.length - 2 * mark.length) return { text: text.slice(0, first) + gone.text + text.slice(last), start: first + gone.at, end: first + gone.at };
   }

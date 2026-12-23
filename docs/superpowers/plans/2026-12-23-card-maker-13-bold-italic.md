@@ -185,10 +185,10 @@ The rules, as the prototype has them (`block13.js`; its comments say the same):
 - **Why a press is refused** is asked of the line with the letter typed: a pair that waits is read as marks there, so its stars are not taken for stars of the text. `"stars"` only when the text draws stars of its own.
 - **`typedBlank`:** the blank stays where it is typed when a letter behind it is drawn as a letter typed there now; else it goes in front of one, two or three of the stars in front of the cursor. Where a typed letter would put stars on the card that are marks now, the blank is the browser's. (Unchanged.)
 - **`typedBreak`:** worked out with the letter typed in thought, as a press: each side of the break is written anew with `remarked` and keeps its styles; a pair that waits goes. What it would write as the browser does, it leaves to the browser (`null`). With the cursor between the stars of a mark it breaks at the place `settled` gives.
-- **`deletedPair`:** Backspace or Delete in a pair that nothing was typed into is the press that takes that pair away; of two pairs that wait, bold goes first. In `*|**` and other rows of stars that are no pair, the key is the browser's.
+- **`deletedPair`:** Backspace or Delete with the cursor between stars that a press has written and nothing was typed into is the press that takes them away again: a pair that waits, or the two marks of words that a press has ended in front of the cursor and begun again behind it (`*T*|*he sky*` becomes `*T|he sky*`). Where both keys could, bold goes first. In `*|**` and other rows of stars that no press takes away as a whole, the key is the browser's. (The second half was added after the build, 2026-12-23: the builder found that I in the middle of an italic word and then Backspace left a star on the card, which plan 12 had taken back.)
 - `finishPair` and `MOST_PAIRS` are gone.
 
-**Known and left:** a word that is typed with four styles in a row and no blank (`both bold italic both`) is refused though the marks could say it. A blank typed last inside a pair still needs a key after it, as plan 12 left it. A press is refused before a blank is typed that would make it possible: at the end of italic words, type the blank first and then press B.
+**Known and left:** a word that is typed with four styles in a row and no blank (`both bold italic both`) is refused though the marks could say it. Stars of a pasted or hand-typed text that are no marks (`Deal** 3 damage**`) are not put right by a press any more; plan 12 did that by the way, and the draft shows such stars. A blank typed last inside a pair still needs a key after it, as plan 12 left it. A press is refused before a blank is typed that would make it possible: at the end of italic words, type the blank first and then press B.
 
 - [ ] **Step 1: The checks first.** In `tests/js/card_core.check.mjs`:
   - `check13.mjs` names the ten checks that say the old rule. Give each the results of the prototype (run the case through `core13.mjs`, and read the result before you write it down: it must be what this plan says). Cases that named `finishPair`'s doing (Enter and Backspace in a pair that waits) get what `typedBreak` and `deletedPair` give now.
@@ -251,6 +251,9 @@ The rules, as the prototype has them (`block13.js`; its comments say the same):
   | `******` | 3 | Backspace | `**` | 1 |
   | `**a****` | 6 | Backspace | `**a**` | 5 |
   | `**Q ****` | 5 | Backspace | `**Q **` | 4 |
+  | `*T**he sky*` | 3 | Backspace | `*The sky*` | 2 |
+  | `**a****b**` | 5 | Backspace | `**ab**` | 3 |
+  | `**a** **b**` | 5 | Backspace | the browser's | |
   | `***` | 1 | Backspace | the browser's | |
   | `**a**` | 4 | Backspace | the browser's | |
 
