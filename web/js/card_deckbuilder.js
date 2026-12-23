@@ -1324,7 +1324,7 @@ class DeckEditor {
 
   drawList() {
     const { cards, list, view } = this, scroll = [list.scrollLeft, list.scrollTop];
-    this.found = C.filterCards(cards, this.search.value);
+    this.found = C.filterCards(cards, this.search.value, C.placeColumns(upstreamLayout(this.node), cards));       // a placing cannot be seen in the list
     this.sight?.disconnect();
     this.sight = new IntersectionObserver((seen) => this.fill(seen.filter((s) => s.isIntersecting).map((s) => s.target)),
       { root: list, rootMargin: "400px 0px" });

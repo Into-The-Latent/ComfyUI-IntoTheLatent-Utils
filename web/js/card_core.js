@@ -1520,10 +1520,14 @@ export function cellKind(layout, column) {
 /** The values a column has a colour for in the layout. */
 export const choices = (layout, column) => [...new Set(mapsOf(layout, column).flatMap((map) => Object.keys(map)))];
 
-/** The places of the cards that hold the words of a search in any of their texts; all of them for an empty search. */
-export function filterCards(cards, query) {
+/**
+ * The places of the cards that hold the words of a search in any of their texts; all of them for an empty search. The columns
+ * in `skip` are not looked at.
+ */
+export function filterCards(cards, query, skip = []) {
   const wanted = strip(query).toLowerCase();
-  return cards.flatMap((card, i) => (!wanted || Object.values(card).some((v) => asText(v).toLowerCase().includes(wanted)) ? [i] : []));
+  const holds = ([column, value]) => !skip.includes(column) && asText(value).toLowerCase().includes(wanted);
+  return cards.flatMap((card, i) => (!wanted || Object.entries(card).some(holds) ? [i] : []));
 }
 
 /** A copy of the list with one card moved to another place. */

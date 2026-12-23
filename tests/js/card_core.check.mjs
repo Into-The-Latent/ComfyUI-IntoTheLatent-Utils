@@ -523,6 +523,9 @@ t("how a cell is edited, search, moving, a blank card", () => {
   const cards = [{ name: "Cinderwing Drake" }, { name: "Tide", rules: "a drake appears" }, { name: "Lantern" }];
   assert.deepEqual(C.filterCards(cards, " DRAKE "), [0, 1]);
   assert.deepEqual(C.filterCards(cards, ""), [0, 1, 2]);
+  const placed = [{ id: "010", art_place: "50 45 100" }, { id: "011", art_place: "50 45 100" }, { id: "100" }];
+  assert.deepEqual([C.filterCards(placed, "100"), C.filterCards(placed, "100", ["art_place"])], [[0, 1, 2], [2]]);
+  assert.deepEqual([C.filterCards(placed, "10", ["art_place"]), C.filterCards(placed, "", ["art_place"])], [[0, 2], [0, 1, 2]]);
   assert.deepEqual(C.moveCard(cards, 2, 0).map((c) => c.name), ["Lantern", "Cinderwing Drake", "Tide"]);
   assert.deepEqual(C.moveCard(cards, 0, 2).map((c) => c.name), ["Tide", "Lantern", "Cinderwing Drake"]);
   assert.equal(cards[0].name, "Cinderwing Drake");                                  // the given list is not changed
