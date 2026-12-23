@@ -429,6 +429,30 @@ def test_the_report_for_the_page_stays_small(out_dir):
     assert all(set(w) == {"kind", "message"} for w in entry["warnings"]) and "picture" in [w["kind"] for w in entry["warnings"]]
 
 
+def test_a_card_without_a_name_is_called_after_its_place(out_dir):
+    deck = json.dumps([{"name": "One"}, {}, {"question": "Paper?"}])
+    assert [c["label"] for c in told(compose(**QUIZ_RUN, deck=deck))["cards"]] == ["One", "card 2", "card 3"]
+    one = told(compose(**QUIZ_RUN, deck=deck, make="only the chosen card", card_number=3))
+    assert [(c["index"], c["label"]) for c in one["cards"]] == [(2, "card 3")]
+
+
+def test_a_run_that_is_stopped_keeps_the_cards_it_has_made(out_dir, monkeypatch):
+    import comfy.model_management
+    asked = []
+
+    def stop_at_the_second():
+        asked.append(1)
+        if len(asked) == 2:
+            raise comfy.model_management.InterruptProcessingException()
+
+    monkeypatch.setattr(comfy.model_management, "throw_exception_if_processing_interrupted", stop_at_the_second)
+    with pytest.raises(comfy.model_management.InterruptProcessingException):
+        compose(**QUIZ_RUN, deck=deck3())
+    assert [p.name for p in (out_dir / "cards" / "pub-quiz").iterdir()] == ["014.png"]
+    with Image.open(out_dir / "cards" / "pub-quiz" / "014.png") as im:
+        im.load()                                                           # the whole file is there
+
+
 def test_the_folder_and_the_name_count_for_the_fingerprint():
     from nodes.card_nodes import ITLCardComposer as N
     assert N.fingerprint_inputs() == N.fingerprint_inputs(save_to="cards/[deck]", file_name="[id]_[name]")
