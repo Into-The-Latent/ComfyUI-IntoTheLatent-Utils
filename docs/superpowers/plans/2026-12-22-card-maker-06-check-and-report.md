@@ -573,3 +573,97 @@ Reason: with `save_to` as `cards`, deck A run and then "Make this card" in deck 
   9. A filter, the card put right, a click into another card: the list has one card less.
   10. The numbers of B5.
 - [ ] **F3: A comment on pull request 39** with what this task changed, the numbers of B5, the test output, and what was left. No new pull request, no merge.
+
+### Task 7: Fixes from the second review
+
+Added on 2026-12-23, after Task 6 was built and reviewed a second time (pull request 39, head `688ea7c`). The review confirmed Task 6: Python's stamps and JavaScript's agree on 12,000 lists, the search by halves gives the same size on 3,720 cards, and the pass rests while someone types. It found two faults that Task 6 brought in (Parts A and B), one that the plan never covered (Part C) and one small old one (Part D). Same branch, same pull request. Every point is decided.
+
+The reviewer's scripts are in `...\scratchpad\review06b\`: `t3.py` and `t3f.py` show the fault of Part A with real clicks, `t4.py` to `t7.py` the others. Copy what helps; do not run them from there.
+
+**Files:** `nodes/card_nodes.py`, `web/js/card_core.js`, `web/js/card_deckbuilder.js`, `web/js/card_composer.js`, `tests/test_card_nodes.py`, `tests/js/card_core.check.mjs`, `README.md`. Nothing else: not `web/js/card_ui.js`, not the drawings.
+
+#### Part A: with a chip on, a card stays while someone works on it
+
+Reason: D5 of Task 6 was built as "when the cursor leaves a text of the card". So a card that was just put right left the list under the click on its own "Place" button, its picture button or its dropdown, and with Tab from its last text to its first button. The panel opened and closed at once, and nothing could be placed or chosen.
+
+- [ ] **A1: `writtenCard()` becomes `workedCard()`:** the card whose block holds `document.activeElement`, whatever that element is: a text, a button, a dropdown. `refilter()` and `findCards()` use it.
+- [ ] **A2: `refilter()` does nothing while a panel of the node is open (`this.panel`) or a question is open (`isAsking()`),** as it does nothing while the pointer is pressed. Reason: the focus is in the panel then, not in the card, and a list that moves under an open panel takes the panel's button away.
+- [ ] **A3: When a panel closes** (in `openPanel`, in the function that `popover` calls at the close, after `onClose`):
+  - if the anchor is a `BUTTON`, is still in the page, and the focus is nowhere (`document.activeElement` is `document.body` or nothing), the anchor gets the focus, with `preventScroll`;
+  - then `this.refilterSoon()`.
+  - Not for an anchor that is no button. Reason: the panel of the icon helper hangs on a text box and closes when that box is left; taking the focus back there would hold the cursor in the box.
+  - A panel that closes because of a click somewhere else gives the focus to its button first; the click then moves it on. That is wanted: the card leaves the list only when the click went outside it.
+- [ ] **A4: `placeAll`** calls `this.refilterSoon()` after its question was answered.
+
+What must hold, with real clicks and keys, in both node designs (chip "unknown icon" on, a card put right by typing a good cost):
+1. A press on its "Place": the panel opens and stays. Move the picture, press Escape: the card is still in the list and "Place" has the focus. A click into another card: the list has one card less.
+2. A press on its picture button: the panel stays, a picture can be chosen, the card has it afterwards and is still in the list.
+3. `monster-battle`: a click on its dropdown `element`: it opens and a value can be chosen.
+4. Tab from its last text to its first button: the card stays, the button has the focus.
+5. The icon helper is open over its cost box; Tab: the helper closes and the focus is in the next box, not pulled back.
+6. Tab on from the last button of the card into the next card: the card leaves the list, and the focus is in the next card.
+7. "Give it to all" in the placing panel, answered with "Cancel": the placing panel is open again and the card is in the list.
+
+If one of these cannot be reached with A1 to A4 as written, stop and report what happens instead.
+
+#### Part B: after a change of the layout or of a folder, the old chips do not stay while someone types
+
+Reason: the pass rests while someone types (B3 of Task 6), and it told nothing before its first slice. With a rules box made too small and typing that began at once, the page said "40 cards, 40 ready, checked by the last run" for 6 seconds. Before Task 6 it said "checking … 18 of 40" after 0.8 s.
+
+- [ ] **B1: `progress` is `null` while no pass tells how far it is, else the number of cards it has judged, 0 included.** It starts as `null`, not 0.
+- [ ] **B2: `recheck()` notes that the look is new** (`this.isLookNew = true`, where it clears `check.drawn`); `judgedAll()` sets it back.
+- [ ] **B3: A slice that has to wait for the typing tells at once when the look is new:** in the `wait > 0` branch of `slice()`, when `this.isLookNew` and (`this.counts` or `this.progress !== at`): `this.counts = null`, `this.progress = at`, `this.drawCheck()`, `this.drawFoot()`. Not when the look is the same: then only the card that is typed is in doubt.
+- [ ] **B4: `drawCheck()` asks `progress !== null`** wherever it asked whether `progress` is true, and draws the chips of the cards when `seen?.cards` or when a pass tells and there are cards. So a pass that has judged nothing yet shows `checking … 0 of 40` and no other chip of the cards.
+
+What must hold: 40 cards with "all texts fit, checked by the last run"; make the rules box so small that nothing fits and type into a card at once, a key every 200 ms for 6 s. From 1 s after the change to the end of the typing the chips say `checking … 0 of 40` (or a higher number) and the line under the list says `40 cards.`; "40 ready" does not show after the first second. The same with an art folder that is chosen while someone types. And without typing, a deck of 5 cards shows no `checking …` at all after a change of the layout: the pass is over before it would tell.
+
+#### Part C: a picture wired into the Composer
+
+Reason: a picture can come through a wire into `art` or `frame` of the ITL Card Composer. The Deckbuilder did not know. Before a run every card was "no picture" although the run would give it one; after a run it was "ready"; a card that was then edited was "no picture" again; and with the wire taken off after a run the page still said "every card has its pictures, checked by the last run". Decision 3 of "Brought in line" let the run's word count for pictures too, and nothing said that the wire is part of what the run had.
+
+Decided: **a column that a wire into the Composer fills needs no picture in the deck, and the run's word counts only while the wires are as the run had them.** With several Composers behind a deck, only a wire that all of them have counts: the check says what holds in every run.
+
+- [ ] **C1: The report says what was wired:** `"wired"`, the names among `art` and `frame`, in that order, whose input had a picture in that run; `[]` without one. In `_report_for_page`, which gets them from `execute`.
+- [ ] **C2: Three things more in `web/js/card_core.js`,** for the page alone, with checks:
+
+  ```js
+  export const WIRED_COLUMNS = ["art", "frame"];          // the columns that a wire into the ITL Card Composer can fill
+
+  /** The columns that every Composer behind a deck gets through a wire; `ofEach` has the wired inputs of each. Without a Composer, none. */
+  export const wiredByAll = (ofEach) => WIRED_COLUMNS.filter((name) => ofEach.length > 0 && ofEach.every((wired) => wired.includes(name)));
+
+  /** The key of what a run said of a card. It counts only for the same layout, lists of pictures, wires into the Composer and card. */
+  export const runKey = (layout, pictures, wired, card) =>
+    `${layout} ${pictures} ${WIRED_COLUMNS.filter((name) => Array.isArray(wired) && wired.includes(name)).join("+")} ${card}`;
+  ```
+
+- [ ] **C3: The Deckbuilder knows the wires.** `wiredByAll` of the Composers that `composersBehind(this.node)` gives, each with the names of `WIRED_COLUMNS` whose input has a link. `takeStamps()` keeps them in `drawnWith` beside the two stamps and looks at them when it asks whether anything changed. `takeReport` keeps a card's warnings under `runKey(report.layout, report.pictures, report.wired, stamp)`, `runOf` reads with `runKey` of the two stamps of now, the wires of now and the card. The `look` of `recheck()` gains the wires, so all cards are judged again when a wire comes or goes.
+- [ ] **C4: The check takes a wired column as filled:** in `judge`, `url` gives `NO_FILE` for a column that is wired, whatever the card names there; else as now. So there is no `picture` warning for it, and a placing that is wrong is still said, as in Python.
+- [ ] **C5: The draft of the chosen card** (`drawDraft`) gets the same: `NO_FILE` for a wired column, the real address for every other. Its box is empty then, and a line under the draft says why, when the layout has a picture field that takes a wired column: `art comes through a wire into the ITL Card Composer. A run shows it.`, with `frame` likewise, and for both `art and frame come through wires into the ITL Card Composer. A run shows them.` The draft reads the wires that `takeStamps()` noted; it does not walk the graph at every key.
+- [ ] **C6: The Composer tells its Deckbuilder when its wires change:** its `onConnectionsChange` also calls `deckbuilderOf(this)?._cardRedraw?.()`.
+- [ ] **C7: README,** in "What is still missing": a picture wired into `art` or `frame` of the ITL Card Composer counts as there, so the cards need none of their own in that column; with several Composers behind the deck only a wire that all of them have counts; and the run's word counts while the card, the layout, the picture folders and these wires are as the run had them.
+
+Known and left: a Composer in another graph than the Deckbuilder (a subgraph), or one behind a reroute whose wire is cut, is seen only at the next change in the Deckbuilder. What the Layout node shows as its sample stays as it is.
+
+#### Part D: copies that were made again
+
+- [ ] **D1: `showAgain()` forgets what the runs said** (`check.run.clear()`, `checks.keep`), and calls `judgedAll()` when no pass tells (`progress === null`). Reason: a run said "no picture" of a card whose copy was gone from ComfyUI's input folder; "Read the folder again" made the copy again, and the card stayed yellow "checked by the last run", because the lists and so the stamp were the same.
+
+#### Part E: tests
+
+- [ ] Python, `tests/test_card_nodes.py`: `wired` of a run without a wired picture, with `art`, with `frame`, with both.
+- [ ] `tests/js/card_core.check.mjs`: `runKey` differs when the layout, the pictures, the wires or the card differ; the order of the wires and a name that is none of the two change nothing; a report without `wired` reads as none. `wiredByAll`: `[]` gives `[]`; `[["art"]]` gives `["art"]`; `[["frame", "art"], ["art"]]` gives `["art"]`; `[["art"], []]` gives `[]`.
+- [ ] Break each of the four parts of `runKey` once (leave it out of the key) and see that a check fails; put it back.
+- [ ] The page code of Parts A, B and D has no test in the repo. That is known; it is checked in the browser.
+
+#### Part F: close the task
+
+- [ ] **F1: Run everything** (`python -m pytest -q`, the eight `node tests/js/*.check.mjs`, the tests inside ComfyUI), commit and push per part.
+- [ ] **F2: Check in the browser,** without a window, in both node designs, one screenshot per point:
+  1. The seven points of Part A.
+  2. The three cases of Part B.
+  3. A deck without art and a picture wired into the Composer's `art`: before a run the chips say "every card has its pictures" and the line under the draft names the wire; after a run "checked by the last run"; a letter typed into a card leaves that card green; with the wire taken off, the cards are "no picture" at once and the chip does not say "checked by the last run".
+  4. Two Composers behind the deck, one with a picture wired into `art` and one without: the cards are "no picture".
+  5. Part D: the copy of a picture deleted from ComfyUI's input folder, a run, "Read the folder again": the card is green.
+  6. The older checks of this plan that still run (`main1`, `main3`, `main4` of the builder of Task 6) show no change.
+- [ ] **F3: A comment on pull request 39** with what this task changed, the test output, and what was left. No new pull request, no merge.
