@@ -500,3 +500,76 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-check-report
 gh pr create --base feature/card-maker --title "Card Maker: deck check, report, and cards saved under their names" --body-file <a file with the report>
 ```
+
+---
+
+### Task 6: Fixes from the review
+
+Added on 2026-12-23, after Tasks 1 to 5 were built and reviewed (pull request 39, head `c61278f`). The review found no way to write outside ComfyUI's output folder, to overwrite the card of a sibling, or to bring HTML into the page; Python's stamp and JavaScript's agree on 4,000 hostile decks; names for 5,000 cards of one name are all different. It found two ways in which the page says "ready" of cards that are not, a pass that holds the page longer than planned, and seven smaller points. Same branch, same pull request. Every point is decided.
+
+The reviewer's scripts and screenshots are in `...\scratchpad\review06\` (`speed.py` holds its search by halves). Copy what helps; do not run them from there.
+
+**Files:** `nodes/card_core.py`, `nodes/card_draw.py`, `nodes/card_nodes.py`, `web/js/card_core.js`, `web/js/card_draw.js`, `web/js/card_deckbuilder.js`, `web/js/card_composer.js`, `tests/*`, `README.md`.
+
+#### Part A: the run's word counts only for the layout and the pictures the run had (must be fixed before the merge)
+
+Reason: the page kept a look of the layout from the moment a run started. A run is made with the layout from the moment it was queued, so with another job in the queue and a rules box made smaller meanwhile the page said "40 cards, 40 ready, checked by the last run" of 40 cards that do not fit. And a Composer with a starter of its own gave its word on the cards of a Deckbuilder that shows another layout. Decision 3 of "Brought in line" covered the card and not what it is drawn with.
+
+- [ ] **A1: Two stamps more in the report,** made by Python of what the run really read:
+  - `"layout"`: `card_stamp({"layout": text})`, where `text` is the layout text as it came in through the wire, unchanged, or the text of the starter's file. `{"a": 1}` as text gives `dc21445b`, an empty text `779235a9`.
+  - `"pictures"`: `pictures_stamp(deck["pictures"])`, new in `nodes/card_core.py` with the twin `picturesStamp` in `web/js/card_core.js` and shared cases: `card_stamp` of a card that has, for every column of the lists, the text made of the subfolder and then one line per file, `<name> <size> <modified>`, joined with line breaks. For `{"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 10, "modified": 5}, {"name": "b.jpg", "size": 7, "modified": 0}]}, "icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}}` that card is `{"art": "itl_cards/d/art-1a2b\na.png 10 5\nb.jpg 7 0", "icons": "itl_cards/d/icons-9z"}` and the stamp `cb904579`; with no lists it is `811c9dc5`.
+- [ ] **A2: The Deckbuilder keeps the run's warnings by the card's stamp,** not by its place, with the two stamps of the report. The run's word counts for a card when the card's stamp is among them, the report's `layout` is the stamp of the text of the Layout node wired into the Deckbuilder (the value of its `layout_json`, which the Layout node hands on unchanged), and the report's `pictures` is the stamp of the deck's lists as they are now. The listener for `execution_start` and the kept look go.
+  - A Composer with a starter of its own, or with another layout, so gives no word on the cards: the stamps differ. Its own list still shows its report.
+  - Removing, adding or moving other cards changes nothing for a card.
+  - The Text chip says ", checked by the last run" only when every card is covered in this way.
+- [ ] **A3: README:** the run's word counts while the card, the layout and the picture folders are as the run had them.
+
+#### Part B: the pass is faster, and rests while someone types (must be fixed before the merge)
+
+Reason: measured by the reviewer: one card takes 18 to 54 ms, a card with very long rules 400 to 500 ms, and a typed key needed 105 ms to show during a pass over 2,000 cards (21 to 33 ms without one), up to 783 ms with long rules. `fitBlock` in `web/js/card_draw.js` tries every size from the top in steps of 0.25 px and makes the browser lay out the page at each: about 2.5 s of 3.0 s of drawing 200 cards. A text that fits at no size is not kept in `sizes` and is searched again every time.
+
+- [ ] **B1: `fitBlock` searches by halves** between the smallest and the largest size, in the same steps. It must give the same size as the search from the top for every text: compare, before and after, the size, the warnings and the place of every block for all cards of the five sample decks and for 200 made-up cards of which 30 have rules of 2,000 characters and more. One difference: stop and report.
+- [ ] **B2: A text that fits at no size is kept in `sizes` too,** so it is searched once.
+- [ ] **B3: The pass rests while someone types:** no slice starts within 400 ms after a key went down in a text field of the node.
+- [ ] **B4: A slice ends after the card with which it has passed 8 ms.** That replaces "at most 8 ms" of decision 2: a card cannot be stopped half way.
+- [ ] **B5: Measure and report,** before this task and after it, for 200 cards, 2,000 cards, and 200 cards of which 30 have very long rules: the time of the whole pass, the longest stretch the page is held, and the time from a key to its letter on screen while a pass runs.
+
+#### Part C: the Composer's list after a run of one card
+
+Reason: with `save_to` as `cards`, deck A run and then "Make this card" in deck B, the list showed one line of B among three of A, because the lines of before were kept by folder and number of cards alone. And a click on the line of a removed card chose the card that now stands at its place.
+
+- [ ] **C1: A report of fewer cards than the deck has gains `"stamps"` and `"files"`:** the stamp and the file name of every card of the deck, in order. (The names are made for all cards anyway.)
+- [ ] **C2: `linesAfter`:** the lines of the made cards come from the report. For every other place of the deck, the line of before is kept only when it was saved to the same folder, its stamp is `stamps` at that place and its file name is `files` at that place; it stands at that place. All other lines of before go. A report of all cards replaces the list.
+- [ ] **C3: A click on a line** chooses the card at the line's place when it has the line's stamp, else the first card with that stamp. With no such card nothing is chosen and the list says `That card is not in the deck any more.` No falling back to the place.
+
+#### Part D: smaller points
+
+- [ ] **D1: `.png` at the end of `file_name` is taken off,** once, in any case; the tooltip says `Without .png: it is added.` `[id].png` is the pattern `[id]`; `.png` alone is the default; `a.png.png` is `a.png`; `a.pngx` stays. Reason: `[id].png` gave `001.png.png`.
+- [ ] **D2: A name is cut to 200 bytes of UTF-8 as well,** in `clean_name` behind the cut to 120 characters, character by character from the end, without a blank, dot, hyphen or underscore at the new end. And a lone half of an emoji becomes `-` (`\ud800-\udfff` joins the characters a name cannot hold). Reason: most file systems outside Windows hold 255 bytes of a name, and 120 Japanese characters are 360. Cases: 120 times `東` give 66 characters (198 bytes); 120 times `🐉` give 50 (200 bytes); 120 times `é` give 100 (200 bytes); 300 times `x` give 120; `a`, a lone first half of an emoji and `b` give `a-b`. `folder_name` refuses a part of more than 200 bytes as it refuses one of more than 120 characters, and its sentence names both numbers.
+- [ ] **D3: Two kinds more for warnings,** in both drawings: `value` for "is not a number from 0 to 100" and "has a row with more than three cells"; `layout` for "lies outside the card" and for the box of a field that is far too big. They had the kind `text`, so a stat with the value `fast` was counted under "text that does not fit" and marked "text too long". Now they stand under "another warning" with their own words.
+- [ ] **D4: The seconds a card takes** come from runs of two cards and more. Reason: after "Make this card" the estimate jumped from 4 s to 9 s for 40 cards.
+- [ ] **D5: With a filter on, the list is filtered again when the focus leaves a card.** Reason: a card that was put right stayed in the list while the chip already said one card less.
+- [ ] **D6: README:** the heading "Bold, italic, icons and costs" stands twice in a row; one goes.
+
+#### Part E: tests that were missing
+
+- [ ] A run that is stopped at its second card has saved the first (the cards are written as they are made).
+- [ ] `clean_name`: the cut of blanks and dots after the shortening, and in front of `-2`; `lpt0` and `lpt9`; U+007F; the cases of D2.
+- [ ] The report's label of a card without a name is `card <its place>`, also for the third card.
+- [ ] The kinds `place`, `value` and `layout` in Python. For the page's drawing there is no test without a browser; check them there (Part F).
+
+#### Part F: close the task
+
+- [ ] **F1: Run everything** (`python -m pytest -q`, the eight `node tests/js/*.check.mjs`, the tests inside ComfyUI), commit and push per part.
+- [ ] **F2: Check in the browser,** without a window, in both node designs, one screenshot per point:
+  1. 40 cards; start a run, queue a second one, make the rules box too small before the second starts: after it, the chip does not say "checked by the last run" until a run was made with that layout, and the cards that do not fit are yellow.
+  2. A Composer with the starter `party-quiz` and no wire in `layout`, behind a Deckbuilder whose layout is `creature-duel`: after a run the Deckbuilder's marks are the draft's.
+  3. A card moved to another place and another card removed after a run: the cards that are unchanged keep the run's word.
+  4. Deck A run with `save_to` as `cards`, deck B opened, "Make this card": the list shows the one line of B.
+  5. A card removed after a run, a click on its line: nothing is chosen, and the sentence shows.
+  6. `[id].png` as `file_name`: `001.png`.
+  7. A stat with the value `fast`: "another warning", with its own words.
+  8. After "Make this card" the estimate of the status line is the one of the last full run.
+  9. A filter, the card put right, a click into another card: the list has one card less.
+  10. The numbers of B5.
+- [ ] **F3: A comment on pull request 39** with what this task changed, the numbers of B5, the test output, and what was left. No new pull request, no merge.
