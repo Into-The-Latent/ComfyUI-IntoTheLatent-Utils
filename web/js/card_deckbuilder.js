@@ -1015,20 +1015,22 @@ class DeckEditor {
   refilterSoon() { if (this.filter) setTimeout(() => this.refilter(), 0); }
 
   /**
-   * With a chip on, a card that has been put right leaves the list, but not while the cursor is in one of its texts. The list never moves
-   * while the pointer is pressed or drags a card: the click would land on another card.
+   * With a chip on, a card that has been put right leaves the list, but not while someone works on it. The list never moves while the
+   * pointer is pressed or drags a card: the click would land on another card. Nor while a panel or a question is open: it hangs on a
+   * button of the list, and has the focus.
    */
   refilter() {
-    if (!this.filter || this.isPressed || this.dragged || this.isGone || this.findCards().join() === this.found.join()) return;
+    if (!this.filter || this.isPressed || this.dragged || this.isGone || this.panel || isAsking()) return;
+    if (this.findCards().join() === this.found.join()) return;
     this.keepFocus(() => this.drawList());
-    if (this.writtenCard()) this.showChosen();
+    if (this.workedCard()) this.showChosen();
     this.drawFoot();
   }
 
-  /** The card of the list with the cursor in one of its texts, or null. */
-  writtenCard() {
+  /** The card of the list that has the focus, in a text, on a button or on a dropdown, or null. */
+  workedCard() {
     const at = document.activeElement;
-    return isTextField(at) && this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null;
+    return this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null;
   }
 
   /** Note the stamps of the wired layout and of the lists of pictures, as the report of a run has them. Without a wired layout there are none. */
@@ -1230,11 +1232,20 @@ class DeckEditor {
     this.showSample();
   }
 
-  /** A pop-over that its own button closes again. `onClose` is called once, however it closes. */
+  /**
+   * A pop-over that its own button closes again. `onClose` is called once, however it closes. The focus that was in it goes to its button,
+   * so with a chip on the card of that button stays in the list until it is left. Not to a text box: that one closes its panel by being left.
+   */
   openPanel(anchor, content, width, onClose = null) {
     if (this.panel?.anchor === anchor) { this.panel.close(); return null; }
     const mine = { anchor };
-    mine.close = popover(anchor, content, width, () => { if (this.panel === mine) this.panel = null; onClose?.(); }).close;
+    mine.close = popover(anchor, content, width, () => {
+      if (this.panel === mine) this.panel = null;
+      onClose?.();
+      const at = document.activeElement;
+      if (anchor.tagName === "BUTTON" && anchor.isConnected && (!at || at === document.body)) anchor.focus({ preventScroll: true });
+      this.refilterSoon();
+    }).close;
     this.panel = mine;
     return mine;
   }
@@ -1675,6 +1686,7 @@ class DeckEditor {
   async placeAll(card, field, layout, anchor) {
     const { deck } = this, text = C.writePlace(C.placeOf(field, card, layout)), column = C.placeColumn(field, layout);
     const answer = await ask(anchor, `Give all ${this.cards.length} cards this placing?`, ["Give it to all", "Cancel"]);
+    this.refilterSoon();                                    // the list has waited for the answer
     if (deck !== this.deck) return;
     if (answer === "Cancel" && this.cards.includes(card)) this.openPlacing(card, anchor, field.takes);
     if (answer !== "Give it to all") return;
@@ -1962,8 +1974,8 @@ class DeckEditor {
   findCards() {
     const { cards, filter } = this, found = C.filterCards(cards, this.search.value, C.placeColumns(upstreamLayout(this.node), cards));     // a placing cannot be seen in the list
     if (!filter) return found;
-    const written = this.writtenCard();                     // it stays until it is left, also when it has been put right
-    return found.filter((i) => C.hasReason(this.reasonsOf(cards[i]) ?? [], filter) || cards[i] === written);
+    const worked = this.workedCard();                       // it stays until it is left, also when it has been put right
+    return found.filter((i) => C.hasReason(this.reasonsOf(cards[i]) ?? [], filter) || cards[i] === worked);
   }
 
   drawList() {
