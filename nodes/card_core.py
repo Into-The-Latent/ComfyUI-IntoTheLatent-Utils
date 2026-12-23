@@ -1,8 +1,8 @@
 # Card Maker core — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
-# layout uses, decks as CSV, the cards a run makes, the pictures of a deck's folders, units and the file of
-# own sizes, colours and fills, text runs, and fitting text into a box.
+# layout uses, decks as CSV, the cards a run makes, the pictures of a deck's folders and how they sit in their
+# boxes, units and the file of own sizes, colours and fills, text runs, and fitting text into a box.
 # Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
 #
@@ -31,7 +31,7 @@ _JUMP_TO_PX = 64            # fit_line skips no size below this one
 
 # The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 _NUMBER_KEYS = ("weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate")
-_TEXT_KEYS = ("name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border")
+_TEXT_KEYS = ("name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border", "place")
 _BY_KEYS = ("colorBy", "fillBy")
 _COLOUR_KEYS = ("color", "line", "border", "colorBy")       # read by parse_colour
 _FILL_KEYS = ("fill", "fillBy")                             # read by parse_fill
@@ -49,6 +49,8 @@ _MOST_MM = 2000             # the longest side of a card
 _MOST_DPI = 2400
 _MOST_BOX = 4               # how far the numbers of a box go, up and down: they are parts of the card
 _MOST_FIELDS = 200
+_MOST_FONT_ROLES = 50       # of one layout
+_MOST_FONT_NAME = 200       # characters of a font role's name and of the name of one of its files
 _LONG_KEYS = ("takes", "showIf", "label", "name")
 _MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
 MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -67,6 +69,10 @@ _MOST_FOLDERS = 20          # of a deck: one per picture column, and the icons
 _MOST_FOLDER_NAME = 200     # characters
 _MOST_PICTURE_NAME = 200
 _MOST_WHOLE = 2 ** 53 - 1   # the largest whole number a browser holds exactly
+
+DEFAULT_PLACE = (50.0, 45.0, 100.0)     # of a picture in its box: across, down and zoom in percent. A little above the middle
+_MOST_ZOOM = 300.0
+_PLACE_END = "_place"       # the column with the placing of a card's picture is the picture's column with this at its end
 
 SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
 MOST_SIZES = 100            # of the file of own sizes
@@ -108,6 +114,11 @@ _BLANK = " \t"               # what a line can be broken at; a non-breaking spac
 _WORD = re.compile(r"[^ \t]+[ \t]*|[ \t]+")
 _STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
 _NUMBER = re.compile(r"[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*")
+# A placing: two or three numbers, and between two of them one comma, one semicolon or blanks. A run of blanks can be read in
+# one way only, so that a long text which is no placing is refused at once.
+_PLACE_NUMBER = r"(-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))"
+_PLACE_GAP = r"(?:[ \t\u00a0]+(?:[,;][ \t\u00a0]*)?|[,;][ \t\u00a0]*)"
+_PLACE = re.compile(rf"[ \t\u00a0]*{_PLACE_NUMBER}{_PLACE_GAP}{_PLACE_NUMBER}(?:{_PLACE_GAP}{_PLACE_NUMBER})?[ \t\u00a0]*")
 _WHOLE_NAME = re.compile(r"0|[1-9][0-9]*")
 _CSV_NAME_EDGE = " \t\r\n\u00a0"                             # what is stripped from the name of a column in a sheet
 _MOST_QUOTED = 60                                             # characters of a cell or a name that a sentence shows
@@ -206,10 +217,16 @@ def _read_fonts(fonts):
         return {}
     if not isinstance(fonts, dict):
         raise ValueError('"fonts" of the card layout must be an object of font roles.')
+    if len(fonts) > _MOST_FONT_ROLES:
+        raise ValueError(f"The card layout has {len(fonts)} font roles; it can have at most {_MOST_FONT_ROLES}.")
     for role, files in fonts.items():
+        if len(role) > _MOST_FONT_NAME:
+            raise ValueError(f"A font role of the card layout has a name of more than {_MOST_FONT_NAME} characters.")
         if not isinstance(files, dict) or not all(isinstance(f, str) for f in files.values()):
             raise ValueError(f'The font role "{role}" of the card layout must name its files, '
                              'e.g. {"regular": "Cinzel[wght].ttf"}.')
+        if any(len(f) > _MOST_FONT_NAME for f in files.values()):
+            raise ValueError(f'The font role "{role}" of the card layout names a file of more than {_MOST_FONT_NAME} characters.')
     return fonts
 
 
@@ -260,6 +277,8 @@ def _read_field(field, index):
                                    and all(isinstance(v, str) for v in by["map"].values())):
             raise ValueError(f'The card layout has a problem in {where}: "{key}" must be '
                              '{"col": a column, "map": {value: colour}}.')
+    if field.get("place") and parse_place(field["place"]) is None:
+        raise ValueError(f'The card layout has a problem in {where}: "place" must be two or three numbers, like "50 45 100".')
     cols = field.get("cols")
     if cols is not None and not (isinstance(cols, list) and all(_is_number(v) for v in cols)):
         raise ValueError(f'The card layout has a problem in {where}: "cols" must be a list of numbers.')
@@ -607,15 +626,22 @@ def write_deck(deck):
 def all_columns(layout, cards):
     """``(shown, unused)``: the columns the layout reads, and the others the cards have. Without a layout all are shown.
 
+    The placings of pictures are in neither list: ``place_columns`` gives them.
+
     The others come in the order of their first use, but names that are whole numbers come first, by their value. That is
     on purpose: a browser lists such keys of an object first, whatever the file says, and both must give the same order.
     """
     shown = layout_columns(layout) if layout else []
-    known = set(shown)
+    known = {*shown, *_place_names(layout)}
     found = list(dict.fromkeys(column for card in cards for column in card if column not in known))
     numbers = sorted(filter(_WHOLE_NAME.fullmatch, found), key=lambda name: (len(name), name))
     others = numbers + [name for name in found if not _WHOLE_NAME.fullmatch(name)]
     return (shown, others) if layout else (others, [])
+
+
+def place_columns(layout, cards):
+    """The columns of the cards that hold the placing of a picture, in the order of the picture columns of the layout."""
+    return [name for name in _place_names(layout) if any(name in card for card in cards)]
 
 
 def select_cards(cards, make, card_number):
@@ -969,12 +995,18 @@ def match_by_name(cards, column, files, name_column):
                  "text": f"{matched} card{'' if matched == 1 else 's'} got a picture by name, {still_open} still without"}
 
 
+def _picture_fields(layout):
+    """The picture fields that take one column. A pattern puts a name together, and there is no folder for that."""
+    return [field for field in (layout["fields"] if layout else [])
+            if field.get("kind") == "picture" and field.get("takes") and "[" not in field["takes"]]
+
+
 def picture_sources(layout, cards):
     """The folders a deck needs: the picture columns of the layout, then ``"icons"`` when a cost or a text can show some."""
     if not layout:
         return []
     fields = layout["fields"]
-    names = [f["takes"] for f in fields if f.get("kind") == "picture" and f.get("takes") and _takes_columns(f) == [f["takes"]]]
+    names = [field["takes"] for field in _picture_fields(layout)]
     if any(f.get("kind") == "icons" for f in fields) or any(
             not _NO_ICON.fullmatch(name.strip(_NAME_EDGE))
             for card in cards for text in card.values() if "{" in _as_text(text) for name in _BRACES.findall(_as_text(text))):
@@ -994,6 +1026,80 @@ def safe_subpath(base, subfolder, name=""):
     if not is_inside or not is_picture_subfolder(subfolder) or "/" in name or "\\" in name:
         raise ValueError(f"A picture path leaves ComfyUI's input folder: {subfolder}/{name}")
     return path
+
+
+# ---------- a picture in its box ----------
+# A placing is three numbers in percent, (across, down, zoom). Across and down are those of ``background-position`` in CSS: 0
+# puts the left (top) edge of the picture on the one of the box, 100 the right (bottom) edge. At zoom 100 the picture just
+# covers the box. A card keeps it as the text "50 35 115" in the column of its picture with "_place" at the end, a layout in
+# "place" of a field.
+def _held(value, low, high):
+    return min(high, max(low, value))
+
+
+def parse_place(text):
+    """The placing a text holds, as ``(across, down, zoom)`` and brought into range, or ``None``. A zoom left out is 100."""
+    m = _PLACE.fullmatch(text) if isinstance(text, str) else None
+    if not m:
+        return None
+    across, down, zoom = (float(number or 100) for number in m.groups())
+    return _held(across, 0.0, 100.0), _held(down, 0.0, 100.0), _held(zoom, 100.0, _MOST_ZOOM)
+
+
+def write_place(place):
+    """The text of a placing, in whole percent: ``"50 35 115"``."""
+    return " ".join(str(half_up(value)) for value in place)
+
+
+def _place_names(layout):
+    """The place columns of the picture columns of a layout, in their order, also when no card has them."""
+    read = layout_columns(layout) if layout else []
+    names = dict.fromkeys(field["takes"] + _PLACE_END for field in _picture_fields(layout))
+    return [name for name in names if name not in read]
+
+
+def place_column(field, layout=None):
+    """The column with a card's own placing of the picture of a field, or ``None``.
+
+    There is none when the field does not take one column, and when the layout reads a column of that name itself: what a
+    card has there is a text or a picture of the card, and no placing may be written over it.
+    """
+    takes = field.get("takes") or ""
+    name = takes + _PLACE_END
+    return None if not takes or "[" in takes or (layout and name in layout_columns(layout)) else name
+
+
+def place_of(field, card, layout=None):
+    """The placing of a field's picture on a card: the card's own, else the field's, else ``DEFAULT_PLACE``."""
+    return parse_place(_as_text(card.get(place_column(field, layout)))) or parse_place(field.get("place")) or DEFAULT_PLACE
+
+
+def place_problem(field, card, layout=None):
+    """The sentence for a placing of a card that is there and cannot be read, or ``""``."""
+    column = place_column(field, layout)
+    text = _as_text(card.get(column))
+    if not text.strip(_CSV_NAME_EDGE) or parse_place(text):
+        return ""
+    return f'the placing in "{_quoted(column)}" cannot be read; the layout\'s placing is used'
+
+
+def cover_box(pic_w, pic_h, box_w, box_h, place):
+    """The part of a picture that its box shows, as ``(left, top, right, bottom)`` in pixels of the picture."""
+    across, down, zoom = place
+    scale = max(box_w / pic_w, box_h / pic_h) * (zoom / 100)
+    width, height = min(box_w / scale, pic_w), min(box_h / scale, pic_h)
+    left, top = (pic_w - width) * (across / 100), (pic_h - height) * (down / 100)
+    return left, top, min(left + width, pic_w), min(top + height, pic_h)
+
+
+def drag_place(place, dx, dy, pic_w, pic_h, box_w, box_h):
+    """The placing after the picture was dragged by ``dx`` and ``dy``, in the units of the box. It never leaves a part of the
+    box empty, and a side on which the picture does not hang over the box stays as it is."""
+    across, down, zoom = place
+    scale = max(box_w / pic_w, box_h / pic_h) * (zoom / 100)
+    over_x, over_y = pic_w * scale - box_w, pic_h * scale - box_h
+    return (across if over_x < 1 else _held(across - dx / over_x * 100, 0.0, 100.0),
+            down if over_y < 1 else _held(down - dy / over_y * 100, 0.0, 100.0), zoom)
 
 
 # ---------- text ----------

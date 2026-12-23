@@ -2,8 +2,8 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
- * the cards a run makes, the pictures of a deck's folders, units and the file of own sizes, colours and fills, text runs,
- * and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
+ * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, units and the file of own sizes,
+ * colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
  * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
@@ -26,7 +26,7 @@ const JUMP_TO_PX = 64;                  // fitLine skips no size below this one
 
 // The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 const NUMBER_KEYS = ["weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate"];
-const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border"];
+const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border", "place"];
 const BY_KEYS = ["colorBy", "fillBy"];
 const COLOUR_KEYS = ["color", "line", "border", "colorBy"];     // read by parseColour
 const FILL_KEYS = ["fill", "fillBy"];                           // read by parseFill
@@ -44,6 +44,8 @@ const MOST_MM = 2000;                   // the longest side of a card
 const MOST_DPI = 2400;
 const MOST_BOX = 4;                     // how far the numbers of a box go, up and down: they are parts of the card
 export const MOST_FIELDS = 200;
+const MOST_FONT_ROLES = 50;             // of one layout
+const MOST_FONT_NAME = 200;             // characters of a font role's name and of the name of one of its files
 const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
 export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -61,6 +63,10 @@ const MOST_FOLDERS = 20;                // of a deck: one per picture column, an
 export const MOST_FOLDER_NAME = 200;    // characters
 const MOST_PICTURE_NAME = 200;
 
+export const DEFAULT_PLACE = [50, 45, 100];     // of a picture in its box: across, down and zoom in percent. A little above the middle
+export const MOST_ZOOM = 300;
+const PLACE_END = "_place";             // the column with the placing of a card's picture is the picture's column with this at its end
+
 export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
 export const MOST_SIZES = 100;          // of the file of own sizes
 export const MOST_SIZE_NAME = 60;       // characters of the name of one
@@ -69,8 +75,8 @@ const SAFE_KINDS = ["text", "textblock", "list", "icons"];      // what must not
 const MOST_BLEED_PX = 100000;           // a wider bleed is a mistake in the file; far too large to make, but still a whole number
 
 // What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
-const SPACE = String.raw`[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
-const STRIP = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
+const SPACES = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
+const SPACE = `[${SPACES}]`;
 
 const COLUMN = /\[([^\[\]]+)\]/g;
 const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -93,13 +99,17 @@ const MARK = new RegExp([BOLD3_SRC, OUTER_ITALIC_SRC, OUTER_BOLD_SRC, ICON_SRC].
 const ICON = new RegExp(ICON_SRC, "g");
 const BOLD_IN = new RegExp(BOLD3_SRC + "|" + BOLD_SRC, "g");
 const ITALIC_IN = new RegExp(ITALIC_SRC, "g");
-const NAME_EDGE = /^[ \t\u00a0]+|[ \t\u00a0]+$/g;               // what is stripped from an icon's name
-const BLANK_EDGE = /^[ \t]+|[ \t]+$/g;                          // a line can be broken at these two only
+const NAME_EDGE = " \t\u00a0";           // what is stripped from an icon's name
+const BLANK = " \t";                     // a line can be broken at these two only
 const WORD = /[^ \t]+[ \t]*|[ \t]+/g;
 const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
+// The placing of a picture, as in card_core.py: a run of blanks can be read in one way only.
+const PLACE_NUMBER = String.raw`(-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))`;
+const PLACE_GAP = String.raw`(?:[ \t\u00a0]+(?:[,;][ \t\u00a0]*)?|[,;][ \t\u00a0]*)`;
+const PLACE = new RegExp(String.raw`^[ \t\u00a0]*${PLACE_NUMBER}${PLACE_GAP}${PLACE_NUMBER}(?:${PLACE_GAP}${PLACE_NUMBER})?[ \t\u00a0]*$`);
 const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
-const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
+const CSV_NAME_EDGE = " \t\r\n\u00a0";                          // what is stripped from the name of a column in a sheet
 export const MOST_QUOTED = 60;          // characters of a cell or a name that a sentence shows
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
 const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;    // no folder can have such a name on Windows
@@ -113,8 +123,25 @@ const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*
 /** The nearest whole number, exact halves up (half_up in Python). */
 export const halfUp = (x) => Math.round(x);
 
+// What stands at the ends of a text is taken off by walking in from there. A pattern such as / +$/ tries every place of a long run
+// inside the text as well: 100,000 blanks between two words of a card would stop the page for many seconds.
+/** The text without the characters of `chars` at its end, as `rstrip(chars)` does it in Python. */
+export function stripEnd(text, chars) {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
+/** The text without the characters of `chars` at both ends, as `strip(chars)` does it in Python. */
+export function stripChars(text, chars) {
+  const inner = stripEnd(text, chars);
+  let start = 0;
+  while (start < inner.length && chars.includes(inner[start])) start++;
+  return inner.slice(start);
+}
+
 /** `strip()` as Python does it. */
-export const strip = (text) => text.replace(STRIP, "");
+export const strip = (text) => stripChars(text, SPACES);
 
 class Refused extends Error {}          // carries the sentence out to the reader that was called
 
@@ -214,10 +241,16 @@ function readSize(raw) {
 function readFonts(fonts) {
   if (fonts == null) return {};
   if (!isDict(fonts)) throw new Refused('"fonts" of the card layout must be an object of font roles.');
-  for (const [role, files] of Object.entries(fonts)) {
+  const roles = Object.entries(fonts), isLong = (text) => cutText(text, MOST_FONT_NAME)[1];
+  if (roles.length > MOST_FONT_ROLES) throw new Refused(`The card layout has ${roles.length} font roles; it can have at most ${MOST_FONT_ROLES}.`);
+  for (const [role, files] of roles) {
+    if (isLong(role)) throw new Refused(`A font role of the card layout has a name of more than ${MOST_FONT_NAME} characters.`);
     if (!isDict(files) || !Object.values(files).every((f) => typeof f === "string")) {
       throw new Refused(`The font role "${role}" of the card layout must name its files, `
         + 'e.g. {"regular": "Cinzel[wght].ttf"}.');
+    }
+    if (Object.values(files).some(isLong)) {
+      throw new Refused(`The font role "${role}" of the card layout names a file of more than ${MOST_FONT_NAME} characters.`);
     }
   }
   return fonts;
@@ -270,6 +303,7 @@ function checkField(field, index) {
       refuse(`"${key}" must be {"col": a column, "map": {value: colour}}.`);
     }
   }
+  if (own(field, "place") && !parsePlace(field.place)) refuse('"place" must be two or three numbers, like "50 45 100".');
   const cols = own(field, "cols");
   if (cols != null && !(Array.isArray(cols) && cols.every(isNumber))) refuse('"cols" must be a list of numbers.');
   if (cols?.some((v) => v < 0)) refuse('every number of "cols" must be 0 or more.');
@@ -610,16 +644,20 @@ export function writeDeck(deck) {
 
 /**
  * [shown, unused]: the columns the layout reads, and the others the cards have. Without a layout all are shown. The others
- * come in the order of their first use, names that are whole numbers first (an object lists such keys first).
+ * come in the order of their first use, names that are whole numbers first (an object lists such keys first). The placings
+ * of pictures are in neither list: placeColumns gives them.
  */
 export function allColumns(layout, cards) {
   const shown = layout ? layoutColumns(layout) : [];
   const found = new Set(cards.flatMap((card) => Object.keys(card)));
-  for (const column of shown) found.delete(column);
+  for (const column of [...shown, ...placeNames(layout)]) found.delete(column);
   const numbers = [...found].filter((name) => WHOLE_NAME.test(name)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
   const others = [...numbers, ...[...found].filter((name) => !WHOLE_NAME.test(name))];
   return layout ? [shown, others] : [others, []];
 }
+
+/** The columns of the cards that hold the placing of a picture, in the order of the picture columns of the layout. */
+export const placeColumns = (layout, cards) => placeNames(layout).filter((name) => cards.some((card) => Object.hasOwn(card, name)));
 
 /** The cards a run makes, as [[index, card], ...]; { ok: false, error } when there is none. `cardNumber` counts from 1. */
 export function selectCards(cards, make, cardNumber) {
@@ -682,7 +720,7 @@ function* csvRows(text, separator) {
 
 // [[place in the row, name of the column], ...] of the first line. A cell without a name is no column.
 function csvNames(header) {
-  const names = header.map((cell, i) => [i, cell.replace(CSV_NAME_EDGE, "")]).filter(([, name]) => name);
+  const names = header.map((cell, i) => [i, stripChars(cell, CSV_NAME_EDGE)]).filter(([, name]) => name);
   if (names.length > MOST_COLUMNS) {
     throw new Refused(`The sheet has ${names.length} columns; a card can have at most ${MOST_COLUMNS}.`);
   }
@@ -698,7 +736,7 @@ function csvNames(header) {
 // Refuses a text that no column would take. A cell with nothing but blanks is none: Excel writes empty ones.
 function checkCsvRow(row, number, header, places) {
   row.forEach((cell, i) => {
-    if (places.has(i) || !cell.replace(CSV_NAME_EDGE, "")) return;
+    if (places.has(i) || !stripChars(cell, CSV_NAME_EDGE)) return;
     const shown = quoted(cell);
     throw new Refused(i >= header
       ? `Row ${number} of the sheet has a text beyond its last column: "${shown}". A text that holds the separator needs quotes around it.`
@@ -735,7 +773,7 @@ export function readCsv(raw) {
 }
 
 /** Whether a column can stand in a sheet: one whose name is empty there could not be read back. */
-export const isSheetColumn = (column) => column.replace(CSV_NAME_EDGE, "") !== "";
+export const isSheetColumn = (column) => stripChars(column, CSV_NAME_EDGE) !== "";
 
 /**
  * A sheet for a spreadsheet and for readCsv: "\r\n", and a byte order mark, so that Excel reads umlauts. `separator` is a
@@ -752,7 +790,7 @@ export function writeCsv(columns, cards, separator = ",") {
 /** The name a report uses for a card, on one line: its name, title or id, else its number in the deck. */
 export function cardLabel(card, index) {
   for (const column of ["name", "title", "id"]) {
-    const text = asText(own(card, column)).replace(/[ \t\r\n]+/g, " ").replace(/^ +| +$/g, "");
+    const text = stripChars(asText(own(card, column)).replace(/[ \t\r\n]+/g, " "), " ");
     if (text) return text;
   }
   return `card ${index + 1}`;
@@ -868,7 +906,7 @@ export function addSingles(files, entries) {
 }
 
 /** The name of a picture as it is looked for: case and blanks around it do not count. */
-const plainName = (text) => text.replace(CSV_NAME_EDGE, "").toLowerCase();
+const plainName = (text) => stripChars(text, CSV_NAME_EDGE).toLowerCase();
 
 // A list of files -> its files by plain name, the first of each. Every cell and every drawing asks; a changed list is a new one.
 const indexes = new WeakMap();
@@ -1013,7 +1051,7 @@ export function matchByName(cards, column, files, nameColumn) {
   const used = new Set(cards.map((card) => slug(own(card, column))));
   let matched = 0, open = 0;
   const out = cards.map((card, at) => {
-    if (cellText(card, column).replace(CSV_NAME_EDGE, "")) return card;
+    if (stripChars(cellText(card, column), CSV_NAME_EDGE)) return card;
     const hasRoom = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS, choices = hasRoom ? names.choices(...keys[at]) : [];
     if (!choices.length) { open++; return card; }
     const i = choices.find((c) => !used.has(names.names[c])) ?? choices[0], filled = { ...card };
@@ -1028,7 +1066,7 @@ export function matchByName(cards, column, files, nameColumn) {
 /** The folders a deck needs: the picture columns of the layout, then "icons" when a cost or a text can show some. */
 export function pictureSources(layout, cards) {
   if (!layout) return [];
-  const isIcon = ([, name]) => !NO_ICON.test(name.replace(NAME_EDGE, ""));
+  const isIcon = ([, name]) => !NO_ICON.test(stripChars(name, NAME_EDGE));
   const hasIcon = (text) => text.includes("{") && [...text.matchAll(BRACES)].some(isIcon);
   const sources = pictureFields(layout).map((field) => field.takes);
   if (layout.fields.some((field) => own(field, "kind") === "icons")
@@ -1039,6 +1077,77 @@ export function pictureSources(layout, cards) {
 // The picture fields that take one column. A pattern puts a name together, and there is no folder for that.
 const pictureFields = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "picture"
   && own(field, "takes") && !field.takes.includes("["));
+
+// ---------- a picture in its box ----------
+// A placing is three numbers in percent, [across, down, zoom]. Across and down are those of `background-position` in CSS: 0
+// puts the left (top) edge of the picture on the one of the box, 100 the right (bottom) edge. At zoom 100 the picture just
+// covers the box. A card keeps it as the text "50 35 115" in the column of its picture with "_place" at the end, a layout in
+// "place" of a field.
+const heldIn = (value, low, high) => Math.min(high, Math.max(low, value));
+
+/** The placing a text holds, as [across, down, zoom] and brought into range, or null. A zoom left out is 100. */
+export function parsePlace(text) {
+  const m = typeof text === "string" ? PLACE.exec(text) : null;
+  if (!m) return null;
+  const [across, down, zoom] = m.slice(1).map((number) => Number(number ?? 100));
+  return [heldIn(across, 0, 100), heldIn(down, 0, 100), heldIn(zoom, 100, MOST_ZOOM)];
+}
+
+/** The text of a placing, in whole percent: "50 35 115". */
+export const writePlace = (place) => place.map(halfUp).join(" ");
+
+// The place columns of the picture columns of a layout, in their order, also when no card has them.
+function placeNames(layout) {
+  const read = layout ? layoutColumns(layout) : [];
+  return [...new Set(pictureFields(layout).map((field) => field.takes + PLACE_END))].filter((name) => !read.includes(name));
+}
+
+/**
+ * The column with a card's own placing of the picture of a field, or null. There is none when the field does not take one column,
+ * and when the layout reads a column of that name itself: what a card has there is a text or a picture of the card, and no
+ * placing may be written over it.
+ */
+export function placeColumn(field, layout = null) {
+  const takes = own(field, "takes") || "", name = takes + PLACE_END;
+  return !takes || takes.includes("[") || (layout && layoutColumns(layout).includes(name)) ? null : name;
+}
+
+// What a card has in a place column, as text.
+const placeText = (card, column) => (column === null ? "" : cellText(card, column));
+
+/** The placing of a field's picture on a card: the card's own, else the field's, else DEFAULT_PLACE. */
+export const placeOf = (field, card, layout = null) => parsePlace(placeText(card, placeColumn(field, layout)))
+  ?? parsePlace(own(field, "place")) ?? DEFAULT_PLACE;
+
+/** The sentence for a placing of a card that is there and cannot be read, or "". */
+export function placeProblem(field, card, layout = null) {
+  const column = placeColumn(field, layout), text = placeText(card, column);
+  return /[^ \t\r\n\u00a0]/.test(text) && !parsePlace(text)          // more than blanks
+    ? `the placing in "${quoted(column)}" cannot be read; the layout's placing is used` : "";
+}
+
+/** The part of a picture that its box shows, as [left, top, right, bottom] in pixels of the picture. */
+export function coverBox(picW, picH, boxW, boxH, [across, down, zoom]) {
+  const scale = Math.max(boxW / picW, boxH / picH) * (zoom / 100);
+  const width = Math.min(boxW / scale, picW), height = Math.min(boxH / scale, picH);
+  const left = (picW - width) * (across / 100), top = (picH - height) * (down / 100);
+  return [left, top, Math.min(left + width, picW), Math.min(top + height, picH)];
+}
+
+// How far a picture hangs over its box on both sides together: [across, down], in the units of the box.
+function overhang(zoom, picW, picH, boxW, boxH) {
+  const scale = Math.max(boxW / picW, boxH / picH) * (zoom / 100);
+  return [picW * scale - boxW, picH * scale - boxH];
+}
+
+/**
+ * The placing after the picture was dragged by `dx` and `dy`, in the units of the box. It never leaves a part of the box
+ * empty, and a side on which the picture does not hang over the box stays as it is.
+ */
+export function dragPlace([across, down, zoom], dx, dy, picW, picH, boxW, boxH) {
+  const [overX, overY] = overhang(zoom, picW, picH, boxW, boxH);
+  return [overX < 1 ? across : heldIn(across - dx / overX * 100, 0, 100), overY < 1 ? down : heldIn(down - dy / overY * 100, 0, 100), zoom];
+}
 
 // ---------- text ----------
 // measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic".
@@ -1053,7 +1162,7 @@ function markedParts(paragraph) {
       parts.push(["bold", (m[1] ?? m[3]).replace(ITALIC_IN, (_, inner) => inner)]);
     } else if (m[2] !== undefined) {
       parts.push(["italic", m[2].replace(BOLD_IN, (_, three, two) => three ?? two)]);
-    } else parts.push(["icon", m[4].replace(NAME_EDGE, "")]);
+    } else parts.push(["icon", stripChars(m[4], NAME_EDGE)]);
     at = m.index + m[0].length;
   }
   if (at < paragraph.length) parts.push(["text", paragraph.slice(at)]);
@@ -1071,7 +1180,7 @@ export function parseRuns(paragraph) {
     let at = 0;
     for (const m of text.matchAll(ICON)) {
       if (m.index > at) runs.push([kind, text.slice(at, m.index)]);
-      runs.push(["icon", m[1].replace(NAME_EDGE, "")]);
+      runs.push(["icon", stripChars(m[1], NAME_EDGE)]);
       at = m.index + m[0].length;
     }
     if (at < text.length) runs.push([kind, text.slice(at)]);
@@ -1081,7 +1190,7 @@ export function parseRuns(paragraph) {
 
 /** [{ runs, flavour }, ...]: one per line that is not empty. A paragraph that is italic as a whole is flavour text. */
 export function splitParagraphs(text) {
-  return (text || "").split(/\r\n|\r|\n/).map((line) => line.replace(BLANK_EDGE, "")).filter(Boolean)
+  return (text || "").split(/\r\n|\r|\n/).map((line) => stripChars(line, BLANK)).filter(Boolean)
     .map((line) => ({ runs: parseRuns(line), flavour: markedParts(line).every(([kind]) => kind === "italic") }));
 }
 
@@ -1104,7 +1213,7 @@ export function fitLine(text, width, startPx, measure) {
   return [px, px < startPx * 0.5];
 }
 
-const isSpace = ([kind, text]) => kind !== "icon" && text.replace(BLANK_EDGE, "") === "";
+const isSpace = ([kind, text]) => kind !== "icon" && stripChars(text, BLANK) === "";
 const endsWithSpace = ([kind, text]) => kind !== "icon" && /[ \t]$/.test(text);
 
 // Runs cut into what a line can be broken between: words with their trailing space, spaces, icons.
@@ -1115,7 +1224,7 @@ function unitsOf(runs) {
 /** The width of one unit of a line; with `ink` without its trailing space. */
 export function unitWidth([kind, text], px, measure, ink = false) {
   if (kind === "icon") return ICON_ADVANCE * px;
-  const shown = ink ? text.replace(/[ \t]+$/, "") : text;
+  const shown = ink ? stripEnd(text, BLANK) : text;
   return shown ? measure(kind, shown, px) : 0;
 }
 
@@ -1240,9 +1349,12 @@ export const PACK_FONTS = {
 
 // ---------- names and texts ----------
 const NAME_LENGTH = 80;                 // a longer text is cut to it, and only its first 1000 characters are looked at
-const trimName = (name) => name.replace(/^[. ]+|[. ]+$/g, "");
+const trimName = (name) => stripChars(name, ". ");
 
-const withoutJson = (name) => name.replace(/(\.json[. ]*)+$/i, "");               // also "x.json.json"
+function withoutJson(name) {            // also "x.json.json"
+  const inner = stripEnd(name, ". ");
+  return /\.json$/i.test(inner) ? withoutJson(inner.slice(0, -".json".length)) : name;
+}
 const cutName = (name) => trimName(name).slice(0, NAME_LENGTH).replace(/[\ud800-\udbff]$/, "");       // no half of an emoji
 const noDevice = (name) => name.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?= *(\.|$))/i, "$1_");  // Windows keeps these
 
@@ -1416,10 +1528,14 @@ export function cellKind(layout, column) {
 /** The values a column has a colour for in the layout. */
 export const choices = (layout, column) => [...new Set(mapsOf(layout, column).flatMap((map) => Object.keys(map)))];
 
-/** The places of the cards that hold the words of a search in any of their texts; all of them for an empty search. */
-export function filterCards(cards, query) {
+/**
+ * The places of the cards that hold the words of a search in any of their texts; all of them for an empty search. The columns
+ * in `skip` are not looked at.
+ */
+export function filterCards(cards, query, skip = []) {
   const wanted = strip(query).toLowerCase();
-  return cards.flatMap((card, i) => (!wanted || Object.values(card).some((v) => asText(v).toLowerCase().includes(wanted)) ? [i] : []));
+  const holds = ([column, value]) => !skip.includes(column) && asText(value).toLowerCase().includes(wanted);
+  return cards.flatMap((card, i) => (!wanted || Object.entries(card).some(holds) ? [i] : []));
 }
 
 /** A copy of the list with one card moved to another place. */
@@ -1448,7 +1564,7 @@ function shortHash(text) {
  * "b-c". `salt` is given for a folder that takes the place of another one of the same name for the same column.
  */
 export function pictureSubfolder(deckName, part, folderName, salt = "") {
-  const plain = (name) => name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const plain = (name) => stripChars(name.replace(/[^A-Za-z0-9_-]+/g, "-"), "-").slice(0, 60);
   const deck = plain(deckName);
   const first = deck && deck === deckName && !DEVICE_NAME.test(deck) ? deck : `${deck || "x"}-${shortHash(deckName)}`;
   const second = `${plain(`${part}-${folderName}`) || "x"}-${shortHash(`${part}\u0000${folderName}\u0000${salt}`)}`;
@@ -1464,6 +1580,57 @@ export function namesTwice(files) {
 
 /** The picture columns whose picture is not stretched over its box: the art of a card, not its frame. */
 export const artColumns = (layout) => [...new Set(pictureFields(layout).filter((field) => own(field, "fit") !== "fill").map((field) => field.takes))];
+
+/** The first field of each of these columns that has a place column: its box gives the shape in which the pictures are placed. */
+export const placeFields = (layout) => artColumns(layout)
+  .map((column) => pictureFields(layout).find((field) => field.takes === column && own(field, "fit") !== "fill"))
+  .filter((field) => placeColumn(field, layout) !== null);
+
+/**
+ * The placing after an arrow key: the picture goes `dx` percent to the right and `dy` down. As with the mouse, a side on which
+ * it does not hang over its box stays as it is.
+ */
+export function nudgePlace([across, down, zoom], dx, dy, ...sizes) {
+  const [overX, overY] = overhang(zoom, ...sizes);
+  return [overX < 1 ? across : heldIn(across - dx, 0, 100), overY < 1 ? down : heldIn(down - dy, 0, 100), zoom];
+}
+
+const WHEEL_NOTCH = 100;                // px
+// Of one step of `deltaMode`: a pixel, a line, a page. A browser that counts in lines sends three of them for one notch of a
+// mouse wheel, so three lines are one notch here.
+const WHEEL_PX = [1, WHEEL_NOTCH / 3, WHEEL_NOTCH];
+export const WHEEL_REST = 300;          // ms without an event until a turn of the wheel is over
+
+/**
+ * The wheel after one more event: { notches, rest, at }, with whole notches of 100 px, below 0 for a turn away from the person. It
+ * is counted by its distance, because a touchpad sends many small events. `wheel` is what the event before gave, {} for the first;
+ * its `rest` counts on until the wheel has rested or its direction turns. `now` is the time in ms.
+ */
+export function turnWheel({ rest = 0, at = -Infinity }, { deltaY, deltaMode }, now) {
+  const px = deltaY * (WHEEL_PX[deltaMode] ?? 1), sum = now - at < WHEEL_REST && rest * px >= 0 ? rest + px : px;
+  const notches = Math.trunc(sum / WHEEL_NOTCH) || 0;       // never -0
+  return { notches, rest: sum - notches * WHEEL_NOTCH, at: now };
+}
+
+/**
+ * What a card keeps in its place column when a gesture is over (a drag, a turn of the wheel, a held key, a pull of the slider), or
+ * null for no value. `before` is the text it had there when the gesture began, null when it had none; `now` is the one the gesture
+ * wrote last, and `standard` the placing without a value of its own. A picture that is where it was leaves the text it had. One
+ * that is where the layout has it leaves none, so the card follows its layout.
+ */
+export function placeAfter(before, now, standard) {
+  if (now === writePlace(parsePlace(before) ?? standard)) return before;
+  return parsePlace(now).every((value, i) => value === standard[i]) ? null : now;
+}
+
+/**
+ * The three number fields of a placing when `number` was typed into field `i`, or null when it was emptied: { numbers, place }.
+ * `place` is the text the layout keeps, "" when all three are empty. One number brings the defaults into the others.
+ */
+export function typedPlace(numbers, i, number) {
+  const typed = numbers.with(i, number), filled = typed.map((n, k) => halfUp(n ?? DEFAULT_PLACE[k]));
+  return { numbers: number === null ? typed : filled, place: typed.every((n) => n === null) ? "" : writePlace(filled) };
+}
 
 /** The column of the first text of a layout, which names a card, or null. */
 export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "text").flatMap(takesColumns)[0] ?? null;

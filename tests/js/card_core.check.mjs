@@ -523,6 +523,9 @@ t("how a cell is edited, search, moving, a blank card", () => {
   const cards = [{ name: "Cinderwing Drake" }, { name: "Tide", rules: "a drake appears" }, { name: "Lantern" }];
   assert.deepEqual(C.filterCards(cards, " DRAKE "), [0, 1]);
   assert.deepEqual(C.filterCards(cards, ""), [0, 1, 2]);
+  const placed = [{ id: "010", art_place: "50 45 100" }, { id: "011", art_place: "50 45 100" }, { id: "100" }];
+  assert.deepEqual([C.filterCards(placed, "100"), C.filterCards(placed, "100", ["art_place"])], [[0, 1, 2], [2]]);
+  assert.deepEqual([C.filterCards(placed, "10", ["art_place"]), C.filterCards(placed, "", ["art_place"])], [[0, 2], [0, 1, 2]]);
   assert.deepEqual(C.moveCard(cards, 2, 0).map((c) => c.name), ["Lantern", "Cinderwing Drake", "Tide"]);
   assert.deepEqual(C.moveCard(cards, 0, 2).map((c) => c.name), ["Tide", "Lantern", "Cinderwing Drake"]);
   assert.equal(cards[0].name, "Cinderwing Drake");                                  // the given list is not changed
@@ -693,6 +696,188 @@ t("the columns with art, and the column a card is named by", () => {
   assert.deepEqual(["creature-duel", "stat-battle", "party-quiz"].map((name) => C.nameColumn(layout(name))), ["name", "name", "category"]);
   assert.equal(C.nameColumn({ fields: [{ kind: "text", takes: "no column" }, { kind: "text", takes: "x" }] }), "no column");
   assert.equal(C.nameColumn({ fields: [{ kind: "text" }] }), null);
+});
+
+// ---------- the placing of a picture ----------
+const near = (got, want, by = 1e-9) => want.forEach((v, i) => assert.ok(Math.abs(got[i] - v) <= by, `${got} is not ${want}`));
+
+t("a placing is read and written as in Python", () => {
+  assert.deepEqual(C.DEFAULT_PLACE, [50, 45, 100]);
+  for (const c of CASES.place) assert.deepEqual(C.parsePlace(c.text), c.place, JSON.stringify(c));
+  assert.equal(C.parsePlace(undefined), null);
+  for (const text of [`5${" ".repeat(100000)}x`, `5 5${" ".repeat(100000)}x`, " ".repeat(100000), "5".repeat(100000), "5,".repeat(50000)]) {
+    const started = performance.now();
+    assert.equal(C.parsePlace(text), null);
+    assert.ok(performance.now() - started < 500);
+  }
+  assert.deepEqual(C.parsePlace(`${"9".repeat(400)} 5`), [100, 5, 100]);
+  assert.deepEqual([[50, 35.4, 115.2], [0.5, 35.5, 100], [-0.2, 0, 100]].map(C.writePlace), ["50 35 115", "1 36 100", "0 0 100"]);
+});
+
+t("the part of the picture that is shown", () => {
+  for (const c of CASES.cover_box) near(C.coverBox(...c.pic, ...c.box, c.place), c.shown);
+  let seed = 11;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;             // the same numbers in every run
+  const upTo = (most) => 1 + Math.floor(random() * most), percent = () => [0, 100, random() * 100][upTo(3) - 1];
+  for (let i = 0; i < 5000; i++) {                                                  // never outside the picture, and never empty
+    const sizes = [upTo(5000), upTo(5000), upTo(2000), upTo(2000)], place = [percent(), percent(), 100 + 2 * percent()];
+    const [left, top, right, bottom] = C.coverBox(...sizes, place);
+    assert.ok(left >= 0 && left < right && right <= sizes[0] && top >= 0 && top < bottom && bottom <= sizes[1], `${sizes} at ${place}: ${[left, top, right, bottom]}`);
+  }
+});
+
+t("a card's placing wins over the field's, and one that cannot be read has a sentence", () => {
+  const field = { kind: "picture", takes: "art", place: "10 20 150" };
+  assert.deepEqual([{ art_place: "50 35 115" }, { art_place: "" }, {}, { art_place: "nonsense" }].map((card) => C.placeOf(field, card)),
+    [[50, 35, 115], [10, 20, 150], [10, 20, 150], [10, 20, 150]]);
+  assert.deepEqual(C.placeOf({ kind: "picture", takes: "art" }, {}), C.DEFAULT_PLACE);
+  assert.deepEqual(C.placeOf({ kind: "picture", takes: "[art]" }, { art_place: "1 2", "[art]_place": "1 2" }), C.DEFAULT_PLACE);
+  assert.equal(C.placeProblem(field, { art_place: "left top" }), 'the placing in "art_place" cannot be read; the layout\'s placing is used');
+  for (const fine of [{}, { art_place: "" }, { art_place: " \u00a0\r\n" }, { art_place: "50,35" }]) assert.equal(C.placeProblem(field, fine), "");
+  assert.equal(C.placeProblem({ kind: "picture", takes: "[art]" }, { "[art]_place": "x" }), "");
+  assert.deepEqual([C.placeColumn(field), C.placeColumn({ takes: "[art]" }), C.placeColumn({})], ["art_place", null, null]);
+});
+
+t("a column that the layout reads is no place column", () => {
+  for (const c of CASES.place_of) {
+    const lay = { fields: c.fields };
+    assert.deepEqual(C.placeOf(c.fields[0], c.card, lay), c.place, JSON.stringify(c));
+    assert.equal(C.placeProblem(c.fields[0], c.card, lay), c.problem, JSON.stringify(c));
+  }
+  const art = { kind: "picture", takes: "art" };
+  assert.deepEqual([C.placeColumn(art), C.placeColumn(art, { fields: [art] })], ["art_place", "art_place"]);
+  for (const other of [{ kind: "text", takes: "art_place" }, { kind: "text", takes: "[art_place]/9" }, { kind: "shape", showIf: "art_place" }]) {
+    assert.equal(C.placeColumn(art, { fields: [other, art] }), null);
+    assert.deepEqual(C.placeFields({ fields: [art, other] }), []);                  // no button and no tab for it
+  }
+  const both = [art, { kind: "picture", takes: "art_place" }];
+  assert.deepEqual(C.placeFields({ fields: both }), [both[1]]);
+  assert.deepEqual(both.map(({ takes }) => C.cellKind({ fields: both }, takes)), ["picture", "picture"]);
+  assert.deepEqual(C.artColumns({ fields: both }), ["art", "art_place"]);           // both keep their folder, picker and thumbnail
+});
+
+t("dragging moves the picture with the mouse", () => {
+  near(C.dragPlace([50, 45, 100], -133.33, 40, 1600, 900, 400, 300), [100, 45, 100], 0.1);
+  near(C.dragPlace([50, 45, 100], 66.67, 0, 1600, 900, 400, 300), [0, 45, 100], 0.1);
+  assert.equal(C.dragPlace([50, 45, 100], 9999, 0, 1600, 900, 400, 300)[0], 0);
+  assert.deepEqual(C.dragPlace([50, 50, 100], 10, 10, 800, 600, 400, 300), [50, 50, 100]);
+  for (const c of CASES.drag_place) near(C.dragPlace(c.place, ...c.by, ...c.sizes), c.to, 1e-6);
+});
+
+t("an arrow key moves the picture by percent, on the sides on which it hangs over", () => {
+  assert.deepEqual(C.nudgePlace([50, 45, 100], 1, 1, 1600, 900, 400, 300), [49, 45, 100]);        // to the right: more of its left side
+  assert.deepEqual(C.nudgePlace([50, 45, 100], -10, -10, 900, 1600, 400, 300), [50, 55, 100]);
+  assert.deepEqual(C.nudgePlace([50, 45, 200], -1, 10, 1600, 900, 400, 300), [51, 35, 200]);
+  assert.deepEqual(C.nudgePlace([95, 5, 200], -10, 10, 1600, 900, 400, 300), [100, 0, 200]);
+  assert.deepEqual(C.nudgePlace([50, 45, 100], 10, 10, 800, 600, 400, 300), [50, 45, 100]);
+});
+
+t("the columns of the placings are not listed and go into the sheet", () => {
+  for (const c of CASES.place_columns) {
+    const lay = c.fields && { fields: c.fields };
+    assert.deepEqual(C.allColumns(lay, c.cards), [c.shown, c.unused], JSON.stringify(c));
+    assert.deepEqual(C.placeColumns(lay, c.cards), c.place, JSON.stringify(c));
+  }
+});
+
+t("the placing of a field is read with the layout and written again", () => {
+  for (const place of ["50 45 100", "10,20", "", null]) {
+    const lay = C.readLayout(layoutWith({ kind: "picture", takes: "art", place })).layout;
+    assert.equal(lay.fields[1].place, place);
+    assert.equal(JSON.parse(C.writeLayout(lay)).fields[1].place, place);
+  }
+});
+
+t("the fields whose picture can be placed: the first cover one of each column", () => {
+  const fill = { kind: "picture", takes: "art", fit: "fill" }, first = { kind: "picture", takes: "art", box: [0, 0, 1, 1] };
+  const fields = [fill, { kind: "text", takes: "art" }, first, { kind: "picture", takes: "back" }, { ...first }, { kind: "picture", takes: "[id]" }];
+  assert.deepEqual(C.placeFields({ fields }).map((field) => fields.indexOf(field)), [2, 3]);
+  assert.deepEqual(C.placeFields(layout("creature-duel")).map((field) => field.takes), ["art"]);
+  assert.deepEqual([C.placeFields(layout("party-quiz")), C.placeFields(null)], [[], []]);
+});
+
+t("the wheel is counted by its distance", () => {
+  // events as [deltaY, ms after the one before, deltaMode]
+  const turned = (...events) => {
+    let wheel = {}, now = 5000;
+    return events.map(([deltaY, wait = 10, deltaMode = 0]) => { wheel = C.turnWheel(wheel, { deltaY, deltaMode }, now += wait); return wheel.notches; });
+  };
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  assert.deepEqual(turned([-100], [-100], [100], [250], [50]), [-1, -1, 1, 2, 1]);          // a mouse: one notch an event, and what is left counts on
+  assert.deepEqual([sum(turned(...Array(60).fill([-4]))), sum(turned(...Array(60).fill([4])))], [-2, 2]);        // a touchpad: 240 px
+  assert.deepEqual(turned([60], [-60], [-60]), [0, 0, -1]);                                 // the direction turns: nothing is left of the first
+  assert.deepEqual([turned([60], [60, 299]), turned([60], [60, 300])], [[0, 1], [0, 0]]);   // a rest ends the turn
+  assert.deepEqual(turned([3, 10, 1], [3, 10, 1], [-3, 10, 1]), [1, 1, -1]);                // three lines are one notch of a mouse wheel
+  assert.deepEqual(turned([1, 10, 1], [1, 10, 1], [1, 10, 1], [1, 10, 1]), [0, 0, 1, 0]);   // and single lines add up to it
+  assert.deepEqual(turned([-1, 10, 2]), [-1]);                                              // a page
+  assert.deepEqual(turned([0], [99], [1]), [0, 0, 1]);
+});
+
+t("what a card keeps of a gesture", () => {
+  const standard = [50, 45, 100];                           // what it would have without a value of its own
+  for (const [before, now, left] of [
+    [null, "50 45 100", null], [null, "77 45 100", "77 45 100"],                  // away and back; away
+    ["", "50 45 100", ""], ["nonsense", "50 45 100", "nonsense"],                 // these count as none, and stay as they were
+    ["50 45 100", "50 45 100", "50 45 100"], ["10 20 150", "10 20 150", "10 20 150"], ["10,20,150", "10 20 150", "10,20,150"], ["10.4 20", "10 20 100", "10.4 20"],
+    ["10 20 150", "50 45 100", null],                                             // where the layout has it: the card follows it again
+    ["10 20 150", "50 45 101", "50 45 101"], ["", "1 2 100", "1 2 100"], ["nonsense", "1 2 100", "1 2 100"],
+  ]) assert.equal(C.placeAfter(before, now, standard), left, `${before} -> ${now}`);
+  assert.equal(C.placeAfter("1 2 100", "51 45 100", [50.5, 45, 100]), "51 45 100");         // not exactly the layout's
+  assert.equal(C.placeAfter(null, "51 45 100", [50.5, 45, 100]), null);                     // but it began there
+});
+
+t("the three number fields of a placing", () => {
+  const none = [null, null, null], typed = (numbers, i, number) => { const got = C.typedPlace(numbers, i, number); return [got.numbers, got.place]; };
+  assert.deepEqual(typed(none, 0, 30), [[30, 45, 100], "30 45 100"]);                       // one filled fills the others
+  assert.deepEqual(typed(none, 2, 150.4), [[50, 45, 150], "50 45 150"]);
+  assert.deepEqual(typed(none, 0, 0), [[0, 45, 100], "0 45 100"]);                          // 0 is a number
+  assert.deepEqual(typed([30, 20, 150], 1, null), [[30, null, 150], "30 45 150"]);          // one emptied counts as the default
+  assert.deepEqual(typed([30, null, null], 0, null), [none, ""]);                           // all empty: the field has none
+  assert.deepEqual(typed([30, null, 150], 2, 200), [[30, 45, 200], "30 45 200"]);
+  const numbers = [1, 2, 100];
+  C.typedPlace(numbers, 0, 9);
+  assert.deepEqual(numbers, [1, 2, 100]);                                                   // the given list is not changed
+});
+
+// ---------- long runs ----------
+t("a long run of blanks inside a text takes no time", () => {
+  const run = (char, count = 100000) => `5${char.repeat(count)}x`, EM = "\u2003", NBSP = "\u00a0", half = (kind, text) => text.length;
+  const files = [{ name: "drake.png", size: 1, modified: 1 }], sizes = (name) => ({ format: "itl-card-sizes", sizes: [{ name, width_mm: 50, height_mm: 50 }] });
+  const slowest = {
+    strip: () => C.strip(run(EM)),
+    "strip, blanks at the ends": () => C.strip(`${run(EM)}${EM.repeat(100000)}`),
+    "readDeck, a value": () => C.readDeck(JSON.stringify([{ name: "Strike", rules: run(EM) }])),
+    "readDeck, around the cards": () => C.readDeck(`{"cards":[]${run(EM)}}`),
+    "readCsv, a name": () => C.readCsv(`${run(" ")},b\r\nx,y`),
+    "readCsv, a cell without a name": () => C.readCsv(`name,\r\nx,"${run("\n")}"`),
+    findPicture: () => C.findPicture(files, run(NBSP)),
+    matchByName: () => C.matchByName([{ id: "1", art: run(" ") }], "art", files, null),
+    pictureSources: () => C.pictureSources({ fields: [] }, [{ a: `{${run(" ")}}` }]),
+    pictureSubfolder: () => C.pictureSubfolder(run("-"), "art", run("-")),
+    parseColour: () => C.parseColour(run(EM)),
+    parseFill: () => C.parseFill(run(EM)),
+    readSizes: () => C.readSizes(JSON.stringify(sizes(run(EM)))),
+    fieldShown: () => C.fieldShown({ showIf: "a" }, { a: run(EM) }),
+    isSheetColumn: () => C.isSheetColumn(run("\t")),
+    "splitParagraphs, stars": () => C.splitParagraphs("5" + "**a ".repeat(1000)),                // as much as a field shows
+    "splitParagraphs, blanks": () => C.splitParagraphs(run(" ", 4000)),
+    unitWidth: () => C.unitWidth(["text", run(" ", 4000)], 10, half, true),
+    "splitParagraphs, more than is shown": () => C.splitParagraphs(run(" ")),                   // 4,000 were quick enough before too
+    "unitWidth, more than is shown": () => C.unitWidth(["text", run(" ")], 10, half, true),
+  };
+  for (const [name, call] of Object.entries(slowest)) {
+    const started = performance.now();
+    call();
+    const took = performance.now() - started;
+    assert.ok(took < 1000, `${name} took ${Math.round(took)} ms`);
+  }
+});
+
+t("what is taken off the ends of a text", () => {
+  for (const char of "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u200a\u2028\u2029\u202f\u205f\u3000") assert.equal(C.strip(`${char}a${char}b${char}`), `a${char}b`);
+  for (const char of "\ufeff\u200b\u180e\x1b!") assert.equal(C.strip(`${char}a${char}`), `${char}a${char}`);            // trim() takes the first of them
+  assert.deepEqual([C.stripChars(" -a- ", "-"), C.stripChars("--a-b--", "-"), C.stripChars("---", "-"), C.stripChars("", " ")], [" -a- ", "a-b", "", ""]);
+  assert.deepEqual([C.stripEnd("  a \t", " \t"), C.stripEnd(" \t", " \t"), C.stripEnd("a\n ", " \t"), C.stripEnd("", " ")], ["  a", "", "a\n", ""]);
 });
 
 console.log(`\n${n} checks passed`);

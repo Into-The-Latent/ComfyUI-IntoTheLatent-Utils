@@ -13,7 +13,6 @@ import * as C from "./card_core.js";
 import { assetUrl, el, fontFamily, injectStyle, missingFont } from "./card_ui.js";
 
 // These are the constants of nodes/card_draw.py.
-const COVER_POINT = "50% 45%";          // which part of a picture stays when it is cut to its box
 const BLOCK_PAD = 0.022;                // the space around a text block, as a part of the card width
 const LINE_PAD = 0.22;                  // the space beside a single line, as a part of its box height ...
 const LINE_PAD_MOST = 0.12;             // ... and at most this part of its box width
@@ -54,6 +53,15 @@ export const samplePictures = {
   },
   iconUrl: (name) => (C.SAMPLE_NAMES.icons.includes(name) ? assetUrl(`samples/icons/${name}.png`) : null),
 };
+
+/**
+ * Let a picture that covers its box (`object-fit: cover`) show the part that coverBox of web/js/card_core.js gives for a
+ * placing. The element around it has to hide what a zoom pushes out.
+ */
+export function placeImage(img, [across, down, zoom]) {
+  const point = `${across}% ${down}%`;
+  Object.assign(img.style, { objectPosition: point, transformOrigin: point, transform: zoom === 100 ? "" : `scale(${zoom / 100})` });
+}
 
 // ---------- measuring ----------
 let stage = null, ruler = null, pen = null;
@@ -280,7 +288,7 @@ class Draft {
       }
       block.append(p);
       return C.wordGroups(paragraph.runs).map((group) => {
-        const [kind, last] = group.at(-1), space = kind === "icon" ? "" : /[ \t]*$/.exec(last)[0];
+        const [kind, last] = group.at(-1), space = kind === "icon" ? "" : last.slice(C.stripEnd(last, " \t").length);
         const box = el("span", "itl-card-together");
         const inked = space ? [...group.slice(0, -1), [kind, last.slice(0, last.length - space.length)]] : group;
         box.append(...inked.filter(([, t]) => t).map((unit) => this.unit(unit, role, f.weight)));
@@ -369,8 +377,9 @@ class Draft {
       none.style.fontSize = this.px(Math.min(24, h * 0.3));
       root.append(none);
     } else {
-      const img = this.place(this.image(url, fill ? "fill" : "cover"), 0, 0, w, h);
-      img.style.objectPosition = COVER_POINT;
+      const img = this.place(this.image(url, fill ? "fill" : "cover"), 0, 0, w, h), problem = fill ? "" : C.placeProblem(f, this.card, this.layout);
+      if (problem) this.warn("picture", problem);
+      if (!fill) placeImage(img, C.placeOf(f, this.card, this.layout));
       root.append(img);
     }
     const line = f.lineW ?? 1.5;

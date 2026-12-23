@@ -15,7 +15,6 @@ from . import card_core as core
 
 CARDS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web", "cards"))
 
-COVER_POINT = (0.5, 0.45)           # which part of a picture stays when it is cut to its box: across, down
 BLOCK_PAD = 0.022                   # the space around a text block, as a part of the card width
 LINE_PAD = 0.22                     # the space beside a single line, as a part of its box height ...
 LINE_PAD_MOST = 0.12                # ... and at most this part of its box width, so a narrow box keeps room for its text
@@ -498,10 +497,11 @@ class _Card:
         if fill:
             shown = picture.resize((w, h), Image.LANCZOS)
         else:
-            scale = max(w / picture.width, h / picture.height)
-            part_w, part_h = min(w / scale, picture.width), min(h / scale, picture.height)
-            left, top = (picture.width - part_w) * COVER_POINT[0], (picture.height - part_h) * COVER_POINT[1]
-            shown = picture.resize((w, h), Image.LANCZOS, box=(left, top, left + part_w, top + part_h))
+            problem = core.place_problem(field, self.card, self.layout)
+            if problem:
+                self.warn("picture", problem)
+            part = core.cover_box(*picture.size, w, h, core.place_of(field, self.card, self.layout))
+            shown = picture.resize((w, h), Image.LANCZOS, box=part)
         line_w = _number(field, "lineW", 1.5)
         if not field.get("line") or not line_w:
             return shown, 0

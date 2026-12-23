@@ -515,9 +515,49 @@ DEFAULT_PLACE = (50.0, 45.0, 100.0)
 def parse_place(text) -> tuple[float, float, float] | None  # (across %, down %, zoom %)
 def write_place(place) -> str                               # "50 35 115"
 def cover_box(pic_w, pic_h, box_w, box_h, place) -> tuple[float, float, float, float]   # the part of the picture shown
-def place_of(field: dict, card: dict) -> tuple[float, float, float]                      # the card's value, else the field's
+def place_of(field: dict, card: dict, layout: dict | None = None) -> tuple[float, float, float]   # the card's value, else the field's
+def place_problem(field: dict, card: dict, layout: dict | None = None) -> str   # the warning for a placing that cannot be read, or ""
+def place_column(field: dict, layout: dict | None = None) -> str | None        # "<column>_place", or None when the layout reads that column itself
 def drag_place(place, dx, dy, pic_w, pic_h, box_w, box_h) -> tuple[float, float, float]
+def place_columns(layout: dict, cards: list[dict]) -> list[str]    # the "<picture column>_place" columns the cards have
+# zoom is 100 to 300; a field may have "place", read by read_layout; all_columns leaves the place columns out.
+# Hand the layout to place_of, place_problem and place_column: without it a column the layout reads itself is taken for a placing.
 ```
+```js
+// web/js/card_core.js: stripChars(text, chars) and stripEnd(text, chars) take characters off the ends of a text by walking in;
+//   strip(text) is Python's strip(). NAME_EDGE, BLANK and CSV_NAME_EDGE are lists of characters now, not patterns.
+//   Also: placeFields(layout), nudgePlace, turnWheel(wheel, event, now), placeAfter(before, now, standard), typedPlace,
+//   filterCards(cards, query, skip = []), MOST_ZOOM
+// web/js/card_draw.js: placeImage(img, place) sets the CSS of a placed picture, for the draft and the panel
+// DeckEditor: canPlace, openPlacing(card, anchor, wanted), placeAll(card, field, layout, anchor), seenPicture(card, column),
+//   openPanel(anchor, content, width, onClose)
+```
+
+**What the build and the review of plan 11 settled** (merged 2026-12-23):
+
+- **No pattern with `X+$` or `^X+|X+$` on a text that comes from a file.** A browser tries such a pattern at every place of
+  a long run, so the time grows with its square: a deck with one text of 100,000 blanks froze the page for 18 s, in code of
+  plans 02 to 05. Ends are trimmed with `stripChars` and `stripEnd` in JavaScript and with `str.strip(chars)` in Python. The
+  check "a long run of blanks inside a text takes no time" in both test files is where a new reader is added. A pattern with
+  blanks on both sides of something has the same fault (`[ \t]*,[ \t]*`); the reader of a placing shows how to avoid it.
+- **Everything a layout names has a length:** a font role and the name of a font file at most 200 characters, at most 50
+  roles.
+- **A placing** is three numbers as text, across and down from 0 to 100 and zoom from 100 to 300, kept in the card's column
+  `<picture column>_place` and as `place` of a field. With none, a card is drawn exactly as before (50 45 100).
+- **A column the layout reads itself is never taken for a placing,** whatever it is called.
+- **The finished card and the page show the same part:** `cover_box` in Python, and in the page `object-position` with a
+  `scale` about the same point. They were within 1.3 px of each other for the panel and 3.9 px for the small draft.
+- **A gesture is one step of undo, and one that changes nothing leaves nothing:** a drag, a turn of the wheel, a held key or
+  a pull of the slider writes with the reason `"typing"` and tells ComfyUI once at its end; when it ends where it began, the
+  text of before is put back and nothing is told.
+- **The wheel is counted by distance** (100 px a notch, three lines a notch), because a touchpad sends many small events.
+- **Only the first pointer drags.**
+- **The search does not look into hidden columns.**
+- **Known and left:** Python takes up to about one second per card for a text built to be slow (4,000 characters of `**a `
+  repeated): the pattern for marks of plan 01 is at fault, and a run can be stopped between two cards. The Layout node's
+  sample card follows a drag after a rest of 150 ms. With `art` and `art_place` both as picture columns, the small picture
+  above "Place" is `art` while the panel places `art_place`. The panel's page code has no automated test beyond
+  `turnWheel`, `placeAfter` and `typedPlace`. A real touchpad, a touchscreen and a real Firefox were not tried.
 
 ### Plan 12
 ```js

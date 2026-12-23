@@ -843,7 +843,15 @@ class LayoutEditor {
       }
     }
     if (is("statbar")) row("Label", textInput("label", "The word in front of the bar"));
-    if (is("picture")) row("Fit", select("fit", Object.entries(FIT_WORDS), field.fit === "fill" ? "fill" : "cover"));
+    if (is("picture")) {
+      const fit = select("fit", Object.entries(FIT_WORDS), field.fit === "fill" ? "fill" : "cover");
+      const placing = [el("span", "", "Placing"), four(...this.placeInputs(field).map(([words, input]) => labelled(words, input)))];
+      const showPlacing = () => { for (const part of placing) part.hidden = field.fit === "fill"; };             // a stretched picture has none
+      fit.addEventListener("change", showPlacing);
+      showPlacing();
+      row("Fit", fit);
+      rows.push(...placing);
+    }
     // A typed place is held on the card, a typed size is taken as it is, up to twice the card.
     const partOf = (mm, i) => C.mmToBox([mm, mm, mm, mm], layout)[i];
     const setBox = (box) => this.edit(() => { field.box = box; }, "typing");
@@ -870,6 +878,42 @@ class LayoutEditor {
     row("", four(this.button("Duplicate", "A copy of this field beside it", () => this.copyField()),
       this.button("Remove this field", "", () => this.removeField())));
     this.settings.replaceChildren(...rows);
+  }
+
+  /**
+   * The three numbers of a field's placing, as [[word, numberField], ...]. They are all empty while the field has none; one number
+   * brings the defaults into the others, and when the last one is emptied the field has none again.
+   */
+  placeInputs(field) {
+    const read = () => C.parsePlace(field.place) ?? [null, null, null];
+    let numbers = read();
+    const setPlace = (place) => this.edit(() => { if (place) field.place = place; else delete field.place; }, "typing");
+    const showOthers = (i) => inputs.forEach(([, input], k) => { if (k !== i) input.show(); });
+    const input = (word, title, low, high, i) => {
+      const box = this.numberInput(title, {
+        read: () => numbers[i], format: (number) => (number === null ? "" : String(number)),
+        parse: (text) => (/^[ \t\u00a0]*$/.test(text) ? NaN : C.parseNumber(text)),            // NaN: emptied, which is allowed
+        allowed: (number) => Number.isNaN(number) || (number >= low && number <= high),
+        take: (number) => {
+          const typed = C.typedPlace(numbers, i, Number.isNaN(number) ? null : number);
+          numbers = typed.numbers;
+          setPlace(typed.place);
+          showOthers(i);
+        },
+        held: () => field.place, putBack: (place) => { setPlace(place); numbers = read(); showOthers(i); },
+      });
+      box.el.placeholder = C.DEFAULT_PLACE[i];
+      box.el.addEventListener("change", () => { if (!box.el.classList.contains("bad")) box.show(); });          // the whole percent that is kept
+      box.show();
+      return [word, box];
+    };
+    const where = "0 to 100 %, as background-position in CSS. Empty: ", standard = C.DEFAULT_PLACE;
+    const inputs = [
+      input("across", `The part of the picture its box shows: 0 is the left end, 100 the right end. ${where}${standard[0]}`, 0, 100, 0),
+      input("down", `0 is the top of the picture, 100 its bottom. ${where}${standard[1]}`, 0, 100, 1),
+      input("zoom", `100 to ${C.MOST_ZOOM} %; at 100 the picture just covers its box. Empty: ${standard[2]}`, 100, C.MOST_ZOOM, 2),
+    ];
+    return inputs;
   }
 
   // ----- dragging a box, or the handle at its corner -----
