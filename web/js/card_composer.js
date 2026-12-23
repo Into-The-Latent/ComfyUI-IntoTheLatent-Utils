@@ -27,7 +27,7 @@ const BAR_HEIGHT = 30;
 const LIST_HEIGHT = 170;            // of the lines of the report, at most: a longer list scrolls
 const LINE_HEIGHT = 27;             // of the report before the first run
 const LEAST_WIDTH = 100;            // a node that was just built has none yet, and a line of one letter a row is very high
-const EDGE = 14;                    // what the old node design leaves free around a part of the page
+export const EDGE = 14;             // what the old node design leaves free around a part of the page
 const MOST_LINES = 300;             // that are built at once
 const PREVIEW = "$$canvas-image-preview";       // ComfyUI's own widget with the made pictures
 
@@ -47,6 +47,77 @@ injectStyle("itl-card-composer-style", `
   .itl-card-report-end{padding:0 6px;overflow-wrap:anywhere}
 `);
 
+// ---------- what a part of the page needs that stands under the pictures of a run (also used by web/js/card_print.js) ----------
+/** A list that scrolls, for the lines of a report. */
+export function scrollingList() {
+  const list = el("div", "itl-card-report-list");
+  // ComfyUI's new node design leaves the wheel to an element with this mark that holds the focus. In the old one the list scrolls
+  // first, and the canvas zooms where the list is at its end.
+  list.dataset.captureWheel = "true";
+  list.tabIndex = -1;
+  list.addEventListener("pointerdown", (e) => { if (!e.target.closest("button,a")) list.focus({ preventScroll: true }); });
+  list.addEventListener("wheel", (e) => {
+    const { scrollTop, clientHeight, scrollHeight } = list;
+    if (!e.ctrlKey && (e.deltaY < 0 ? scrollTop > 0 : e.deltaY > 0 && scrollTop + clientHeight < scrollHeight - 1)) e.stopPropagation();
+  }, { passive: true });
+  return list;
+}
+
+/** The support bar as the first thing on a node. */
+export function addSupportBar(node) {
+  const { el: barEl } = supportBar(node);
+  addWheelPassthrough(barEl);
+  addMiddleClickPan(barEl);
+  const bar = node.addDOMWidget("card_support", "bar", barEl, {
+    serialize: false, getMinHeight: () => BAR_HEIGHT, getMaxHeight: () => BAR_HEIGHT,
+  });
+  node.widgets.splice(node.widgets.indexOf(bar), 1);
+  node.widgets.unshift(bar);
+}
+
+/** Put a part of the page on a node, as its last widget and as high as `inner`, the one thing in `root`. `height` is that of the start. */
+export function addFittingWidget(node, name, root, inner, height) {
+  addWheelPassthrough(root);
+  addMiddleClickPan(root);
+  const widget = node.addDOMWidget(name, "report", root, {          // the height is never 0: the widget would then take all the room there is
+    serialize: false, getMinHeight: () => height + EDGE, getMaxHeight: () => height + EDGE,
+  });
+  widget.serialize = false;                     // a workflow keeps no empty value for it, which an input added later would get
+  const watch = new ResizeObserver(() => {
+    const { offsetWidth: width, offsetHeight: now } = inner;
+    if (width < LEAST_WIDTH || !now || now === height) return;
+    height = now;
+    node.setDirtyCanvas?.(true, true);          // a node without the room for it grows when it is drawn
+  });
+  watch.observe(inner);
+  chainCallback(node, "onRemoved", () => watch.disconnect());
+  return widget;
+}
+
+/**
+ * Hear of every run of a node. ComfyUI does not always call node.onExecuted for a run that was over at once, but the message is
+ * there. The ids of a subgraph are others, so there it is left to onExecuted.
+ */
+export function onRunOf(node, take) {
+  const onRun = ({ detail }) => {
+    const isMine = isRoot(node.graph) && String(detail?.node) === String(node.id) && (detail.workflow_id ?? flowOf(node)) === flowOf(node);
+    if (isMine) take(detail.output);
+  };
+  app.api.addEventListener("executed", onRun);
+  chainCallback(node, "onRemoved", () => app.api.removeEventListener("executed", onRun));
+}
+
+/**
+ * ComfyUI puts its preview behind the last widget when the first pictures are there; `mine` goes under it. In the new node design the
+ * preview is no widget and has its place under all of them.
+ */
+export function keepUnderPreview(node, mine) {
+  const { widgets } = node, at = widgets?.indexOf(mine) ?? -1;
+  if (at < 0 || widgets.findIndex((w) => w.name === PREVIEW) < at) return;
+  widgets.push(...widgets.splice(at, 1));
+  node.setDirtyCanvas?.(true, true);
+}
+
 const reports = memory();
 
 /** The report of a run as an object, or null for anything else. */
@@ -62,20 +133,11 @@ class ReportList {
     Object.assign(this, { node, last: null, lines: [], isWhole: false });
     this.root = el("div", "itl-card-report");
     this.inner = el("div", "itl-card-report-in");
-    this.list = el("div", "itl-card-report-list");
+    this.list = scrollingList();
     this.gone = el("div", "itl-card-report-note");          // what a click on a line has to say
     this.end = el("div", "itl-card-report-end");
     this.inner.append(this.list, this.gone, this.end);
     this.root.append(this.inner);
-    // ComfyUI's new node design leaves the wheel to an element with this mark that holds the focus. In the old one the list scrolls
-    // first, and the canvas zooms where the list is at its end.
-    this.list.dataset.captureWheel = "true";
-    this.list.tabIndex = -1;
-    this.list.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) this.list.focus({ preventScroll: true }); });
-    this.list.addEventListener("wheel", (e) => {
-      const { scrollTop, clientHeight, scrollHeight } = this.list;
-      if (!e.ctrlKey && (e.deltaY < 0 ? scrollTop > 0 : e.deltaY > 0 && scrollTop + clientHeight < scrollHeight - 1)) e.stopPropagation();
-    }, { passive: true });
     this.draw();
   }
 
@@ -136,41 +198,10 @@ app.registerExtension({
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       const node = this;
-      const { el: barEl } = supportBar(node);
-      addWheelPassthrough(barEl);
-      addMiddleClickPan(barEl);
-      const bar = node.addDOMWidget("card_support", "bar", barEl, {
-        serialize: false, getMinHeight: () => BAR_HEIGHT, getMaxHeight: () => BAR_HEIGHT,
-      });
-      node.widgets.splice(node.widgets.indexOf(bar), 1);
-      node.widgets.unshift(bar);
-
+      addSupportBar(node);
       const report = node._cardReport = new ReportList(node);
-      addWheelPassthrough(report.root);
-      addMiddleClickPan(report.root);
-      let height = LINE_HEIGHT;                 // never 0: the widget would then take all the room there is
-      node._cardReportWidget = node.addDOMWidget("card_report", "report", report.root, {
-        serialize: false, getMinHeight: () => height + EDGE, getMaxHeight: () => height + EDGE,
-      });
-      node._cardReportWidget.serialize = false;     // a workflow keeps no empty value for it, which an input added later would get
-      const watch = new ResizeObserver(() => {
-        const { offsetWidth: width, offsetHeight: now } = report.inner;
-        if (width < LEAST_WIDTH || !now || now === height) return;
-        height = now;
-        node.setDirtyCanvas?.(true, true);      // a node without the room for it grows when it is drawn
-      });
-      watch.observe(report.inner);
-      // ComfyUI does not always call node.onExecuted for a run that was over at once, but the message is there. The ids of a
-      // subgraph are others, so there it is left to onExecuted.
-      const onRun = ({ detail }) => {
-        const isMine = isRoot(node.graph) && String(detail?.node) === String(node.id) && (detail.workflow_id ?? flowOf(node)) === flowOf(node);
-        if (isMine) report.takeRun(detail.output);
-      };
-      app.api.addEventListener("executed", onRun);
-      chainCallback(node, "onRemoved", () => {
-        app.api.removeEventListener("executed", onRun);
-        watch.disconnect();
-      });
+      node._cardReportWidget = addFittingWidget(node, "card_report", report.root, report.inner, LINE_HEIGHT);
+      onRunOf(node, (output) => report.takeRun(output));
 
       // Only a new node: a loaded or pasted one keeps its saved size.
       requestAnimationFrame(() => {
@@ -190,13 +221,6 @@ app.registerExtension({
       deckbuilderOf(this)?._cardRedraw?.();         // a picture wired into art or frame is one that no card has to have
     });
 
-    // ComfyUI puts its preview behind the last widget when the first pictures are there; the report goes under it. In the new node design
-    // the preview is no widget and has its place under all of them.
-    chainCallback(nodeType.prototype, "onDrawBackground", function () {
-      const { widgets, _cardReportWidget: mine } = this, at = widgets?.indexOf(mine) ?? -1;
-      if (at < 0 || widgets.findIndex((w) => w.name === PREVIEW) < at) return;
-      widgets.push(...widgets.splice(at, 1));
-      this.setDirtyCanvas?.(true, true);
-    });
+    chainCallback(nodeType.prototype, "onDrawBackground", function () { keepUnderPreview(this, this._cardReportWidget); });
   },
 });

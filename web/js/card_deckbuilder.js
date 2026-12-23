@@ -236,16 +236,23 @@ export function upstreamLayoutNode(node) {
 /** The layout object of the ITL Card Layout wired into "layout", or null: none is wired, or it cannot be read now. */
 export const upstreamLayout = (node) => upstreamLayoutNode(node)?._cardLayout ?? null;
 
-/** The Deckbuilder wired into "deck" of an ITL Card Composer, also through reroutes, or null. */
-export function deckbuilderOf(composer) {
-  let source = sourceOf(composer, "deck");
+/** The node of a type that is wired into an input, also through reroutes, or null. */
+function sourceOfType(node, inputName, id) {
+  let source = sourceOf(node, inputName);
   const seen = new Set();
-  while (source && !isOfType(source, NODE_ID) && !seen.has(source)) {
+  while (source && !isOfType(source, id) && !seen.has(source)) {
     seen.add(source);
     source = /reroute/i.test(source.type) && source.inputs?.length === 1 ? sourceOf(source, source.inputs[0].name) : null;
   }
-  return isOfType(source, NODE_ID) ? source : null;
+  return isOfType(source, id) ? source : null;
 }
+
+/** The Deckbuilder wired into "deck" of an ITL Card Composer or an ITL Card Print Sheet, also through reroutes, or null. */
+export const deckbuilderOf = (node) => sourceOfType(node, "deck", NODE_ID);
+
+/** The nodes wired into an ITL Card Print Sheet, also through reroutes: { layoutNode, deckNode, composer }, each of them or null. */
+export const sheetSources = (node) => ({ layoutNode: sourceOfType(node, "layout", LAYOUT_ID), deckNode: deckbuilderOf(node),
+  composer: sourceOfType(node, "cards", COMPOSER_ID) });
 
 /**
  * The Deckbuilders that count an ITL Card Composer among those that make their deck (composersBehind): the deck may come through other
@@ -313,22 +320,22 @@ function serverNames(node, { resting = false } = {}) {
   return names;
 }
 
-/** Whether a Composer sits only in subgraphs that are muted or bypassed: it is there, but no run reaches it. */
-const isAsleep = (composer) => !serverNames(composer).length && serverNames(composer, { resting: true }).length > 0;
+/** Whether a node sits only in subgraphs that are muted or bypassed: it is there, but no run reaches it. */
+export const isAsleep = (node) => !serverNames(node).length && serverNames(node, { resting: true }).length > 0;
 
-let making = Promise.resolve();         // one "Make this card" after the other: each sets widgets and puts them back
+let making = Promise.resolve();         // one such run after the other: each sets widgets and puts them back
 
 /**
- * Queue one run of some Composers for one card of their deck. For that run their widgets `make` and `card_number` give other
- * values to ComfyUI than they hold: the workflow itself does not change, so there is nothing in it to undo or to save, and
- * the next Run makes all cards again. Gives "made", or why it was not: "refused" by the server, or "busy", when ComfyUI was
- * still sending another run. Then this one waits in ComfyUI's line and cannot be taken out of it; the values are put back
- * before its turn, or the other run would get them too, so it makes what the Composer's own widgets say.
+ * Queue one run of some nodes and of what they need, for the other buttons of the card nodes than ComfyUI's Run. For that run the
+ * widgets named in `wanted` give the values there to ComfyUI, not the ones they hold ("Make this card" sets `make` and `card_number` of
+ * the Composers): the workflow itself does not change, so there is nothing in it to undo or to save. There must be one such widget, or
+ * "busy" cannot be told from "refused"; it may be given the value it has. Gives "made", or why it was not: "refused" by the server, or
+ * "busy", when ComfyUI was still sending another run. Then this one waits in ComfyUI's line and cannot be taken out of it; the values are
+ * put back before its turn, or the other run would get them too, so it makes what the nodes' own widgets say.
  */
-function makeCard(composers, cardNumber) {
+export function runAlone(nodes, wanted) {
   const run = async () => {
-    const wanted = { make: C.MAKE[1], card_number: cardNumber };
-    const set = composers.flatMap((n) => n.widgets.filter((w) => Object.hasOwn(wanted, w.name)))
+    const set = nodes.flatMap((n) => n.widgets.filter((w) => Object.hasOwn(wanted, w.name)))
       .map((widget) => ({ widget, serializeValue: widget.serializeValue, afterQueued: widget.afterQueued }));
     let isAsked = false;                                    // whether ComfyUI has read a value for this run
     const putBack = () => { for (const { widget, ...before } of set.splice(0)) Object.assign(widget, before); };
@@ -338,7 +345,7 @@ function makeCard(composers, cardNumber) {
       widget.afterQueued = function (...args) { putBack(); return afterQueued?.apply(this, args); };
     }
     // By name, ComfyUI runs only what these nodes need; without a name for each of them the whole workflow runs.
-    const names = composers.map(serverNames);
+    const names = nodes.map((n) => serverNames(n));
     try {
       const answer = await app.queuePrompt(0, 1, names.every((some) => some.length) ? names.flat() : undefined);
       if (answer !== false) return "made";
@@ -372,7 +379,7 @@ const checks = memory();
 const wires = memory();                 // of a Composer: { links, wired }, what its last run said was wired, and the wires it had then
 
 /** Tell ComfyUI that one change is complete: it keeps a step of undo now. One that cannot be told does so when it likes. */
-function keepStep() {
+export function keepStep() {
   const { canvas } = app;
   if (typeof canvas?.emitBeforeChange !== "function" || typeof canvas.emitAfterChange !== "function") return;
   canvas.emitBeforeChange();
@@ -856,7 +863,7 @@ class DeckEditor {
     const leftOut = composers.length < behind.length ? " A Composer that takes make or card_number through a wire was left out." : "";
     this.status.say(`Card ${number} is being made.${leftOut}`);
     try {
-      const outcome = await makeCard(composers, number);
+      const outcome = await runAlone(composers, { make: C.MAKE[1], card_number: number });
       if (outcome === "busy") {
         this.status.say("ComfyUI was still sending another run, so this press was put in line behind it and makes what the Composer "
           + `itself is set to: all cards, unless you changed that. Press again for card ${number} alone.${leftOut}`, "warn");
