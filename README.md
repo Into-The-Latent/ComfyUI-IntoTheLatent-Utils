@@ -1031,7 +1031,7 @@ together are too large for the memory, it holds only the first; the files are co
 
 | Kind | For |
 |---|---|
-| `short marks at the page edge` | Scissors or a cutter: a short line outside the cards for every cut. They end where the printer cannot print any more; when there is little room they come out shorter, and the node says so. |
+| `short marks at the page edge` | Scissors or a cutter: a short line outside the cards for every cut. They end where the printer cannot print any more; when there is little room they come out shorter, and the node says so when one is under a millimetre or left out. |
 | `a cross at every card corner` | Cutting card by card. |
 | `lines across the page` | A ruler and a knife: thin lines from edge to edge, seen in the gaps and the margins. |
 | `none` | |

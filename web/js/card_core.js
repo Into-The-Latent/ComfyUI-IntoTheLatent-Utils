@@ -1255,6 +1255,8 @@ export function cutMarks(grid, cardW, cardH, kind, lengthMm, widthMm, margin, bl
 }
 
 /** Whether a mark at the page edge has less room than its length, on any side. */
+const SAID_MARK = 1;                    // mm: a mark at the page edge that is shorter than this is worth a word
+
 export function shortMarks(grid, lengthMm, margin, bleed = 0) {
   const length = printNumber("mark_length_mm", lengthMm);
   return edgeRooms(grid, margin, bleed).some(([from, to]) => to - from < length - 1e-9);
@@ -1263,9 +1265,12 @@ export function shortMarks(grid, lengthMm, margin, bleed = 0) {
 /** What a person should know about the cut marks of a page, or "". */
 export function marksNote(grid, kind, lengthMm, margin, bleed = 0) {
   const length = printNumber("mark_length_mm", lengthMm);
-  if (kind === MARK_KINDS[0] && shortMarks(grid, length, margin, bleed)) {
-    return `The cut marks at the page edge are shorter than ${inMm(length)} mm: there is no more room between the cards and the `
-      + "edge the printer can print. A smaller gap gives them room.";
+  // Shorter than asked is the usual case and can be seen (poker cards on A4 leave 1.25 mm at the sides): a word only when a mark is
+  // shorter than a millimetre, or left out.
+  const least = Math.min(length, SAID_MARK);
+  if (kind === MARK_KINDS[0] && edgeRooms(grid, margin, bleed).some(([from, to]) => to - from < least - 1e-9)) {
+    return `Cut marks at the page edge are shorter than ${inMm(least)} mm or left out: there is no more room between the cards and `
+      + "the edge the printer can print. A smaller gap gives them room.";
   }
   if (kind === MARK_KINDS[1] && bleed >= length) return `The bleed of the cards covers the crosses: only a mark length above ${inMm(bleed)} mm shows.`;
   return "";

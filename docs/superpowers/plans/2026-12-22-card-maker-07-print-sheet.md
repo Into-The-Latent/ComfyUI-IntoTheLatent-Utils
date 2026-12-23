@@ -111,6 +111,8 @@ Written on 2026-12-23, after plan 06 was merged (`5d22817`), from the code as it
 
 **19. What the builder settled, and stays:** the marks of cards with bleed stand 0.5 mm outside the bleed (`cut_marks` and `short_marks` take `bleed` as an optional last argument); `grid_note` lies in `nodes/card_core.py` with a twin, because the sketch needs it; a page that would hold over 20,000 cards, a single page above `MAX_GB` and a bleed above 25 mm are refused with a sentence; `validate_inputs` lets numbers out of range through to be held; `[deck]` works in the file's own name and a typed `.pdf` or `.png` is taken off; with more pictures than the deck has cards each picture is printed once; marks are drawn on back pages too; the sketch looks every 300 ms at the values and the wired nodes, because no event tells it of their changes; the small picture of the wired back beside the pages is left out.
 
+**20. The note about short marks is said only when a mark at the page edge is under a millimetre or left out** (`marks_note`; this changes the note of point 2). Reason: with the settings a new node has, poker cards on A4 with a gap of 3, the marks at the sides are 1.25 mm long, and the node showed a yellow note from the first moment. Shorter than asked is the usual case and can be seen in the sketch and on the page. `short_marks` still says whether a mark is shorter than asked.
+
 ### Review Focus, added
 
 6. A mark that leaves the page, lies on a card, or lies in the edge the printer cannot print. Task 1.

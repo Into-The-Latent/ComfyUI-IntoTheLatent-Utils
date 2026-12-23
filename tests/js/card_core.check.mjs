@@ -1603,8 +1603,11 @@ t("the cut marks", () => {
     assert.equal(C.shortMarks(g, length, margin, bleed), short);
   }
   const g = poker(3, 5), [edge, cross, , none] = C.MARK_KINDS;
-  assert.equal(C.marksNote(g, edge, 3, 5), "The cut marks at the page edge are shorter than 3 mm: there is no more room between the cards and the "
-    + "edge the printer can print. A smaller gap gives them room.");
+  assert.equal(C.shortMarks(g, 3, 5), true);
+  assert.equal(C.marksNote(g, edge, 3, 5), "");                                          // 1.25 mm at the sides: shorter than asked, and no word
+  assert.equal(C.marksNote(poker(4, 5), edge, 3, 5), "Cut marks at the page edge are shorter than 1 mm or left out: there is no more room between the cards and "
+    + "the edge the printer can print. A smaller gap gives them room.");
+  assert.match(C.marksNote(poker(4, 5), edge, 0.5, 5), /^Cut marks at the page edge are shorter than 0\.5 mm or left out/);
   assert.deepEqual([C.marksNote(g, edge, 1, 5), C.marksNote(g, cross, 3, 5), C.marksNote(g, none, 3, 5), C.marksNote(g, cross, 4, 5, 3)], ["", "", "", ""]);
   assert.match(C.marksNote(g, cross, 3, 5, 3), /above 3 mm/);
   const lay = { size: { bleed_mm: 2.54 } };

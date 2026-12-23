@@ -1070,8 +1070,10 @@ def test_no_mark_at_the_page_edge_lies_on_a_card_or_where_the_printer_cannot_pri
 
 def test_the_notes_of_the_sheet():
     g = C.print_grid(*A4_POKER, 3, 5)
-    note = C.marks_note(g, C.MARK_KINDS[0], 3, 5)
-    assert note.startswith("The cut marks at the page edge are shorter than 3 mm") and "A smaller gap" in note
+    assert C.short_marks(g, 3, 5) and C.marks_note(g, C.MARK_KINDS[0], 3, 5) == ""        # 1.25 mm at the sides: shorter than asked, and no word
+    note = C.marks_note(C.print_grid(*A4_POKER, 4, 5), C.MARK_KINDS[0], 3, 5)                # a gap of 4 leaves 0.25 mm: the marks at the sides are left out
+    assert note.startswith("Cut marks at the page edge are shorter than 1 mm or left out") and "A smaller gap" in note
+    assert C.marks_note(C.print_grid(*A4_POKER, 4, 5), C.MARK_KINDS[0], 0.5, 5).startswith("Cut marks at the page edge are shorter than 0.5 mm")
     assert C.marks_note(g, C.MARK_KINDS[0], 1, 5) == C.marks_note(g, C.MARK_KINDS[1], 3, 5) == C.marks_note(g, C.MARK_KINDS[3], 3, 5) == ""
     assert "above 3 mm" in C.marks_note(g, C.MARK_KINDS[1], 3, 5, bleed=3) and C.marks_note(g, C.MARK_KINDS[1], 4, 5, bleed=3) == ""
     lay = {"size": {"bleed_mm": 2.54}}

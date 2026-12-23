@@ -1242,6 +1242,9 @@ def cut_marks(grid, card_w, card_h, kind, length, width, margin, bleed=0):
     return []
 
 
+_SAID_MARK = 1.0            # mm: a mark at the page edge that is shorter than this is worth a word
+
+
 def short_marks(grid, length, margin, bleed=0):
     """Whether a mark at the page edge has less room than its length, on any side."""
     length = print_number("mark_length_mm", length)
@@ -1251,9 +1254,12 @@ def short_marks(grid, length, margin, bleed=0):
 def marks_note(grid, kind, length, margin, bleed=0):
     """What a person should know about the cut marks of a page, or ""."""
     length = print_number("mark_length_mm", length)
-    if kind == MARK_KINDS[0] and short_marks(grid, length, margin, bleed):
-        return (f"The cut marks at the page edge are shorter than {length:g} mm: there is no more room between the cards and the "
-                "edge the printer can print. A smaller gap gives them room.")
+    # Shorter than asked is the usual case and can be seen (poker cards on A4 leave 1.25 mm at the sides): a word only when a mark
+    # is shorter than a millimetre, or left out.
+    least = min(length, _SAID_MARK)
+    if kind == MARK_KINDS[0] and any(end - start < least - 1e-9 for start, end in _edge_rooms(grid, margin, bleed)):
+        return (f"Cut marks at the page edge are shorter than {least:g} mm or left out: there is no more room between the cards and "
+                "the edge the printer can print. A smaller gap gives them room.")
     if kind == MARK_KINDS[1] and bleed >= length:
         return f"The bleed of the cards covers the crosses: only a mark length above {bleed:g} mm shows."
     return ""
