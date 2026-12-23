@@ -1493,13 +1493,21 @@ class DeckEditor {
   }
 
   /**
-   * A blank that is typed right behind the stars which open marked words goes in front of them (typedBlank of the core): inside them
-   * the card would read no mark. "Deal", Ctrl+B and " 3 damage" is typed like that. All other typing is the browser's.
+   * The keys that would break a mark while they are typed, in a box whose text is read for marks: a blank right behind opening stars
+   * (it goes in front of them), Enter inside marked words (they end in front of the break and begin again behind it), in a list
+   * a `|` (the same, for the first part of a row), and Backspace or Delete in a pair of stars that is still empty (the pair goes).
+   * The core says what to write in place of the key; all other typing is the browser's.
    */
-  typeBlank(e, box) {
-    if (this.isTyping || e.inputType !== "insertText" || e.isComposing || typeof e.data !== "string" || box.selectionStart !== box.selectionEnd) return;
-    const blank = (text, start) => C.typedBlank(text, start, e.data) ?? { text, start, end: start, refused: true };
-    const at = box.selectionStart, result = box.itlCell.marks === "list" ? C.changeFirstPart(blank, box.value, at, at) : blank(box.value, at);
+  typing(e, box) {
+    if (this.isTyping || e.isComposing) return;
+    const { inputType: type, data } = e, isList = box.itlCell.marks === "list";
+    const change = type === "insertLineBreak" || type === "insertParagraph" ? C.typedBreak
+      : type === "insertText" && data === "|" && isList ? (text, start, end) => C.typedBreak(text, start, end, data)
+        : type === "insertText" && typeof data === "string" ? (text, start, end) => C.typedBlank(text, start, end, data)
+          : type === "deleteContentBackward" || type === "deleteContentForward" ? C.deletedPair : null;
+    if (!change) return;
+    const orNot = (text, start, end) => change(text, start, end) ?? { text, start, end, refused: true };
+    const chosen = [box.selectionStart, box.selectionEnd], result = isList ? C.changeFirstPart(orNot, box.value, ...chosen) : orNot(box.value, ...chosen);
     if (result.refused || result.text.length > C.MOST_VALUE) return;
     e.preventDefault();
     this.isTyping = true;                                   // what applyToBox writes is typing too, and is not looked at again
@@ -1826,7 +1834,7 @@ class DeckEditor {
     input.addEventListener("change", keepStep);
     if (marks) {                          // a text box that is one only for its line break has none, and no helpers
       input.itlCell = { card, name, marks };
-      if (marks !== "icons") input.addEventListener("beforeinput", (e) => this.typeBlank(e, input));
+      if (marks !== "icons") input.addEventListener("beforeinput", (e) => this.typing(e, input));
       input.addEventListener("focus", () => { this.lastBox = input; this.help(input); });
       input.addEventListener("click", () => this.help(input));
       input.addEventListener("keyup", () => { if (this.helper?.names) this.help(input); });

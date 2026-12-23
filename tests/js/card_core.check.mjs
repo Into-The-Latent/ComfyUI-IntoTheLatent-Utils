@@ -908,6 +908,13 @@ t("bold and italic go on and come off, as the card draws them", () => {
     ["**a***b *", 8, 8, "*", "**a***b* ", 9, 9], ["** a***b*", 4, 4, "**", " **a***b*", 6, 6], ["**a****", 6, 6, "*", "**a**", 5, 5],       // beside the marks of other words
     ["**Q *i* **", 8, 8, "**", "**Q *i*** ", 10, 10], ["*Q **b** *", 9, 9, "*", "*Q **b*** ", 10, 10],       // marked words in it: the outer mark wins
     ["**Q **x **", 8, 8, "**", "**Q **x** ", 10, 10],                              // of two pairs the nearest one
+    // The other key: a pair of the other mark, or words that have it, end there, and the press counts behind them.
+    ["****", 2, 2, "*", "**", 1, 1], ["**", 1, 1, "**", "****", 2, 2], ["*a* **", 5, 5, "**", "*a* ****", 6, 6],          // an empty pair becomes the other one
+    ["**Swift. **", 9, 9, "*", "**Swift.** **", 12, 12], ["*Calm *", 6, 6, "**", "*Calm* ****", 9, 9],
+    ["**a**", 3, 3, "*", "**a****", 6, 6], ["**Swift.**", 8, 8, "*", "**Swift.****", 11, 11], ["***two***", 6, 6, "*", "***two*****", 10, 10],
+    // A brace that nothing closes is a letter.
+    ["pay {ti", 7, 7, "**", "pay {ti****", 9, 9], ["{ a", 1, 1, "*", "{** a", 2, 2], ["a {b c", 6, 6, "**", "a {b c****", 8, 8],
+    ["a {b {c}", 5, 5, "**", "a {b ****{c}", 7, 7],                                 // the brace behind the cursor is the one of another icon
     ["*a ** b *", 8, 8, "*", "*a ** b* ", 9, 9],                                   // the third place that is tried: the two before it are stars of the text
     ["** *y **", 6, 6, "**", "** *y ******", 8, 8],                                // no pair: "*y" between the stars would not be bold. A new one is written
     // Words that stand right against marks further on: until a letter is typed, the new stars are read together with those.
@@ -927,10 +934,13 @@ t("marks that would be read otherwise are not written", () => {
     ["*The sky.*", 10, 10, "**", "touching"], ["**a**", 0, 0, "*", "touching"], ["**Swift.** When", 2, 7, "*", "touching"],       // italic right beside bold
     ["{x*y} *b*", 9, 9, "**", "touching"],                                          // neither has one in the name of an icon
     ["2*3\n*a*", 7, 7, "**", "touching"],                                           // the star of another line has no part in it
-    ["**a**", 3, 3, "*", "inside"], ["*The sky.*", 5, 5, "**", "inside"], ["***two***", 4, 4, "*", "inside"], ["****", 2, 2, "*", "stars"],       // a word is never both
-    ["***", 2, 2, "**", "stars"], ["***", 1, 1, "**", "stars"], ["*a* **", 5, 5, "**", "stars"],                // a letter typed there would make marks of the stars
+    ["*The sky.*", 5, 5, "**", "inside"], ["***two***", 4, 4, "*", "inside"], ["**Swift. x**", 9, 9, "*", "inside"],       // a word is never both
+    ["*Calm*", 5, 5, "**", "touching"],                                             // italic ends there, and bold cannot follow it without a blank
+    ["***", 2, 2, "**", "stars"], ["***", 1, 1, "**", "stars"],                     // a letter typed there would make marks of the stars
+    // A star of the text is named only when it is the reason: with a letter in its place these would be refused as well.
+    ["2 * 3 *b*", 9, 9, "**", "touching"], ["2*3 **Swift.** When", 6, 11, "*", "touching"], ["2*3 *The sky.*", 9, 9, "**", "inside"],
     ["***twoQ *** words", 8, 8, "**", "stars"], ["*****", 3, 3, "**", "stars"], ["**two ***", 6, 6, "**", "stars"],       // three stars are no pair of two
-    ["\u00e9*}{a*}", 1, 4, "**", "icon"], ["{}", 1, 1, "*", "icon"], ["pay {ti", 7, 7, "**", "icon"], ["{ a", 1, 1, "*", "icon"]]) {       // letters would become an icon
+    ["\u00e9*}{a*}", 1, 4, "**", "icon"], ["{}", 1, 1, "*", "icon"], ["{ }", 1, 1, "**", "icon"], ["a { } d", 3, 3, "*", "icon"]]) {       // letters would become an icon
     assert.deepEqual(C.toggleMarks(text, start, end, mark), { text, start, end, refused: true, why }, `${text} ${start} ${end} ${mark}`);
   }
   // Without its two stars, "**a  b**" would be bold.
@@ -952,16 +962,52 @@ t("a blank typed right behind opening stars goes in front of them", () => {
     ["**Swift**", 2, " **Swift**", 3], ["***two***", 3, " ***two***", 4], ["a*b*", 2, "a *b*", 3], ["**a****", 6, "**a** **", 7],          // words that have a mark
     ["***a* b**", 2, " ***a* b**", 3],                                             // not between the two stars of bold, though one star stands on each side
     ["****Gain +**2**", 2, " ****Gain +**2**", 3], ["t****odamage.**a**to*b c*", 3, "t ****odamage.**a**to*b c*", 4]]) {      // a pair that is read with marks further on
-    assert.deepEqual(C.typedBlank(text, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
+    assert.deepEqual(C.typedBlank(text, at, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
   }
-  assert.deepEqual(C.typedBlank("****", 2, "\u00a0"), { text: "\u00a0****", start: 3, end: 3 });
+  assert.deepEqual(C.typedBlank("****", 2, 2, "\u00a0"), { text: "\u00a0****", start: 3, end: 3 });
+  assert.deepEqual(C.typedBlank("a**b**", 3, 4), { text: "a ****", start: 4, end: 4 });                // typed over the chosen bold word
+  assert.equal(C.typedBlank("a b", 0, 1), null);
   for (const [text, at, blank] of [["*T**he*", 3], ["**Swi****ft**", 7],          // words end there and begin again: a blank is right between them
     ["a * b", 3], ["2 **", 4], ["**a**", 5], ["*a*", 3], ["******", 4], ["******", 3], ["**a*", 3], ["{a*", 3], ["", 0], ["*", 1], ["ab", 1],
     ["**a****b**", 5], ["**a*** *", 6],                                            // between two stretches, and behind a star of the text
     ["*a*****", 5],                                                                // three stars in front and two behind are no pair
     ["****", 2, "a"], ["****", 2, ""], ["****", 2, "  "], [`${"a".repeat(C.MOST_SHOWN)}****`, C.MOST_SHOWN + 2]]) {
-    assert.equal(C.typedBlank(text, at, blank), null, `${JSON.stringify(text.slice(0, 20))} ${at}`);
+    assert.equal(C.typedBlank(text, at, at, blank), null, `${JSON.stringify(text.slice(0, 20))} ${at}`);
   }
+});
+
+t("a line break typed inside marks ends them in front of it, and begins them again behind it", () => {
+  for (const [text, at, after, cursor] of [
+    ["**Swift.**", 8, "**Swift.**\n", 11], ["*The sky.*", 9, "*The sky.*\n", 11],                       // at the end of the words: the mark ends with the line
+    ["**Swift. **", 9, "**Swift.** \n", 12], ["Deal** 3**", 8, "Deal **3**\n", 11], ["****", 2, "\n", 1],      // a pair that waited for its words
+    ["**Swift.When**", 8, "**Swift.**\n**When**", 13],                                                  // in the middle: the cursor stands in the second half
+    ["**Swift. When**", 8, "**Swift.**\n **When**", 11], ["**Swift. When**", 9, "**Swift.** \n**When**", 14],       // the blanks beside the break are outside
+    ["*The sky.*", 1, "\n*The sky.*", 2], ["***two words***", 6, "***two***\n ***words***", 10],
+    ["x\n**Swift. When**\ny", 10, "x\n**Swift.**\n **When**\ny", 13], ["{a} **b {c} d**", 11, "{a} **b {c}**\n **d**", 14],
+  ]) assert.deepEqual(C.typedBreak(text, at, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
+  // The browser's own line break: outside marks, over chosen words, in braces, and where the two halves would not be read as before.
+  for (const [text, start, end] of [["plain text", 5, 5], ["a **b** c", 9, 9], ["a **b** c", 2, 2], ["a **b** c", 7, 7], ["a **b** c", 0, 0], ["**Sw", 4, 4],
+    ["**Swift.**", 4, 8], ["{a} **b {c} d**", 9, 9], ["**a *b c* d**", 6, 6], ["2 * 3", 3, 3], ["", 0, 0],
+    [`${"a".repeat(C.MOST_SHOWN)} **b c**`, C.MOST_SHOWN + 4, C.MOST_SHOWN + 4]]) {                    // a line longer than a card shows is not read
+    assert.equal(C.typedBreak(text, start, end), null, `${JSON.stringify(text.slice(0, 20))} ${start}`);
+  }
+  // In a list, a `|` ends the first part of a row: the words behind it are read for no mark, and lose theirs.
+  const bar = (text, start, end) => C.typedBreak(text, start, end, "|") ?? { text, start, end, refused: true };
+  for (const [text, at, after, cursor] of [["**Root Grip **", 12, "**Root Grip** |", 15], ["**Root Grip**", 11, "**Root Grip**|", 14],
+    ["**Root Grip**", 6, "**Root**| Grip", 9], ["**Root *x* Grip**", 7, "**Root** |x Grip", 10], ["one\n*a b*", 6, "one\n*a*| b", 8]]) {
+    const result = C.changeFirstPart(bar, text, at, at);
+    assert.deepEqual([result.text, result.start, result.refused], [after, cursor, undefined], text);
+  }
+  for (const [text, at] of [["Root", 4], ["a | **b **", 8], ["**a** b", 7]]) assert.equal(C.changeFirstPart(bar, text, at, at).refused, true, text);
+});
+
+t("Backspace in a pair that nothing was typed into takes the pair", () => {
+  for (const [text, at, after, cursor] of [["****", 2, "", 0], ["**", 1, "", 0], ["a****b", 3, "ab", 1], ["x\n**\ny", 3, "x\n\ny", 2],
+    ["*T**he*", 3, "*The*", 2], ["****Gain +**2**", 2, "Gain +**2**", 0]]) {
+    assert.deepEqual(C.deletedPair(text, at, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
+  }
+  for (const [text, start, end] of [["**a**", 2, 2], ["**a**", 3, 3], ["a **b*", 3, 3], ["***", 1, 1], ["** **", 3, 3], ["**a****b**", 5, 5], ["****", 2, 3], ["ab", 1, 1],
+    ["******", 3, 3], ["", 0, 0]]) assert.equal(C.deletedPair(text, start, end), null, `${JSON.stringify(text)} ${start}`);
 });
 
 t("a press, typed words, a press, typed words: the card draws what was meant, wherever a blank is typed", () => {
@@ -973,10 +1019,10 @@ t("a press, typed words, a press, typed words: the card draws what was meant, wh
     : [...run].filter((char) => !isBlank(char)).map((char) => [char, kind === "text" ? "plain" : kind]))), ["\n", ""]]);
   const without = (list, chars) => list.filter(([char]) => !chars.includes(char)), kindsOf = (list, chars) => list.filter(([char]) => chars.includes(char)).map(([, kind]) => kind);
   const letters = (list) => list.map(([char]) => char).join("");
-  // Typing as the page does it: a blank goes through typedBlank first.
+  // Typing as the page does it: a blank and a line break are asked for first.
   const type = ([text, at], words) => {
     for (const char of words) {
-      const moved = isBlank(char) ? C.typedBlank(text, at, char) : null;
+      const moved = isBlank(char) ? C.typedBlank(text, at, at, char) : char === "\n" ? C.typedBreak(text, at, at) : null;
       [text, at] = moved ? [moved.text, moved.start] : [text.slice(0, at) + char + text.slice(at), at + 1];
     }
     return [text, at];
@@ -995,11 +1041,15 @@ t("a press, typed words, a press, typed words: the card draws what was meant, wh
       for (const [mark, style] of Object.entries(styles)) {
         const first = C.toggleMarks(base, at, at, mark), about = JSON.stringify([base, at, mark]);
         if (first.refused) {              // only where the two styles would touch, or the cursor stands in words of the other one
-          assert.ok(here !== style && first.why === (here === "plain" ? "touching" : "inside"), about);
+          assert.ok(here !== style && (first.why === "touching" || (first.why === "inside" && here !== "plain")), about);
           counts.refused++;
           continue;
         }
-        const typedAs = here === style ? "plain" : style;
+        // At the end of words of the other style these end, and the new mark begins: what is typed after it is plain.
+        const typedAs = here === style ? "plain" : style, afterAs = here === "plain" || here === style ? here : "plain";
+        // A line break behind the typed word: no star on the card, the word as meant, and all words that were there as they were.
+        const broken = drawn(type([first.text, first.start], "Q\nJ")[0]);
+        assert.ok(!kindsOf(broken, "*").length && kindsOf(broken, "Q")[0] === typedAs && String(without(broken, "QJ\n")) === String(without(before, "\n")), `${about} Enter`);
         for (const typed of ["Q", "Q J", " Q", "Q ", " Q ", "Q. "]) {
           const [text, cursor] = type([first.text, first.start], typed), second = C.toggleMarks(text, cursor, cursor, mark);
           for (const after of ["Z", " Z", "Z "]) {
@@ -1009,7 +1059,7 @@ t("a press, typed words, a press, typed words: the card draws what was meant, wh
             const end = drawn(type([second.text, second.start], after)[0]);
             assert.equal(letters(without(end, "QJZ.*")), letters(without(before, ".")), told);                 // no letter is lost, whatever is typed
             const isRight = !kindsOf(end, "*").length && String(without(end, "QJZ.")) === String(without(before, "."))
-              && kindsOf(end, "QJ").every((kind) => kind === typedAs) && kindsOf(end, "Z").every((kind) => kind === here);
+              && kindsOf(end, "QJ").every((kind) => kind === typedAs) && kindsOf(end, "Z").every((kind) => kind === afterAs);
             assert.ok(isRight || isOdd, told);
             counts[isRight ? "right" : "odd"]++;
           }
@@ -1110,7 +1160,7 @@ t("a list takes marks and icons only in the first part of a row", () => {
   }
   for (const change of [bold, tide, C.toggleFlavour]) assert.deepEqual(C.changeFirstPart(change, row, 10, 22), { text: row, start: 10, end: 22, refused: true, why: "list" });
   // A blank typed behind stars: in the first part they open a mark, in the next one they are letters.
-  const blank = (text, start) => C.typedBlank(text, start) ?? { text, start, end: start, refused: true };
+  const blank = (text, start) => C.typedBlank(text, start, start) ?? { text, start, end: start, refused: true };
   assert.deepEqual(C.changeFirstPart(blank, "**** | ****", 2, 2), { text: " **** | ****", start: 3, end: 3 });
   assert.equal(C.changeFirstPart(blank, "**** | ****", 9, 9).refused, true);
 });

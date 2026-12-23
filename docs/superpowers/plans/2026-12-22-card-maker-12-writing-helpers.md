@@ -455,3 +455,94 @@ A blank typed in front of the closing stars is not moved: more bold words can fo
 - Ctrl+B with the focus in a dropdown of a card is ComfyUI's key. Only text fields claim it.
 
 **Known and left:** for a cost whose layout puts braces around the column itself, the small icons show nothing. With 4,000 characters of `**a ` in a box, a typed key takes about a second, because the draft looks for the text size at every key (plan 04 names it). The buttons act on `mousedown`, so a screen reader's click does not press them. A real Firefox, a real input method for Chinese or Japanese and a touchscreen were not tried.
+
+### Task 7: Fixes from the second review
+
+Added on 2026-12-23. A fresh review of the whole fix round (`631d72c..54c32a0`) found the text functions sound again: no letter changed or lost in 400,000 random presses, Python's reader and JavaScript's agree on 264,103 lines the functions wrote, a blank moved in front of the stars is one step of Ctrl+Z, and the page still writes when `execCommand` is refused. It found one everyday use that leaves stars on the card, and six smaller points. All are decided and built in the same branch. Where this task differs from Tasks 5 and 6, this task counts.
+
+**Files:** `web/js/card_core.js` (`finishPair`, `pressedAt`, `restyled`, `typedBlank`, `typedBreak`, `deletedPair`, `inBraces`), `web/js/card_deckbuilder.js` (`typing`, in place of `typeBlank`), `tests/js/card_core.check.mjs`, `README.md`.
+
+| Found | Decided |
+|---|---|
+| **Enter while bold, italic or flavour text is on** left `**Swift.` and `When.**` on two lines, both with their stars; the key then made it worse | A line break typed inside marks ends them in front of it (`typedBreak`) |
+| **In a list, a `|` typed while bold is on** left `**Root Grip`, `Ember`, `40**` on the card | The same function, with `|` |
+| **B, then I** in a pair that is still empty said "The stars in this text ...", though no star was typed | The pair of the other mark ends there, and the press counts behind it |
+| **Backspace in an empty pair** left three stars that the key did not take away | Backspace or Delete there takes the pair (`deletedPair`) |
+| **A star of the text anywhere in the line** was named as the reason, though the press would be refused without it as well | The press is asked again with letters in place of such stars |
+| **One `{` that nothing closes** refused B and I for the rest of the line | Refused only between braces, that is, when a `}` follows |
+| **A blank typed over the one chosen bold word** left `** **` | `typedBlank` takes the chosen words away first |
+
+#### What is typed (the page asks in `beforeinput`, for a box whose text is read for marks)
+
+Each function gets `(text, start, end)` and gives `{ text, start, end }` to write in place of the key, or null when the key is the browser's. In a list they go through `changeFirstPart`, so they hold in the first part of a row only.
+
+- **`typedBreak(text, start, end, typed = "\n")`**, for Enter, and with `typed = "|"` for a `|` in a list.
+  - With the cursor inside words that have a mark, or at one of their inner ends: the words in front of the break keep the mark and the words behind it get it anew, each with the blanks beside the break outside. With words behind it the cursor stands in them, behind their opening stars, when no blank is between; so typing goes on in the mark. With no words behind it the mark ends with the line.
+  - With the cursor in front of the closing stars of a pair that waits for its words: the pair is finished in front of the break (`finishPair`), or goes when it is empty.
+  - Behind a `|` the card reads no marks: there the words lose theirs, and of marks inside them only what is drawn is left.
+  - Null (the browser's own break) outside marks, with words chosen, between braces, on a line of more than 4,000 characters, and when the two halves would not be read as before (a break inside italic words that stand in bold ones).
+- **`typedBlank(text, start, end, blank)`** as in Task 6, with the chosen words taken away first.
+- **`deletedPair(text, start, end)`**, for Backspace and Delete with nothing chosen: with a star on each side of the cursor that are a pair with nothing in it (as `finishPair` judges it), the pair goes.
+
+| Text | Cursor | Key | Result | Cursor after |
+|---|---|---|---|---|
+| `**Swift.**` | 8 | Enter | `**Swift.**`, break | 11 |
+| `**Swift. **` | 9 | Enter | `**Swift.** `, break | 12 |
+| `****` | 2 | Enter | break | 1 |
+| `**Swift.When**` | 8 | Enter | `**Swift.**`, break, `**When**` | 13 |
+| `**Swift. When**` | 8 | Enter | `**Swift.**`, break, ` **When**` | 11 |
+| `**Swift. When**` | 9 | Enter | `**Swift.** `, break, `**When**` | 14 |
+| `**a *b c* d**` | 6 | Enter | the browser's | |
+| `**Root Grip **` | 12 | `\|` in a list | `**Root Grip** \|` | 15 |
+| `**Root Grip**` | 6 | `\|` in a list | `**Root**\| Grip` | 9 |
+| `**Root *x* Grip**` | 7 | `\|` in a list | `**Root** \|x Grip` | 10 |
+| `****` | 2 | Backspace | empty | 0 |
+| `a****b` | 3 | Backspace | `ab` | 1 |
+| `*T**he*` | 3 | Backspace | `*The*` | 2 |
+| `**a**` | 2 | Backspace | the browser's | |
+| `a**b**`, "b" chosen | 3 to 4 | a blank | `a ****` | 4 |
+
+#### The press with nothing chosen: the other key, the reason, the braces
+
+Rule 1 of Task 6 is the function `finishPair(line, read, at, mark)` now, used by the press, by Enter and by Backspace. Between rule 1 and rule 2 of Task 6 there is a new one:
+
+- **A pair of the other mark, or words that have it, end right behind the cursor: they end there, and the press counts behind them.** An empty pair of the other mark so becomes one of this mark; a pair with words is finished and the new one begun behind its blanks; at the inner end of words of the other style the cursor steps out and the pair is written there, if the reader takes it. In the middle of words of the other style the press is refused with `why: "inside"`, as before.
+- **`why`:** a refusal that would be "stars" is asked again with a letter in place of every star that is drawn as a star. Refused there too, it has that reason; else it is "stars".
+- **Braces:** a press is refused with `why: "icon"` only when the cursor stands between braces: a `{` in front of it on the line with no `}` between, and a `}` behind it before the next `{`.
+
+| Text | Cursor | Mark | Result | Cursor after |
+|---|---|---|---|---|
+| `****` | 2 | `*` | `**` | 1 |
+| `**` | 1 | `**` | `****` | 2 |
+| `**Swift. **` | 9 | `*` | `**Swift.** **` | 12 |
+| `**a**` | 3 | `*` | `**a****` | 6 (Task 6 refused it) |
+| `*Calm*` | 5 | `**` | refused, `why: "touching"` | |
+| `**Swift. x**` | 9 | `*` | refused, `why: "inside"` | |
+| `2 * 3 *b*` | 9 | `**` | refused, `why: "touching"` (was "stars") | |
+| `pay {ti` | 7 | `**` | `pay {ti****` | 9 (Task 6 refused it) |
+| `a {b {c}` | 5 | `**` | `a {b ****{c}` | 7 |
+| `{}` | 1 | `*` | refused, `why: "icon"` | |
+
+#### Checks and numbers
+
+- `tests/js/card_core.check.mjs` has 96 checks. New: "a line break typed inside marks ends them in front of it, and begins them again behind it" and "Backspace in a pair that nothing was typed into takes the pair". The check of the typing sequences types Enter as well: at every place of the cursor in the nine texts, a press, a word, Enter and a word leave no star on the card.
+- Twenty-seven changes that break the new code were tried one at a time; 23 are noticed by a check. The four that are not are second guards (in `typedBreak` the test for braces and each of the two readings alone, in `deletedPair` the length of what was taken away).
+- All tests on the last commit: `python -m pytest -q` 860 passed, 8 skipped; the eight JavaScript checks pass; inside ComfyUI 25 passed.
+- In the browser, without a window, with typed keys, in both node designs, no error in the console: `card12-fixes\mine3.py` (every case of the table "Found" above, Ctrl+Z after Enter, a cost and a plain line untouched), and again `mine1.py`, `mine2.py`, `g1.py`, `g3.py`.
+- The times that Part D of Task 5 asked for (the builder's, medians, all cards built; the reviewer measured about 210 ms and 1.8 to 2.1 s for the last column):
+
+  | Cards | | before the helpers | first build | now |
+  |---|---|---|---|---|
+  | 200 | a change that is not typing | 205 ms | 305 ms | 227 ms |
+  | 200 | a typed key | 55 ms | 58 ms | 56 ms |
+  | 2,000 | a change that is not typing | 1,827 ms | 2,911 ms | 2,088 ms |
+  | 2,000 | a typed key | 107 ms | 142 ms | 114 ms |
+
+#### Known and left, on top of Task 6
+
+- With an input method that composes (Chinese, Japanese, many phone keyboards) a blank or a line break is the browser's, so the stars can stay broken until the next press of the key.
+- Pasted text is the browser's: ` 3 damage` pasted into a new pair gives `Deal** 3 damage**`; the next press of B repairs it.
+- After Ctrl+Z of a line break that was written inside marks, the browser marks the blank it put back.
+- A line break inside italic words that stand in bold ones, which the buttons never write, is the browser's and leaves stars.
+- No check in the repo runs `web/js/card_deckbuilder.js`; the page is checked by the browser scripts of each task, which are not in the repo.
+- A real Firefox was not driven. With `execCommand` refused, the page writes the text without it, and the change is then no step of the text box's own undo.
