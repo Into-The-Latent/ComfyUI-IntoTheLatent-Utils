@@ -955,6 +955,8 @@ t("marked words that are glued to the chosen ones are written anew with them", (
   assert.deepEqual(C.toggleMarks("***Swift****Haste*", 3, 8, "**"), { text: "*SwiftHaste*", start: 1, end: 6 });
   assert.deepEqual(C.toggleMarks("***Swift******Haste***", 3, 8, "**"), { text: "*Swift**Haste***", start: 1, end: 6 });
   assert.deepEqual(C.toggleMarks("**a***b*", 2, 3, "*"), { text: "***a**b*", start: 3, end: 4 });
+  // A row of four glued styles cannot be written anew as a whole: then only the words that the choice touches are.
+  assert.deepEqual(C.toggleMarks("***a*****b***cd*", 14, 15, "**"), { text: "***a*****b***c**d***", start: 16, end: 17 });
 });
 
 t("marks that would be read otherwise are not written", () => {

@@ -1886,12 +1886,16 @@ function remarked(line, wanted, from, to, isNested) {
  */
 function restyled(line, { styles, stretches }, [start, end], flag, isOn, isAgain = false) {
   const wanted = styles.map((now, i) => (now !== null && i >= start && i < end ? STYLES[isOn ? FLAG[now] | flag : FLAG[now] & ~flag] : now));
-  const [from, to] = touching(stretches, start, end);
+  // A row of glued styles that cannot be written as a whole may still be written with only the words the part itself touches.
+  const touched = stretches.filter(([begin, stop, , , isInner]) => !isInner && begin <= end && stop >= start);
+  const wide = touching(stretches, start, end), narrow = [Math.min(start, ...touched.map(([begin]) => begin)), Math.max(end, ...touched.map(([, stop]) => stop))];
   let isIcon = false;
-  for (const isNested of [true, false]) {
-    const written = remarked(line, wanted, from, to, isNested), text = line.slice(0, from) + written.text + line.slice(to);
-    if (iconsOf(text) !== iconsOf(line)) { isIcon = true; continue; }               // letters must not become an icon
-    if (read(text) === drawing(line, wanted)) return { text, start: from + written.at.get(start), end: from + written.at.get(end - 1) + 1 };
+  for (const [from, to] of String(wide) === String(narrow) ? [wide] : [wide, narrow]) {
+    for (const isNested of [true, false]) {
+      const written = remarked(line, wanted, from, to, isNested), text = line.slice(0, from) + written.text + line.slice(to);
+      if (iconsOf(text) !== iconsOf(line)) { isIcon = true; continue; }             // letters must not become an icon
+      if (read(text) === drawing(line, wanted)) return { text, start: from + written.at.get(start), end: from + written.at.get(end - 1) + 1 };
+    }
   }
   if (isIcon) return { why: "icon" };
   const why = whyNot(line), plain = why === "stars" && !isAgain ? withoutLoose(line, styles) : null;
