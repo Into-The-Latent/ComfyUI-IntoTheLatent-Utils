@@ -38,7 +38,7 @@ The first part of a list, the cost, the list of names after `{`, Enter, `|`, Bac
 ## Check in the browser
 1. `**Deal 3 damage**`, "3" marked, I: the draft shows "3" bold and italic, the finished card too.
 2. Inside `*The sky remembers.*`, Ctrl+B, a word, Ctrl+B, a word: the first word is bold and italic, the second italic.
-3. An empty box: Ctrl+B, Ctrl+I, "Swift", Ctrl+I, " strike", Ctrl+B, " now": `***Swift** strike* now` or marks that draw the same: "Swift" bold and italic, "strike" bold, "now" plain.
+3. An empty box: Ctrl+B, Ctrl+I, "Swift", Ctrl+I, " strike", Ctrl+B, " now": `***Swift* strike** now` or marks that draw the same: "Swift" bold and italic, "strike" bold, "now" plain.
 4. `***word***` typed by hand: bold and italic in the draft and on the card.
 5. A flavour line with a bold word in it: the line is set apart as flavour text, the word is bold and italic.
 6. Behind `*Calm*` without a space, B: refused with the sentence about a space.

@@ -25,16 +25,20 @@
 
 | File | What it is |
 |---|---|
-| `block13.js` | The new block of `web/js/card_core.js`, from `lineStyles` to `deletedPair`. Task 3 puts it in. |
+| `block13.js` | The new block of `web/js/card_core.js`, from `lineStyles` to `deletedPair`. Task 3 puts it in. **Changed on 2026-12-23, see Task 3.** |
 | `build13.py` | How the prototype was put together: the block, and the four small changes to the reader (the pattern for three stars, `markedParts`, `parseRuns`, flavour). |
 | `core13.mjs` | The whole prototype core, to compare the built one with. |
 | `core13.py` | `nodes/card_core.py` with the reader changed in the same way. |
-| `flows13.mjs` | The typing sequences with four styles, judged by `parseRuns`. |
+| `flows13.mjs` | The typing sequences with four styles, one key at a time, judged by `parseRuns`. |
+| `seq13.mjs` | Both keys one after the other, in every order, with typed words, Enter and Backspace, at every place of the cursor: `node seq13.mjs ./core13.mjs plain` and `node seq13.mjs ./core13.mjs`. It also knows, by trying every way to set stars, which rows of glued styles the marks can say at all. |
+| `brute.mjs` | Every row of two to four glued letters in every mix of styles: whether the marks can say it, and whether the keys get there. |
+| `table13.mjs` | The rows of Task 3's table, through a core. |
+| `keys.mjs` | The first builder's script that found the fault of the first prototype. |
 | `rand13.mjs` | Random presses with chosen words. |
 | `runs13.json`, `cmp13.mjs` | 60,000 random lines with the runs and the flavour that `core13.py` gives; the script that compares a JavaScript reader with them. |
 | `check13.mjs` | The 96 checks of plan 12 pointed at the prototype: which of them say the old rule. |
 
-Copy what you need into your scratch folder; do not change the files there.
+Copy what you need into your scratch folder; do not change the files there. The folder `p13_before_fix` beside it is the prototype as it was before 2026-12-23; nothing is taken from it.
 
 ## Global Constraints
 
@@ -50,10 +54,10 @@ All of "Global constraints" in the shared file. For this plan in particular:
 ## Review Focus
 
 1. Texts that were drawn in one way and are now drawn in another: only those with three stars or with marks inside marks. Any other text that changes is a defect. Tasks 1 and 2.
-2. A layout whose font role has no italic file, or an italic file of one weight (a font of the user's own, plan 10): bold and italic words are drawn with what is there, the card says so once per field, and nothing fails. Task 2.
+2. A layout whose font role has no italic file: bold and italic words are drawn as bold ones, the card says so once per field as it does for italic words, and nothing fails. An italic file of one weight (a font of the user's own, plan 10) draws them as italic ones, in both drawings alike and without a word; plan 10 decides whether the card says so. Task 2.
 3. The line built to be slow for the patterns (`**a ` a thousand times, `***a ` eight hundred times): no slower than before. Task 1.
-4. Presses that are refused: only where bold would stand right behind italic words without a blank, where stars of the text stand in the way, between the braces of an icon, on a line of more than 4,000 characters, and behind the first `|` of a list row. Task 3.
-5. Typing after a press, with a blank first or last, with Enter, inside words that are bold and italic: no star on the card, at every place of the cursor of the texts in `flows13.mjs`. Task 3.
+4. Presses that are refused: only where the marks cannot say the row of styles that would stand there without a blank (bold right behind italic words, in short), where stars of the text stand in the way, between the braces of an icon, on a line of more than 4,000 characters, and behind the first `|` of a list row. Task 3.
+5. Typing after a press or after both keys in any order, with a blank first or last, with Enter and Backspace, inside words that are bold and italic, and with the cursor between the stars of a mark: no star on the card, at every place of the cursor of the texts in `flows13.mjs` and `seq13.mjs`. Task 3.
 
 ## File Structure
 
@@ -132,6 +136,7 @@ git commit -m "feat(cards): a run can be bold and italic"
   - **Nothing else changes:** every card of the five sample decks is drawn pixel for pixel as on `feature/card-maker` (make the pictures on that branch first and keep them in your scratch folder).
 
 - [ ] **Step 2: Python.** `run_font(role, "both", px, weight)` is `self.get(role, px, max(BOLD_WEIGHT, weight or REGULAR_WEIGHT), italic=True)`. Where the code asks `kind == "italic"` to warn about a missing italic file (`check_italic`), it asks for `italic` or `both`.
+  - **Added 2026-12-23, after Task 2 was built:** a role without an italic file draws `both` as `bold` (`run_font` asks `has_italic`), so a layout with a bold file of its own uses it; the warning about the missing italic file stays. The page does the same. Reason: as built, such words got the regular file and lost the bold. A test: a role with `regular` and `bold` files and no `italic` one measures `both` as wide as `bold`.
 
 - [ ] **Step 3: The page.** For `both`: the family of the italic file and the weight `max(700, the field's weight)`; the same warning as for `italic` when the role has no italic file.
 
@@ -155,21 +160,42 @@ git commit -m "feat(cards): bold and italic words are drawn, on the card and in 
 - Consumes: Task 1.
 - Produces: the same exports as before (`lineStyles`, `toggleMarks`, `toggleFlavour`, `typedBlank`, `typedBreak`, `deletedPair`), with `both` among the styles and `why` never `"inside"`.
 
+**Changed on 2026-12-23, after the first builder stopped here.** The first prototype failed at the one thing this plan is for: B and then I with nothing typed between gave `**` in place of `******`, because its rule for "a pair that waits is finished" took two stars of an empty bold pair for an empty pair of italic. Its typing sequences never pressed two different keys in a row. The builder found it with `keys.mjs` and stopped, as it should. The four rules for a press with nothing chosen, and `finishPair`, are replaced by one rule; Enter and Backspace use the same rule. `block13.js` and `core13.mjs` in the prototype folder are the new ones.
+
+What the new prototype was run against:
+
+| Run | Result |
+|---|---|
+| `seq13.mjs ... plain`: 1,176 sequences of both keys and typed words at every place of the cursor of 14 texts | 161,000 end as meant; 48,040 are refused where the marks cannot say the row of glued styles; 140 are refused although they could be said (four styles in a row inside one word); none ends wrong |
+| `seq13.mjs`: the same with Enter and Backspace | 135,328 end as meant; 34,012 refused as they must be; none ends wrong |
+| `brute.mjs`: all 336 rows of two to four glued letters | 269 can be said and the keys get there; 66 cannot be said and a press is refused; 1 can be said and is refused (`both bold italic both`) |
+| `flows13.mjs` | 5,344 natural sequences right (5,338 before), 11 refused, 0 wrong (6 before) |
+| `rand13.mjs`, 50,000 presses | 6 "bad", all in the judge: the chosen part holds a star that is drawn as a star |
+| `table13.mjs` | every row of the table below |
+| The worst line (`**a ` 990 times): a press | 32 ms, as before |
+
 The rules, as the prototype has them (`block13.js`; its comments say the same):
 
 - A style is two flags, bold 1 and italic 2. `MARKS.both` is `***`.
 - **`lineStyles`** gives `both` for what stands in marks inside marks, and lists those stretches too: `[from, to, kind, stars, isInner]`.
 - **`remarked(line, wanted, from, to, isNested)`** writes a part of a line anew with marks for the styles its characters shall have. Nested: words that follow each other and share a flag get that mark around all of them and the other mark inside (`**Deal *3* damage**`). Plain: every run of one style has its own marks. Who calls it tries nested first, then plain, and takes the first that the reader draws as wanted.
 - **Words chosen (`restyled`):** the key's flag goes on for all chosen words, or off when all of them have it; the other flag stays. An icon has no style to see, so it does not count for "all of them have it" when words are chosen with it; chosen alone, it gets the marks as before.
-- **Nothing chosen (`pressedAt`):** the aim is a place for the cursor where a typed letter has the style it has there now with the key's flag switched, and where all else is drawn as it is now with a letter typed. In this order: a pair that waits for its words is finished (`finishPair`); one step over some of the stars beside the cursor; the mark written twice with the cursor between, inside words that have the flag with the blanks around the cursor between the two halves; the marked words around the cursor written anew.
-- **`finishPair`:** the stars that open the pair are the last ones of a run of stars in front of the cursor. What is compared, each with a letter typed at the cursor: the line with the pair finished, and the line without the pair.
-- **`typedBlank`:** the blank stays where it is typed when a letter behind it is drawn as a letter typed there now; else it goes in front of one, two or three of the stars in front of the cursor. Where a typed letter would put stars on the card that are marks now, the blank is the browser's.
-- **`typedBreak`:** each side of the break is written anew with `remarked` and keeps its styles.
+- **Nothing chosen (`pressedAt`), one rule:** a letter is typed at the cursor in thought. It gets the style it has there with the key's flag switched. The marked words that touch it, and those that touch these with nothing between (`touching`), are written anew with it by `remarked`. Then the letter is taken out again. Where it stood alone in its marks a pair of stars is left with the cursor in it, and that pair waits for the words; where it shares the marks of the words beside it, the cursor only steps over stars, or the words end in front of it and begin again behind it. A pair that an earlier press left is part of what the letter is read with: so the same key again takes it away, and the other key adds its own. What is written must be read as it is meant (the letter in the new style, all else as it is drawn now with the letter typed), else the press is refused.
+- **The cursor between the stars of a mark (`settled`):** a letter typed there would put stars on the card. The press takes the cursor to stand at the nearest end of those stars where it does not, and of two ends that are equally near at the one inside the marked words. So B at `**a*|*` ends bold behind the word, and does not write stars into the mark.
+- **Why a press is refused** is asked of the line with the letter typed: a pair that waits is read as marks there, so its stars are not taken for stars of the text. `"stars"` only when the text draws stars of its own.
+- **`typedBlank`:** the blank stays where it is typed when a letter behind it is drawn as a letter typed there now; else it goes in front of one, two or three of the stars in front of the cursor. Where a typed letter would put stars on the card that are marks now, the blank is the browser's. (Unchanged.)
+- **`typedBreak`:** worked out with the letter typed in thought, as a press: each side of the break is written anew with `remarked` and keeps its styles; a pair that waits goes. What it would write as the browser does, it leaves to the browser (`null`). With the cursor between the stars of a mark it breaks at the place `settled` gives.
+- **`deletedPair`:** Backspace or Delete in a pair that nothing was typed into is the press that takes that pair away; of two pairs that wait, bold goes first. In `*|**` and other rows of stars that are no pair, the key is the browser's.
+- `finishPair` and `MOST_PAIRS` are gone.
+
+**Known and left:** a word that is typed with four styles in a row and no blank (`both bold italic both`) is refused though the marks could say it. A blank typed last inside a pair still needs a key after it, as plan 12 left it. A press is refused before a blank is typed that would make it possible: at the end of italic words, type the blank first and then press B.
 
 - [ ] **Step 1: The checks first.** In `tests/js/card_core.check.mjs`:
-  - `check13.mjs` names the ten checks that say the old rule. Give each the results of the prototype (run the case through `core13.mjs`, and read the result before you write it down: it must be what this plan says).
+  - `check13.mjs` names the ten checks that say the old rule. Give each the results of the prototype (run the case through `core13.mjs`, and read the result before you write it down: it must be what this plan says). Cases that named `finishPair`'s doing (Enter and Backspace in a pair that waits) get what `typedBreak` and `deletedPair` give now.
   - The check of the typing sequences gets the model of `flows13.mjs`: four styles; a typed word has the style at the cursor with the key's flag switched; the words after the second press have the style at the cursor; its texts gain `***Both*** words`, `**Deal *3* damage** now` and `*The **old** sky* waits`. Every natural sequence must end as meant, but the six of `*The **old** sky* waits` with a blank typed in the middle of "old".
-  - The 50,000 random presses get the judge of `rand13.mjs`.
+  - The 50,000 random presses get the judge of `rand13.mjs`, with one change: a chosen part that holds a star which is drawn as a star is not judged (the judge of `rand13.mjs` counts six such cases as "bad"; they are not).
+  - **New check, "both keys, in every order":** the model and the judge of `seq13.mjs`, with its table of what the marks can say. At least: the sequences of `seq13.mjs plain` whose first presses are one or two keys, on the texts ``, `Deal 3 damage.`, `**Swift.** When this attacks, draw a card.`, `*The sky remembers.*`, `***Both*** words`, `**Deal *3* damage** now`, `*The **old** sky* waits`, and the sequences with Enter and Backspace on the first four. It must give no wrong end, no refusal with another sentence than the one about the space, and no refusal of a row that can be said but the rows `3123` and `31232`. Keep its time under ten seconds; cut sequences, not texts.
+  - **New check, "every row of styles":** `brute.mjs` for rows of two and three letters (80 rows): each is typed as meant, or cannot be said and is refused.
   - New cases for the table of presses:
 
 | Text | Chosen or cursor | Key | Result | After |
@@ -195,12 +221,40 @@ The rules, as the prototype has them (`block13.js`; its comments say the same):
 | `***two ***` | 7 | B | `***two** *` | 9 |
 | `**a**` | 5 | I | `**a****` | 6 |
 | `*Calm*` | 6 | B | refused, `why: "touching"` | |
+| (empty) | 0 | B | `****` | 2 |
+| `****` | 2 | B | (empty) | 0 |
+| `******` | 3 | B | `**` | 1 |
+| `*Q*` | 2 | B | `*Q*****` | 4 |
+| `*Q*` | 3 | B | refused, `why: "touching"` | |
+| `**a**` | 4 (between the stars that close) | B | the same text | 5 |
+| `**a**` | 1 (between the stars that open) | B | the same text | 0 |
+| `**Q ****` | 5 | B | `**Q** **` | 7 |
+| `*The sky**** remembers.*` | 10 | I | refused, `why: "touching"` | |
 
 - [ ] **Step 2: Run the checks to see them fail.**
 
-- [ ] **Step 3: Put the block in.** `block13.js` replaces everything from the comment in front of `lineStyles` to the end of `deletedPair`; `MARKS` gains `both: "***"`.
+- [ ] **Step 3: Put the block in.** `block13.js` replaces everything from the comment in front of `lineStyles` to the end of `deletedPair`; `MARKS` gains `both: "***"`. Look for other users of `finishPair` in the repo's file and in the page; there should be none outside the block.
 
-- [ ] **Step 4: The built functions against the prototype.** With 100,000 random inputs made as `rand13.mjs` and `flows13.mjs` make them, `toggleMarks`, `toggleFlavour`, `typedBlank`, `typedBreak` and `deletedPair` of the built file give what those of `core13.mjs` give. Report the count of differences; it must be 0.
+  Rows for Enter and Backspace, for the checks that speak of them:
+
+  | Text | Cursor | Key | Result | After |
+  |---|---|---|---|---|
+  | `**ab cd**` | 5 | Enter | `**ab** ` + break + `**cd**` | 8 |
+  | `****` | 2 | Enter | a break alone | 1 |
+  | `**Q ****` | 5 | Enter | `**Q** ` + break | 7 |
+  | `**ab**` | 5 (between the stars that close) | Enter | `**ab**` + break | 7 |
+  | `**ab**` | 6 and 0 | Enter | the browser's (`null`) | |
+  | `* Flying * Haste` | 9 | Enter | the browser's | |
+  | `*The **old** sky* waits` | 9 | Enter | `*The **ol***` + break + `***d** sky* waits` | 13 |
+  | `**a b** \| x` (a list) | 4 | `\|` | `**a** \|b \| x` | 7 |
+  | `****` | 2 | Backspace | (empty) | 0 |
+  | `******` | 3 | Backspace | `**` | 1 |
+  | `**a****` | 6 | Backspace | `**a**` | 5 |
+  | `**Q ****` | 5 | Backspace | `**Q **` | 4 |
+  | `***` | 1 | Backspace | the browser's | |
+  | `**a**` | 4 | Backspace | the browser's | |
+
+- [ ] **Step 4: The built functions against the prototype.** With 100,000 random inputs made as `rand13.mjs`, `flows13.mjs` and `seq13.mjs` make them (states with pairs that wait among them), `toggleMarks`, `toggleFlavour`, `typedBlank`, `typedBreak` and `deletedPair` of the built file give what those of `core13.mjs` give. Report the count of differences; it must be 0.
 
 - [ ] **Step 5: Run the checks; try 25 changes that break a rule,** one at a time in a copy, and name those that no check notices.
 
