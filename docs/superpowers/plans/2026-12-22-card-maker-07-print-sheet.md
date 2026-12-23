@@ -563,3 +563,58 @@ The page code has no test in the repo; Part A is checked in the browser.
 - [ ] **D3: A comment on pull request 41** with what this task changed, the test output, and what was left. No new pull request, no merge.
 
 **Known and left, from the review:** the timer of a sheet in a workflow tab that is open in the background goes on (ComfyUI keeps those nodes alive; ten sheets on a deck of 5,000 cards take 3 to 4 % of the page's time); a number passed straight into `mark_colour` by another node's code is not a text; Adobe's and the browsers' PDF viewers were not tried, Windows' was.
+
+---
+
+### Task 7: Fixes from the second review
+
+Added on 2026-12-23, after Task 6 was built and reviewed (pull request 41, head `4b09e4a`). The review found no fault in Python: `sheet_order` gives the same in both languages and the same as before the move on 6,010 cases, and 23 of the 24 broken rules of the first review are noticed now. It found two faults that Task 6 brought into the page, one older crash, and more set-ups in which the sketch shows what it cannot know. Same branch, same pull request. Every point is decided. All of Part A and B is in `web/js/card_print.js`.
+
+The reviewer's scripts are in `...\scratchpad\review07b\` (`line.py` for A1, `cmp1.py` and `prim.py` for B, `backs.py` for A3). Copy what helps; do not run them from there.
+
+#### Part A: the faults
+
+- [ ] **A1: "The print sheet is being made." stands for as long as a run of this node waits or works, and no longer.** Task 6 cleared it at every failed or stopped run of the page, also of another node, so it went while this node's run still waited in line (a failing sheet in front: gone after 0.3 s, 45 s before the end). The node counts its runs:
+  - one more for every press that ComfyUI took (also the one that "waits in line behind" another);
+  - one less when this node's report comes;
+  - one less at `execution_error` or `execution_interrupted` when the node that the event names (`node_id`, the last part of it behind a `:`) is this node or one that stands in front of it (walk the inputs back; export what `web/js/card_deckbuilder.js` has for it, or use `downstreamNodes` of the named node);
+  - none left when ComfyUI's queue is empty: the `status` event with `exec_info.queue_remaining` 0 (that covers a run taken out of the queue, and ComfyUI started anew behind the page).
+  - The line stands while the count is above 0. The line about waiting behind another run follows the same count. The report of a first run does not clear the line while a second one waits.
+- [ ] **A2: A deck without cards** shows no page and says `The deck has no cards yet.`, whatever the Composer's `make` says. Task 6 showed one card with "only the chosen card" (before it, the sketch said this sentence).
+- [ ] **A3: The arrow to a back page when the number of cards is not known** threw (`numbers` is null in `mirrorPlaces(grid, numbers.length)`), and the sketch stood still afterwards. A page whose cards are not known shows every place of the grid as an empty box, on a front page and on a back page.
+- [ ] **A4: "Where a run writes comes through a wire."** only when `file_name` is wired. With `card_file_name` wired and `save_cards` on, the line about where a run writes stays and gains `The names of the single cards come through a wire.`
+
+#### Part B: what the sketch cannot know, it says
+
+Reason: the review found eight set-ups in which the sketch showed cards and pages that a run does not make, with no word (the Composer's `make` or `edge` through a wire; another node between the Composer and the sheet; pictures from another node; a Composer without a Deckbuilder; a Deckbuilder or a Composer that is muted or bypassed). One rule for all of them:
+
+- [ ] **B1: The sketch counts cards only along the plain way:** `cards` comes from an ITL Card Composer, straight or through reroutes; that Composer and the Deckbuilder at its `deck` are neither muted nor bypassed; its `make`, `card_number` and `edge` do not come through a wire; and the Deckbuilder at its `deck` can be seen. Anything else: the sketch shows one page with every place as an empty box, the words say `The number of pages is not known: <reason>.` and nothing about cards per deck, and the reason is the first of these that applies:
+  - `the pictures in cards do not come straight from an ITL Card Composer`
+  - `a node in front of this one is muted or bypassed`
+  - `<make | card_number | edge> of the Composer comes through a wire`
+  - `the deck of the Composer cannot be seen from here`
+  With `edge` through a wire the grid itself can be another one (bleed): the line says so with its reason, and the sketch draws the grid without bleed.
+- [ ] **B2: A node wired into `deck` or `back` of the sheet that is muted gives the run nothing:** the sketch takes that input as not wired (no deck: each picture once, the folder `untitled`; no back: the sentence about back pages that the run says). One that is bypassed, or a `deck` that is no Deckbuilder straight or through reroutes, cannot be seen: the reason `the deck wired into this node cannot be seen from here` (or `the node wired into back is bypassed`), and the rule of B1.
+- [ ] Task 6's two own decisions stay and fall under this rule: a deck that the page cannot see, and `card_number` through a wire.
+
+#### Part C: tests that were still missing
+
+- [ ] A PDF of pages that lie across has pages that lie across: poker cards on US Letter (4 x 2, turned) give 792 x 612 pt (`tests/test_card_print.py`), and the node's report says `landscape`.
+- [ ] The limit of 65,500 px holds for the height too (2 x 65501), and a `ValueError` while the JPEG is made becomes the sentence "could not be written" as an `OSError` does.
+- [ ] A thin mark that lies across (the marks at the sides) is drawn one pixel high.
+- [ ] The page pictures and the single cards carry the DPI of the cards, not of the layout (cards at 300 dpi with a layout of 100).
+- [ ] The PDF is closed after an error that is no interrupt (a page picture that cannot be saved): the file is whole with the pages before it.
+- [ ] The node's report carries the note about short marks (a gap of 4).
+
+#### Part D: close the task
+
+- [ ] **D1: Run everything** (`python -m pytest -q`, the eight `node tests/js/*.check.mjs`, the tests inside ComfyUI), commit and push per part.
+- [ ] **D2: Check in the browser,** without a window, in both node designs, one screenshot per point:
+  1. A1: a failing sheet (paper 20 x 20) in front of a sheet that takes long (40 cards at 600 dpi): the second one's line stands until its own run ends. Two presses on one sheet with a change between, the first one stopped: the line stands until the second ends. A waiting run cleared from the queue: the line goes when the queue is empty.
+  2. A2: a Deckbuilder without cards, with and without "only the chosen card".
+  3. A3: back pages on, nothing wired into `cards` and `deck`, the arrow to page 2 and a change of `gap_mm` on that page: no error in the console, the sketch follows.
+  4. B: the eight set-ups of the review's table: each shows the empty boxes and its reason, or what the run makes.
+  5. The ten steps of the issue and the points of Task 6 once more.
+- [ ] **D3: A comment on pull request 41** with what this task changed, the test output, and what was left. No new pull request, no merge.
+
+**Known and left:** a Composer in a subgraph with the sheet outside it; two sheets behind one Composer count a failure of that Composer for both.
