@@ -898,10 +898,12 @@ export function findPicture(files, value) {
 
 /**
  * A text in lower case with hyphens between its words: the letters, digits and marks of any script, and no others. The accents
- * of Latin, Greek and Cyrillic letters go. The marks of other scripts stay: without them two Japanese names can become one, and
- * a Hindi word loses its vowels.
+ * of Latin, Greek and Cyrillic letters go, and so do the marks that only say how a sign looks (the ones in an emoji such as a
+ * heart, or around a keycap digit): they cannot be seen, and a name would not be found for them. The marks of other scripts
+ * stay: without them two Japanese names can become one, and a Hindi word loses its vowels.
  */
-export const slug = (text) => asText(text).normalize("NFKD").replace(/[\u0300-\u036f]+/g, "").toLowerCase().replaceAll("\u00df", "ss")
+export const slug = (text) => asText(text).normalize("NFKD").replace(/[\u0300-\u036f\u20d0-\u20ff\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "")
+  .toLowerCase().replaceAll("\u00df", "ss")
   .normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-|-$/g, "");
 
 /**

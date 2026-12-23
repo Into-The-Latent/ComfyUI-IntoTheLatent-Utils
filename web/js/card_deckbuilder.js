@@ -800,7 +800,10 @@ class DeckEditor {
         : el("span", "itl-card-hint", part ? "single pictures" : "no folder chosen"),
       ...(part ? [el("span", "itl-card-hint", counted(files.length, "picture"))] : []), thumbs, choose, again);
     const { isMissing, gone } = this.lackOf(part);
-    if (isMissing) line.append(el("div", "itl-card-hint missing", "Some copies are missing in ComfyUI's input folder. \u27f3 brings them back."));
+    if (isMissing) {                      // single pictures have no folder that could be read again
+      line.append(el("div", "itl-card-hint missing", "Some copies are missing in ComfyUI's input folder. "
+        + (part.folder ? "\u27f3 brings them back." : "\"Add single pictures\u2026\" brings them back: add those pictures again.")));
+    }
     if (gone.length) {
       line.append(el("div", "itl-card-hint missing", `${counted(gone.length, "picture")} ${gone.length === 1 ? "is" : "are"} in neither the folder nor `
         + `ComfyUI's input folder any more: ${firstThree(gone.map(C.quoted))}.`));

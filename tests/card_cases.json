@@ -426,7 +426,11 @@
     ["\u30cf\u309a\u30f3", "\u30d1\u30f3"],
     ["Vi\u1ec7t Nam", "viet-nam"],
     ["\u0939\u093f\u0928\u094d\u0926\u0940", "\u0939\u093f\u0928\u094d\u0926\u0940"],
-    ["it's", "it-s"]
+    ["it's", "it-s"],
+    ["\u2764\ufe0f Ace", "ace"],
+    ["Dragon \u2694\ufe0f", "dragon"],
+    ["1\ufe0f\u20e3", "1"],
+    ["a\udb40\udd00b", "ab"]
   ],
   "folder_pictures": [
     {"paths": ["set/10.png", "set/2.PNG", "set/1.jpg", "set/notes.txt", "set/sub/3.png", "set/b.webp", "set/a.jpeg", "set/.hidden.png"], "names": ["1.jpg", "2.PNG", "10.png", "a.jpeg", "b.webp"]},

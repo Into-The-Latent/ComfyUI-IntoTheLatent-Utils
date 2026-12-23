@@ -828,13 +828,19 @@ def find_picture(files, value):
     return None
 
 
+# Marks that slug takes out: the accents of Latin, Greek and Cyrillic letters, the marks of symbols, and both blocks of
+# variation selectors.
+_SLUG_DROPS = re.compile("[\u0300-\u036f\u20d0-\u20ff\ufe00-\ufe0f\U000e0100-\U000e01ef]+")
+
+
 def slug(text):
     """A text in lower case with hyphens between its words: the letters, digits and marks of any script, and no others.
 
-    The accents of Latin, Greek and Cyrillic letters go. The marks of other scripts stay: without them two Japanese names can
-    become one, and a Hindi word loses its vowels.
+    The accents of Latin, Greek and Cyrillic letters go, and so do the marks that only say how a sign looks (the ones in
+    an emoji such as a heart, or around a keycap digit): they cannot be seen, and a name would not be found for them. The
+    marks of other scripts stay: without them two Japanese names can become one, and a Hindi word loses its vowels.
     """
-    plain = "".join(c for c in unicodedata.normalize("NFKD", _as_text(text)) if not "\u0300" <= c <= "\u036f")
+    plain = _SLUG_DROPS.sub("", unicodedata.normalize("NFKD", _as_text(text)))
     plain = unicodedata.normalize("NFC", plain.lower().replace("\u00df", "ss"))
     kept = [c if unicodedata.category(c)[0] in "LNM" else "-" for c in plain]
     return re.sub("-+", "-", "".join(kept)).strip("-")
