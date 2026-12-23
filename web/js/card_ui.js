@@ -407,8 +407,8 @@ function recalled(state) {
  *                  such file, and the list then says that it cannot be read
  *   preview        (text, element) => void, draws the small picture of an entry; optional
  *   importers      [{ label, hint, accept, read: (text, fileName) => ({ ok, text, name, error, said }) }]. The first one reads
- *                  the files the bar saves: nothing it refuses is opened or saved. said, optional, is a sentence that the
- *                  status line adds after the import.
+ *                  the files the bar saves: nothing it refuses is opened or saved. said, optional, is () => a sentence that
+ *                  the status line adds after the import.
  *   exporters      [{ label, hint, fileName: () => string, text: () => string, said: () => string }]; said, optional, is what
  *                  the status line says after it
  *   remember       (state) => void and
@@ -666,7 +666,7 @@ export function fileBar(opts) {
     if (!read.ok) { say(`${fileName}: ${read.error}`, "error"); return false; }
     if ((opts.mayImport && !await opts.mayImport(anchor)) || !await mayLeave(anchor)) return false;
     open(read.text, safeName(read.name || fileName.replace(/\.[^.]*$/, "")), "import");
-    say([`Imported ${fileName}. Save keeps it in ${dir}.`, read.said].filter(Boolean).join(" "), "ok");
+    say([`Imported ${fileName}. Save keeps it in ${dir}.`, read.said?.()].filter(Boolean).join(" "), "ok");
     return true;
   }
   async function importWith(importer) {

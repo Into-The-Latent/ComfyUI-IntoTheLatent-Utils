@@ -308,7 +308,7 @@ function readSheet(text) {
 class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
-      foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map() });
+      foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -355,14 +355,12 @@ class DeckEditor {
   makeFileBar() {
     const { node, widget } = this;
     // A reader gives { ok, deck } or { ok: false, error }; the bar wants the text. Cards without a deck around them are taken
-    // for the layout that is wired now, and what brings no folders for the pictures keeps the ones of the open deck.
+    // for the layout that is wired now.
     const reader = (read) => (text) => {
       const found = tooLarge(text) ?? read(text);
       if (!found.ok) return found;
-      const hasFolders = (deck) => Object.keys(deck?.pictures ?? {}).length > 0, isKept = !hasFolders(found.deck) && hasFolders(this.deck);
-      const { layout, pictures } = found.deck;
-      return { ok: true, said: isKept ? "The folders for the pictures were kept." : "",
-        text: C.writeDeck({ ...found.deck, layout: layout || this.layoutFile(), pictures: isKept ? this.deck.pictures : pictures }) };
+      return { ok: true, text: C.writeDeck({ ...found.deck, layout: found.deck.layout || this.layoutFile() }),
+        said: () => (this.areFoldersKept ? "The folders for the pictures were kept." : "") };
     };
     this.importers = [
       { label: "A deck file (.json)", hint: "saved or exported by this node, or a plain list of cards", accept: ".json", read: reader(C.readDeck) },
@@ -389,8 +387,8 @@ class DeckEditor {
     return fileBar({
       label: "deck", dir: DECKS_DIR, starters: starterDecks, starterNames: C.STARTER_DECKS,
       current: () => widget.value,
-      open: (text, name) => {
-        widget.value = namedDeck(text, name);
+      open: (text, name, origin) => {
+        widget.value = namedDeck(origin === "import" ? this.withFolders(text) : text, name);
         node.properties.cardChosen = 0;
         this.rebuild();
       },
@@ -412,6 +410,16 @@ class DeckEditor {
       recall: () => node.properties.cardFile,
       say: this.status.say,
     });
+  }
+
+  /**
+   * The text of a deck that takes the place of the open one by an import. One that brings no folders for the pictures gets the
+   * ones of the open deck: the ones it has now, which can be others than when Import was pressed.
+   */
+  withFolders(text) {
+    const read = C.readDeck(text), hasFolders = (deck) => Object.keys(deck?.pictures ?? {}).length > 0;
+    this.areFoldersKept = read.ok && !hasFolders(read.deck) && hasFolders(this.deck);
+    return this.areFoldersKept ? C.writeDeck({ ...read.deck, pictures: this.deck.pictures }) : text;
   }
 
   /** Whether an import may take the place of the cards. Cards without a word in them are none. */
@@ -445,7 +453,7 @@ class DeckEditor {
     }
     const name = C.readDeck(read.text).deck.name || "cards-from-json";
     if (await this.files.importText({ read: () => ({ ...read, name }) }, text, "json_in", this.fromJson)) {
-      this.status.say([`Read ${counted(this.cards.length, "card")} from json_in. Save keeps them in ${DECKS_DIR}.`, read.said].filter(Boolean).join(" "), "ok");
+      this.status.say([`Read ${counted(this.cards.length, "card")} from json_in. Save keeps them in ${DECKS_DIR}.`, read.said()].filter(Boolean).join(" "), "ok");
     }
   }
 
