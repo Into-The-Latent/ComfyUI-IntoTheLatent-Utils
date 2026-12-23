@@ -662,6 +662,12 @@ Known and left: a Composer in another graph than the Deckbuilder (a subgraph), o
 
 Known and left: a wire that is changed while a run is under way can be taken wrongly until the next run or the next change of the wires, because the page keeps the run's word for the wires it sees when the report comes. A run that began before "Read the folder again" and ends after it can say "no picture" once more of a copy that is back; the next run corrects it. A muted Composer, or a node muted further up, is noticed at the next run, not before.
 
+**After the fourth review (2026-12-23), which said "fit to merge" and named three small points; all three are in:**
+
+- **With a search and no chip, the card that was worked on leaves the list when it is left** (`isNarrowed`; `refilterSoon` and `refilter` act for a search as for a chip). Reason: the change before kept that card in the list, and nothing filtered again without a chip, so it stayed for good and the line under the list counted it as a match.
+- **Every Deckbuilder that counts a Composer among its own hears of its runs** (`deckbuildersOf`, exported by `web/js/card_deckbuilder.js`; `takeRun` of the Composer). Reason: `composersBehind` follows the deck through any node, `deckbuilderOf` only through reroutes. With a "Preview as Text" between the deck and the Composer the Deckbuilder judged by that Composer's wires and never got its report, so a muted picture source was never corrected. A click on a line of the report still goes to `deckbuilderOf`.
+- **A redraw that a wire causes keeps the cursor** (`redrawSoon` goes through `keepFocus`). Reason: in the new node design a text box keeps the focus while a wire is drawn; when the wire was let go, the list was put together anew and the cursor was gone.
+
 #### Part D: copies that were made again
 
 - [ ] **D1: `showAgain()` forgets what the runs said** (`check.run.clear()`, `checks.keep`), and calls `judgedAll()` when no pass tells (`progress === null`). Reason: a run said "no picture" of a card whose copy was gone from ComfyUI's input folder; "Read the folder again" made the copy again, and the card stayed yellow "checked by the last run", because the lists and so the stamp were the same.

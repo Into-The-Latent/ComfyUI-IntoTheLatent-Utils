@@ -614,22 +614,74 @@ export function deletedPair(text, start, end)
 
 ### Plan 06
 ```python
-# nodes/card_core.py; no twins, the page shows a file name only from the report of a run
-def clean_name(text: str) -> str                            # a text as the name of a file or a folder
-def card_file_names(pattern: str, cards: list[dict], suffix: str = "") -> tuple[list[str], list[str]]   # (names with ".png", notes)
+# nodes/card_core.py; the names have no twins, the page shows a file name only from the report of a run
+def clean_name(text: str) -> str                            # a text as the name of a file or a folder: at most 120 characters and 200 bytes
+def card_file_names(pattern: str, cards: list[dict], suffix: str = "") -> tuple[list[str], list[str]]   # (names with ".png", notes); a ".png" at the end of the pattern is taken off
 def folder_name(pattern: str, deck_name: str) -> str        # under ComfyUI's output, "/" between its parts; raises when it would leave it
 def card_stamp(card: dict) -> str                           # eight hex digits; twin: cardStamp
-# ITLCardComposer gains the inputs save_to and file_name and the output "filenames";
-# its ui result gains "itl_card_report": [<JSON text>] with folder, saved, seconds, notes and cards (index, label, file, stamp, warnings)
+def pictures_stamp(pictures: dict) -> str                   # of the deck's lists of pictures; twin: picturesStamp
+# nodes/card_nodes.py: _output_path(folder), _make_folder(path, folder), _save_card(picture, path, folder, file)
+# ITLCardComposer gains the inputs save_to and file_name and the output "filenames".
+# Its ui result gains "itl_card_report": [<JSON text>] with
+#   layout, pictures   the stamps of the layout text and of the lists of pictures that the run read
+#   wired              the names among art and frame that had a picture through a wire in that run
+#   folder, saved, seconds, notes
+#   cards              [{index, label, file, stamp, warnings: [{kind, message}]}], of the made cards
+#   stamps, files      of every card of the deck; only when the run made fewer cards than the deck has
 ```
 ```js
 // web/js/card_core.js; for the page alone
 export function cardStamp(card)                             // -> "a0e9d0e2"
+export function picturesStamp(pictures)
 export function cardReasons(warnings)                       // -> ["no picture", "icon missing", "text too long", <another message>]
+export function hasReason(reasons, count)
 export function checkCounts(reasonsOfCards)                 // -> { cards, ready, pictures, icons, text, other }
 export function checkStatus(counts, secondsPerCard = 2)     // -> the sentence under the list
-// A drawing's warnings have the kinds picture, icon, text, font and (new) place.
+export function linesAfter(before, report)                  // the lines of the Composer's list after a run
+export const WIRED_COLUMNS                                  // ["art", "frame"]: what a wire into the Composer can fill
+export const wiredByAll = (ofEach) => ...                   // the columns that every Composer behind a deck gets through a wire
+export const runKey = (layout, pictures, wired, card) => ...  // under which the word of a run on a card is kept
+// A drawing's warnings have the kinds picture, icon, text, font and (new) place, value, layout.
+// web/js/card_deckbuilder.js exports deckbuilderOf(composer) (through reroutes; where a click on a report line goes),
+//   deckbuildersOf(composer) (all that count the Composer among their own; they hear of its runs), composersBehind(node), memory().
+//   A Deckbuilder node has _cardTakeReport(report, composer) and _cardShow(index, stamp).
 ```
+
+**What the build and the four reviews of plan 06 settled** (merged 2026-12-23):
+
+- **The check is made of the warnings of the drawing,** not of a second reading of the deck. Two readings would give two truths.
+- **File names and folders are Python's alone.** A name is cut to 120 characters and to 200 bytes, a lone half of an emoji becomes
+  `-`, and `.png` at the end of the pattern is taken off.
+- **What a run says of a card counts while four things are as the run had them:** the card, the text of the layout, the lists of
+  pictures, and the wires into `art` and `frame` of the Composer (`runKey`). So a Composer with a layout of its own says nothing
+  about the cards of a Deckbuilder with another one, and a run that waited in line counts for the layout it was queued with.
+- **A column that a wire into the Composer fills needs no picture in the deck.** With several Composers behind a deck only a wire
+  that all of them have counts. Whether a wire brings a picture the page can only guess (the node at its other end is neither
+  muted nor bypassed). The run says it (`wired` in the report), and the page keeps that for the Composer while its wires stay the
+  same.
+- **What the page guesses about the graph, a run must be able to correct.** A state that no run corrects was the worst finding of
+  this plan, twice.
+- **The pass over all cards is cut into slices and rests while someone types.** A slice ends after the card with which it has passed
+  8 ms; none starts within 400 ms after a key. After a change of the layout, of a folder or of a wire the chips say "checking …" at
+  once when the pass has to wait. `fitBlock` searches by halves and keeps a text that fits at no size.
+- **Nothing builds the cards of the list anew on an event the user did not cause in the list:** the end of a run, a wire that comes
+  or goes. Only what names it is shown again, and the cards are judged again. Building them anew throws the text boxes away, and
+  with them the cursor, an open panel and the next keys.
+- **"The card that someone works on" is one rule** (`workedCard`): the open panel hangs on one of its buttons, or the focus is in it,
+  or the list has the focus after a click on the card beside its boxes. That card stays in the list whatever the chip and the search
+  say, until it is left. A panel or a question that closes gives the focus back to its button (`backTo`). The list never moves
+  under a pressed pointer, an open panel or an open question.
+- **The Composer's list after a run of one card** keeps a line of before only for a card that is the same, in the same folder, under
+  the same file name (`linesAfter`). A click on a line chooses the card by its stamp, never by its place alone.
+- **ComfyUI's own preview stays;** the report stands under it (the owner's choice of 2026-12-23).
+- **Small fixes made without a review cost a review round.** Three leftovers fixed by hand after the build of Task 7 held two of
+  the three serious findings of the review after it. The page code has no test in the repo: every change of it is run in the
+  browser, in both node designs, with the scripts of the reviews.
+- **Known and left:** the lists in Task 7 of plan 06. In short: a node muted further up, or a muted Composer, is noticed at the next
+  run; a wire changed while a run is under way can be judged wrongly until the next run; a Composer in a subgraph is not seen; what
+  the Layout node shows as its sample does not know the wires; the pass with ordinary cards is only 3 to 25 % faster than before
+  the search by halves; no check in the repo runs the page code; a real Firefox and the file systems of macOS and Linux were not
+  driven; the draft says "too long" of a few odd texts that Python just fits.
 
 ### Plan 07
 ```python
