@@ -1348,16 +1348,18 @@ function shortHash(text) {
 }
 
 /**
- * The place in ComfyUI's input folder for the copies of a deck's folder; `part` is the column it is for, or "icons", so that
- * two folders of one name do not share a place. Only plain letters, digits, _ and - stay in the two names. One that is
- * changed by that, or that Windows keeps for a device, gets a hash of the full name.
+ * The place in ComfyUI's input folder for the copies of a deck's folder; `part` is the column it is for, or "icons". Only
+ * plain letters, digits, _ and - stay in the names. The deck's name gets a hash of the full name when that changed it, or
+ * when Windows keeps it for a device. The folder's part always ends in a hash of the column and the folder's name, so that
+ * no two folders of a deck share a place: not two of one name for two columns, and not "a-b" with "c" beside "a" with
+ * "b-c". `salt` is given for a folder that takes the place of another one of the same name for the same column.
  */
-export function pictureSubfolder(deckName, part, folderName) {
-  const clean = (name) => {
-    const plain = name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-    return plain && plain === name && !DEVICE_NAME.test(plain) ? plain : `${plain || "x"}-${shortHash(name)}`;
-  };
-  return `itl_cards/${clean(deckName)}/${clean(`${part}-${folderName}`)}`;
+export function pictureSubfolder(deckName, part, folderName, salt = "") {
+  const plain = (name) => name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const deck = plain(deckName);
+  const first = deck && deck === deckName && !DEVICE_NAME.test(deck) ? deck : `${deck || "x"}-${shortHash(deckName)}`;
+  const second = `${plain(`${part}-${folderName}`) || "x"}-${shortHash(`${part}\u0000${folderName}\u0000${salt}`)}`;
+  return `itl_cards/${first}/${second}`;
 }
 
 /** How many names a list of files has more than once, whatever their endings are: only the first of each can be found. */

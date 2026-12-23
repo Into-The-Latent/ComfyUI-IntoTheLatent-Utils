@@ -648,19 +648,24 @@ t("a part lists at most 2000 pictures", () => {
 });
 
 t("the place of a folder in ComfyUI's input folder", () => {
-  assert.equal(C.pictureSubfolder("latent-realms", "art", "pics"), "itl_cards/latent-realms/art-pics");
-  assert.equal(C.pictureSubfolder("latent-realms", "frame", "pics"), "itl_cards/latent-realms/frame-pics");   // each column has a place of its own
+  // The folder's part: the column and the folder's name, cleaned, and always a hash of both, which keeps it apart from every other.
+  assert.match(C.pictureSubfolder("latent-realms", "art", "pics"), /^itl_cards\/latent-realms\/art-pics-[0-9a-f]{6}$/);
+  assert.match(C.pictureSubfolder("latent-realms", "frame", "pics"), /^itl_cards\/latent-realms\/frame-pics-[0-9a-f]{6}$/);   // each column has a place of its own
+  assert.equal(C.pictureSubfolder("d", "art", "pics"), C.pictureSubfolder("d", "art", "pics"));                // the same for the same
+  assert.notEqual(C.pictureSubfolder("d", "a-b", "c"), C.pictureSubfolder("d", "a", "b-c"));                  // both read "a-b-c": two places
+  assert.notEqual(C.pictureSubfolder("d", "art", "pics"), C.pictureSubfolder("d", "art", "pics", "qwerty"));   // another folder of that name
+  assert.equal(C.pictureSubfolder("d", "art", "pics", "qwerty"), C.pictureSubfolder("d", "art", "pics", "qwerty"));
   const places = ["art", "\u00e4rt", "\u00fcrt", "a rt", "a/rt", "a\\rt", "../..", "", "???", "\u{1F409}", "x".repeat(56), "x".repeat(57), "x".repeat(300), "x".repeat(299),
     "<img src=x onerror=alert(1)>", "-art-", "CON", "a\nb", "\ud800"].map((name) => C.pictureSubfolder("d", "art", name));
   for (const place of places) assert.ok(C.isPictureSubfolder(place), place);
   assert.equal(new Set(places).size, places.length);                                // no two of them share a place
-  assert.equal(C.pictureSubfolder("a rt", "art", "x"), "itl_cards/a-rt-4a7062/art-x");
-  assert.equal(places[10], "itl_cards/d/art-" + "x".repeat(56));
+  assert.equal(C.pictureSubfolder("a rt", "art", "x").split("/")[1], "a-rt-4a7062");
+  assert.match(places[10], /^itl_cards\/d\/art-x{56}-[0-9a-f]{6}$/);
   assert.match(places[7], /^itl_cards\/d\/art-[0-9a-f]{6}$/);
   assert.match(places[12], /^itl_cards\/d\/art-x{56}-[0-9a-f]{6}$/);
   // A name that Windows keeps for a device is no folder there. Two columns whose names become the same have two places too.
   for (const name of ["con", "PRN", "aux", "Nul", "com1", "COM9", "lpt1", "lpt9", " nul "]) {
-    assert.match(C.pictureSubfolder(name, "art", "a"), new RegExp(`^itl_cards/${C.strip(name)}-[0-9a-f]{6}/art-a$`), name);
+    assert.match(C.pictureSubfolder(name, "art", "a"), new RegExp(`^itl_cards/${C.strip(name)}-[0-9a-f]{6}/art-a-[0-9a-f]{6}$`), name);
     assert.ok(C.isPictureSubfolder(C.pictureSubfolder(name, name, name)), name);
   }
   assert.deepEqual(["com0", "con2", "null", "nul-"].map((name) => C.pictureSubfolder(name, "art", "a").split("/")[1].length), [4, 4, 4, 10]);

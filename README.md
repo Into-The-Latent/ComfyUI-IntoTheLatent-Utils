@@ -655,8 +655,8 @@ one for the **Icons** when the layout or a text uses some. Each takes its pictur
   are no longer listed, their copies stay on the disk, and a card whose picture the new folder does not have is marked.
 - **Add single pictures…** adds pictures, or replaces the ones of the same name, and leaves the rest alone.
 - **The pictures are copied** into `ComfyUI/input/itl_cards/<deck>/<folder>/`. Both are cleaned forms of the names: other
-  signs than plain letters, digits, `_` and `-` are replaced and a short code is added, and the folder's part starts with the
-  column, as in `art-pics` for the folder `pics` of **Art**. Your folder is never changed, and the deck and a saved workflow
+  signs than plain letters, digits, `_` and `-` are replaced, and the folder's part starts with the column and ends in a
+  short code, as in `art-pics-3f9a1c` for the folder `pics` of **Art**. Your folder is never changed, and the deck and a saved workflow
   keep working when it moves. "Save as…" under another name keeps using the same copies.
 - **⟳** brings in what is new or changed in the folder; the line under the file bar says how much that was. A picture that
   is gone from the folder stays in the deck and on its cards. Chrome, Edge and the ComfyUI desktop app remember the folder

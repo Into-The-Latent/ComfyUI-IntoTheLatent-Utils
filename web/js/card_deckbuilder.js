@@ -878,7 +878,10 @@ class DeckEditor {
       if (!picked || deck !== this.deck) return;
       const old = partOf(deck, column), { folder, files, handle } = picked;
       const isSame = old !== null && (await isSameFolder(old.subfolder, handle) ?? shownFolder(folder) === old.folder);
-      const subfolder = isSame ? old.subfolder : C.pictureSubfolder(this.placeName(), column, folder);
+      // Another folder never gets the place of the one before it, also when it has the same name: its pictures would be
+      // written over the old copies, and an undo would then show the new pictures in the old list.
+      const salt = old === null || isSame ? "" : Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => String.fromCharCode(97 + n % 26)).join("");
+      const subfolder = isSame ? old.subfolder : C.pictureSubfolder(this.placeName(), column, folder, salt);
       await this.bringIn(deck, column, files, { folder, subfolder, handle }, { isOther: old !== null && !isSame });
     });
   }
@@ -1047,10 +1050,10 @@ class DeckEditor {
     search.placeholder = "Search the pictures";
     search.style.marginTop = 0;
     search.addEventListener("input", show);
-    search.addEventListener("keydown", (e) => {             // the first picture; "(no picture)" only when nothing else is there
+    search.addEventListener("keydown", (e) => {             // the first picture that is shown; with none, nothing happens
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();                                   // the cell gets the focus, and the same key would press it
-      (tiles.children[1] ?? tiles.children[0]).click();
+      tiles.children[1]?.click();                           // never "(no picture)": a typing mistake must not empty the cell
     });
     box.dataset.captureWheel = "true";  // see the list of the cards
     tiles.tabIndex = -1;
