@@ -287,3 +287,97 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-writing-helpers
 gh pr create --base feature/card-maker --title "Card Deckbuilder: buttons for bold, italic and icons, and help with costs" --body-file <a file with the report>
 ```
+
+---
+
+### Task 5: Fixes from the review
+
+Added on 2026-12-23, after Tasks 1 to 4 were built and reviewed (pull request 38, head `631d72c`). The review found the text functions solid: in 1.5 million random presses no letter was changed or lost, `lineStyles` agreed with `parseRuns` on 600,000 lines, and Python's reader agreed with JavaScript's on what the presses wrote. It found two everyday uses that still put stars or braces on the finished card without a word, and five smaller points. Both of the first are rules of this plan that were wrong or missing, not mistakes of the build. Same branch, same pull request. Every point is decided.
+
+The texts in this task were run through the card's reader before it was written: each "is drawn as" below is what `parseRuns` gives.
+
+The reviewer's scripts are in `...\scratchpad\review12\` (`a1.py` to `a8.py`, `one.mjs`, `typeoff.mjs`, `fix\card_deckbuilder.js` with its tried fix for Part C). Copy what helps; do not run them from there.
+
+**Files:**
+- Modify: `web/js/card_core.js`, `web/js/card_deckbuilder.js`, `README.md`
+- Modify: `tests/js/card_core.check.mjs`
+
+#### Part A: the buttons act only where the card reads marks (must be fixed before the merge)
+
+Reason: a list reads marks and icons only in the first part of a row; the other parts are plain text. And a one-line field does not read them at all. But every text box of several lines got the full row. In the starter `monster-battle`, with the row `{ember} | Ember Breath | 30`: "Ember Breath" marked and B pressed, and the card showed `**Ember Breath**`; an icon button behind it, and the card showed `Ember Breath{tide}` as letters. A name with a line break in it got the row too, and B drew `**Two** lines`. Decision 13 above was wrong for such a field.
+
+- [ ] **A1: Which boxes have helpers.** A column whose field in the layout is a text block: all of them. A column whose field is a list: all of them, held to the first part of a row (A2). A cost (an icons field): the palette and the small icons, and from the shared row only icons and numbers (A3). **Every other box has none:** no row, no Ctrl+B or Ctrl+I, no list after `{`. That is also a one-line column that is a text box only because its text has a line break, a column the layout does not read, and every column while no layout is wired.
+- [ ] **A2: In a list, a press outside the first part changes nothing.** The first part of a row is the line up to its first `|`. A new function without a DOM in `web/js/card_core.js`, `inFirstPart(text, start, end)`: true when on every line the chosen stretch touches, it ends at or before that line's first `|` (a line without one is all first part; a bare cursor counts as a stretch of no length). When it is false, B, I, flavour text, an icon, a number and a name from the list after `{` change nothing, and the status line says `A list shows bold, italic and icons only in the first part of a row.` Checks for it: `{ember} | Ember Breath | 30` with 0 to 7 true, 8 to 8 true, 10 to 22 false, 0 to 27 false; two rows marked from the first part of one into the next false; a row without `|` true.
+- [ ] **A3: On a cost, B, I and flavour text do nothing** and say `A cost has no bold or italic.` Reason: from the shared row they wrote stars into the cost.
+
+#### Part B: with nothing chosen, B and I behave as in every editor (must be fixed before the merge)
+
+Reason: decision 1 wrote the mark twice at the cursor, always. "Bold on, type, bold off, type on" then left `**Swift.** When****`, which is drawn as bold "Swift." and the letters ` When****`. B twice in an empty box left eight stars. Directly behind italic words, B gave `*The sky.*****`, which is drawn with all its stars and no italic at all.
+
+- [ ] **B1: Cases first** (text, cursor, mark, then the result and the cursor). They join the table of decision 2.
+
+  | Text | Cursor | Mark | Result | Cursor after | Why |
+  |---|---|---|---|---|---|
+  | (empty) | 0 | `**` | `****` | 2 | the pair, as before |
+  | `****` | 2 | `**` | (empty) | 0 | an empty pair goes |
+  | `**` | 1 | `*` | (empty) | 0 | the same for italic |
+  | `**Swift.**` | 8 | `**` | `**Swift.**` | 10 | steps out behind the closing mark |
+  | `**Swift.**` | 2 | `**` | `**Swift.**` | 0 | steps out in front of the opening mark |
+  | `*The sky.*` | 9 | `*` | `*The sky.*` | 10 | the same for italic |
+  | `***two***` | 6 | `**` | `***two***` | 9 | three stars are bold |
+  | `deal  damage` | 5 | `**` | `deal **** damage` | 7 | the pair, as before |
+  | `ab` | 1 | `**` | `a****b` | 3 | the pair, as before |
+  | `**Swift**` | 5 | `**` | `**Swi****ft**` | 7 | still drawn as bold "Swi" and bold "ft" |
+  | `*The sky.*` | 10 | `**` | refused, `why: "touching"` | | the pair would touch a mark and end the italic |
+  | `**a**` | 3 | `*` | refused, `why: "touching"` | | the same |
+
+  And the whole flow as one check: an empty text; B; `Swift.` typed at the cursor; B; ` When` typed at the cursor: the text is `**Swift.** When`.
+- [ ] **B2: The rule for nothing chosen,** in this order:
+  1. **An empty pair goes.** The stars around the cursor are exactly the mark and the mark again, no star more on either side, and the reader draws all of them as stars (they are no marks): they are taken away.
+  2. **The cursor steps out.** It stands at the inner end of a marked stretch of this style (only that stretch's closing stars are between it and the stretch's end): it moves behind them. At the inner start: in front of them. The text does not change; the function gives the text and the new cursor, without `refused`.
+  3. **Otherwise the pair is written,** the cursor between, and what was written is read again: the new stars must be drawn as stars, every other character as before, and the icons must be the same. If not, nothing is changed and the function gives `refused: true, why: "touching"`.
+- [ ] **B3: Two sentences for a refused press,** and `toggleMarks` says which with `why`:
+  - `why: "stars"`, when the line has a star that the reader draws as a star: `The stars in this text would be read as marks, so nothing was changed.`
+  - `why: "touching"`, otherwise: `Bold and italic words need a space between them, so nothing was changed.` Reason: `**Swift.** When` with "Swift" marked and I pressed has no loose star; italic cannot stand directly against bold. It happens in the pack's own sample deck.
+- [ ] **B4: Blanks have no style.** A chosen part counts as "all of it has the style" when every character of it that is no blank has. Case: `**a** **b**` marked as a whole (0 to 11), B: the result is `a b`, 0 to 3. (It was `**a b**` first, and plain only on the second press.) The same for flavour text on a line of two italic parts.
+- [ ] **B5: What a press leaves must have the same icons.** The reading-again of decision 1 also compares which braces are icons before and after (the icons of `parseRuns`, in order). Reason: with broken braces a press turned letters into an icon: `é*}{a*}` with 1 to 4 marked and B gave `é**}{a}**`, which draws an icon `a`. Such a press is refused with `why: "stars"`.
+- [ ] **B6: A line of more than 4,000 characters is not touched** (`MOST_SHOWN`, the most a field shows). `toggleMarks` and `toggleFlavour` give `refused: true, why: "long"` before they read it, and the sentence is `This line has more than 4,000 characters. A card does not show that much, so nothing was changed.` Reason: on one line of `**a ` repeated, a press took 14 s at 100,000 characters; the pattern for marks of plan 01 is slow on such a text and is not changed. The check "a long run of blanks inside a text takes no time" gets `toggleMarks` and `toggleFlavour` with that text.
+
+#### Part C: one way to write into a box
+
+- [ ] **C1: A button pressed for a box without the focus gives it the focus first,** with the cursor at the end of its text, and then writes as typing does. The branch of `write` for a box without the focus goes. Reason: with it, the press and what was typed before in another box became one step of ComfyUI's undo, Ctrl+Z needed three presses to show anything, and Ctrl+Z in the box did not take the press back, though the README says it does. This replaces the second sentence of decision 10.
+- [ ] **C2: An icon or number button directly behind an open brace finishes it.** `insertToken` with a bare cursor that `openBrace` finds a brace for does what `applySuggestion` does. Cases: `("pay {", 5, 5, "tide")` gives `pay {tide}`, 10; `("pay {ti", 7, 7, "tide")` gives `pay {tide}`, 10. Reason: `pay {{tide}` is drawn with a brace in front of the icon. The palette of a cost goes the same way.
+- [ ] **C3: Ctrl+B and Ctrl+I never leave a text field of the node.** In every text field inside the Deckbuilder (a one-line cell, a cost, the search, a field of the file bar) they are claimed with `claimKey`; where there are no helpers they do nothing. Reason: in a one-line field Ctrl+B reached ComfyUI, which bypassed the selected node without a word. It was so before this plan, but the README now teaches the key.
+- [ ] **C4: The palette and the list of names close when their box is scrolled out of sight** in the card list.
+
+#### Part D: the rows of buttons are built when they are needed
+
+- [ ] **D1:** a card's rows of buttons are built when the pointer or the focus first enters that card, not with the card. The line they stand in keeps its height from the start, so nothing moves when they come. Reason: with every text box carrying about 18 buttons, a change that is not typing went from 190 ms to 285 ms with 200 built cards and from 2.1 s to 3.0 s with 2,000, and the elements in the node doubled. Measure both again and report them; the times before this plan are the aim.
+- [ ] **D2:** Ctrl+B, Ctrl+I and the list after `{` work in a box whose row is not built yet.
+
+#### Part E: checks that were missing
+
+- [ ] **E1:** one check each for the mutations that survived: a cursor directly before and directly behind an icon (`chosenPart`); a marked stretch that only touches the chosen part, on either side (`restyled`); a chosen part that starts or ends at a line break; a chosen part with marks inside that are not drawn (`*a **b** c*` made plain); three stars inside italic words (`lineStyles`); names that start with the typed letters before names that hold them, and no looking past a line break (`suggestTokens`); `openBrace` across a line break; `canBeWritten` with `\r`; `toggleFlavour` on a line that ends in a lone `\r`; both halves of the emoji check in `changedPart`.
+- [ ] **E2:** the random check of decision 2 gets texts whose words are joined without a blank too (`**Swift.**When`, a mark directly against a word or another mark), and counts the refusals by `why`. No press may change a letter or leave a text drawn otherwise than meant; a refusal with `why: "stars"` on a text without a star drawn as a star is a failure.
+
+#### Part F: README
+
+- [ ] **F1:** in "Bold, italic, icons and costs": the buttons stand over text blocks and lists; a list takes them only in the first part of a row; a one-line field and a cost have no bold or italic; bold and italic words need a space between them; Ctrl+Z in the text box takes back what a button wrote, also when the box did not have the focus before. Correct "as it will stand on the card" for the small icons of a cost: a layout that puts braces around the column itself (`"takes": "{[cost]}"`) is not shown by them.
+
+#### Part G: close the task
+
+- [ ] **G1: Run everything** (`python -m pytest -q`, all `node tests/js/*.check.mjs`, the tests inside ComfyUI), and commit and push per part.
+- [ ] **G2: Check in the browser,** without a window, with real mouse presses and typed keys, in both node designs, one screenshot per point:
+  1. `monster-battle`: "Ember Breath" marked, B: nothing changes, the sentence shows. The same for an icon button behind it and for I on `30`. In the first part of the row B works, and the finished card shows it.
+  2. A name with a line break in it: no row of buttons, Ctrl+B does nothing and does not reach ComfyUI.
+  3. An empty rules box: Ctrl+B, type `Swift.`, Ctrl+B, type ` When`: the box holds `**Swift.** When` and the draft shows it. B twice in an empty box: empty again.
+  4. Behind `*The sky.*`, B: refused with the sentence about a space. `**Swift.** When` with "Swift" marked, I: the same sentence.
+  5. Type ` TYPED` in card 1, then press an icon button over card 2: the box of card 2 has the focus; Ctrl+Z in it takes the icon back; with the focus outside, one Ctrl+Z takes the icon back and the next one the typed words.
+  6. `pay {`, then an icon button: `pay {tide}`.
+  7. Ctrl+B with the cursor in a name, in a cost and in the search: the node is not bypassed.
+  8. The palette open, the list of cards scrolled until its box is out of sight: the palette is gone.
+  9. 200 and 2,000 cards: the time of a change that is not typing, and of a typed key, before this task and after it.
+  10. The steps of the issue's "Check in the browser" still pass.
+- [ ] **G3: A comment on pull request 38** with what this task changed, the numbers of D1, the test output, and what was left. No new pull request, no merge.
+
+**Known and left:** for a cost whose layout puts braces around the column itself, the small icons show nothing. With 4,000 characters of `**a ` in a box, a typed key takes about a second, because the draft looks for the text size at every key (plan 04 names it). The buttons act on `mousedown`, so a screen reader's click does not press them. A real Firefox, a real input method for Chinese or Japanese and a touchscreen were not tried.
