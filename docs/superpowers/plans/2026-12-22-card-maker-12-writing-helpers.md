@@ -380,4 +380,78 @@ Reason: decision 1 wrote the mark twice at the cursor, always. "Bold on, type, b
   10. The steps of the issue's "Check in the browser" still pass.
 - [ ] **G3: A comment on pull request 38** with what this task changed, the numbers of D1, the test output, and what was left. No new pull request, no merge.
 
+### Task 6: What the check of Task 5 changed
+
+Added on 2026-12-23. Task 5 was built as written (commits `9e631a8` to `f424253`). The check of it found that Part B was still too narrow, and it was changed in the same branch (commit `e1f07e1`). This task records what holds now. Where it differs from Task 5, this task counts.
+
+**Why.** B2 stepped out of marked words only when no blank stood beside the stars. The check ran "press, type, press, type" on nine card texts, at every place of the cursor, with six typed texts (`Q`, `Q J`, ` Q`, `Q `, ` Q `, `Q. `) and three after the second press: of 5,900 sequences 1,164 ended as meant. "Deal", Ctrl+B, " 3 damage" left `Deal** 3 damage**`, which is drawn with its stars; Ctrl+B, "Swift. ", Ctrl+B, "When" left `**Swift. ******When`. A reader takes no mark that has a blank on its inner side, so every blank typed beside the stars broke them.
+
+**Files:** `web/js/card_core.js` (`pressedAt`, `typedBlank`, `toggleFlavour`, `insertToken`, `cellMarks`), `web/js/card_deckbuilder.js` (`REFUSED`, `typeBlank`), `tests/js/card_core.check.mjs`, `README.md`.
+
+#### The rule for a press with nothing chosen (replaces B2)
+
+What a press writes is read again by the card's reader **with a letter typed at the cursor**: that letter must be drawn as meant, and every other character as before. The line without the letter does not count, because stars that wait for their words can be read together with marks further on (`****Costs (**Swift**)` is drawn with "Costs (" in bold until a letter stands in the pair). In this order:
+
+1. **A pair that an earlier press wrote is finished.** The mark stands right behind the cursor, and in front of it stand the same stars again (the nearest place that fits; up to four places are tried, a star that the reader takes for a mark is none of them). The words between get the mark, the blanks at their ends go outside, and the cursor stands behind them. With nothing between, the pair goes. What it is compared with is the line without the pair: all of that must be drawn as it would be then, and no star that is a mark now may be drawn afterwards. An empty pair whose stars are all drawn as stars is read as it stands: nothing else may be drawn in another way without it. A star more on an outer side that is drawn as a star means these are other stars than a pair (`***two ***`).
+2. **At an end of words that have the mark, the cursor steps over their stars** and nothing is written: at an inner end out of them, at an outer end into them (B behind `**Swift**` goes on with them). Between two such stretches (`**Swi**|**ft**`) they become one again.
+3. **Inside words that have the mark, they end in front of the cursor and begin again behind it,** with the blanks around the cursor between the two halves: `*The |sky.*` becomes `*The* |*sky.*`.
+4. **Inside words of the other style nothing is done,** `why: "inside"`. A word is bold or italic, never both, and a pair written there would not be seen.
+5. **Else the pair is written,** and the cursor stands between.
+
+Before all of them: a cursor behind an open brace is refused with `why: "icon"`.
+
+| Text | Cursor | Mark | Result | Cursor after | Rule |
+|---|---|---|---|---|---|
+| `**Swift. **` | 9 | `**` | `**Swift.** ` | 11 | 1 |
+| `Deal** 3 damage**` | 15 | `**` | `Deal **3 damage**` | 17 | 1 |
+| `**  **` | 4 | `**` | two blanks | 2 | 1 |
+| `**Q **Gain +**2** attack.` | 4 | `**` | `**Q** Gain +**2** attack.` | 6 | 1, read with the marks further on |
+| `****Gain +**2** attack.` | 2 | `**` | `Gain +**2** attack.` | 0 | 1 |
+| `**a ** b**` | 5 | `*` | refused, `why: "stars"` | | 1 does not fit: without the two stars "a b" would be bold |
+| `2 * 3 *b*` | 6 | `*` | the same text | 7 | 2: the star of the text is no beginning of a pair |
+| `**a**` | 5 | `**` | the same text | 3 | 2, into the words |
+| `**Swi****ft**` | 7 | `**` | `**Swift**` | 5 | 2 |
+| `*The sky.*` | 5 | `*` | `*The* *sky.*` | 6 | 3 |
+| `*T**he*` | 3 | `*` | `*The*` | 2 | 1: the two halves of rule 3, with nothing typed |
+| `*The sky.*` | 5 | `**` | refused, `why: "inside"` | | 4 |
+| `**a**` | 3 | `*` | refused, `why: "inside"` | | 4 (Task 5 said "touching") |
+| `Gain +**2** attack.` | 0 | `**` | `****Gain +**2** attack.` | 2 | 5 (Task 5 refused it) |
+| `*The sky.*` | 10 | `**` | refused, `why: "touching"` | | 5: bold cannot follow italic without a blank |
+| `{}` | 1 | `*` | refused, `why: "icon"` | | (the build of Task 5 said "touching") |
+
+All cases of B1 hold but `**a**`, 3, `*`.
+
+#### A blank typed right behind opening stars goes in front of them
+
+`typedBlank(text, cursor, blank)` in `web/js/card_core.js` gives the text with the blank in front of the stars and the cursor where it was, or null when the blank can be typed as it is. The stars are an empty pair (one or two stars, and as many behind the cursor), or the opening stars of words that have a mark. The page asks it in `beforeinput`, for one typed blank in a box that reads marks, and writes the result as typing (`typeBlank`); in a list it holds only in the first part of a row. So "Deal", Ctrl+B, " 3 damage" gives `Deal **3 damage**` with no second press. Stars that end italic words and begin them again (`*T*|*he*`) look like an empty pair and are told apart by how they are drawn: in italic. There a blank stays where it is typed.
+
+A blank typed in front of the closing stars is not moved: more bold words can follow it. Bold or italic that is not switched off stays broken by such a blank until the next word is typed or the key is pressed; the README says so.
+
+#### Smaller points
+
+- **`why: "icon"`** for a press that would change which braces are icons (B5 said "stars") and for a cursor inside braces. Sentence: `There is no bold or italic inside the braces of an icon, so nothing was changed.` **`why: "inside"`**: `A word is bold or italic, never both. Mark the words to change them.`
+- **A list that puts its rows together by a pattern** (`"takes": "[attack] | [kind] | [damage]"`): `cellMarks` gives "list" only for the columns that stand in front of the first `|` of their line of the pattern. The others land in a part the card reads no marks in, and have no buttons.
+- **An icon button behind an open brace finishes it only when what was typed since is a part of the name pressed** (case ignored, blanks at the ends ignored). Else the icon is written at the cursor. This replaces the rule of C2: `pay {2 mana: draw` and an icon button took the eleven typed characters away.
+- **Flavour text on a line without words** acts as the key does: the first press writes the pair, the second takes it away. (The second was refused.)
+- **The limit of the check "a long run of blanks inside a text takes no time" is 3 s.** At 1 s it failed twice on a busy PC; the mistake it guards against takes 14 s.
+
+#### Checks
+
+- `tests/js/card_core.check.mjs` has 94 checks. New: "a blank typed right behind opening stars goes in front of them", and "a press, typed words, a press, typed words: the card draws what was meant, wherever a blank is typed", which runs the sequences above and is judged by `parseRuns`. In it, typing is natural when a blank is typed first only behind a word and last only in front of one; every natural sequence must end as meant (3,556 do), and no sequence may lose a letter.
+- The random check of 50,000 presses judges a press with nothing chosen as the function judges itself, with a letter typed at the cursor.
+- Thirty-one changes that break the new code were tried one at a time; 28 are noticed by a check. The three that are not are second guards that no known text reaches (the icons compared in rule 1 and in rule 5, and the drawing compared in rule 1 beside the marks that must stay marks).
+- On 1,500 generated texts of plain words, icons and marked words (about 800,000 sequences), every natural sequence ended as meant but one kind: a blank typed last inside a pair in front of an icon, with no press after it.
+- In the browser, without a window, with typed keys, in both node designs: `card12-fixes\mine1.py` (twelve points) and `mine2.py` (the list by a pattern); no error in the console.
+
+#### Known and left
+
+- A pair that nothing is typed into stays as stars until the key is pressed again there.
+- A blank typed last inside a pair, and no press after it: the stars are drawn. The draft shows it at once.
+- Texts with three stars or with bold inside italic words, which the buttons never write: a press there is refused more often, and after odd typing it can leave stars.
+- `**A**word**B**`, marked words with a word right between them: after a blank typed last inside the first, the second press steps into the next words instead of finishing the pair.
+- A column that a one-line field takes first and a text block later has no buttons; `cellMarks` follows the first field, as `cellKind` does.
+- An icon whose name holds `|` breaks a row when it is written into a list.
+- A list breaks its rows also at rare characters (U+2028, U+2029, form feed, vertical tab, U+0085, U+001C to U+001E), which the buttons do not take for line breaks. They come only by pasting.
+- Ctrl+B with the focus in a dropdown of a card is ComfyUI's key. Only text fields claim it.
+
 **Known and left:** for a cost whose layout puts braces around the column itself, the small icons show nothing. With 4,000 characters of `**a ` in a box, a typed key takes about a second, because the draft looks for the text size at every key (plan 04 names it). The buttons act on `mousedown`, so a screen reader's click does not press them. A real Firefox, a real input method for Chinese or Japanese and a touchscreen were not tried.
