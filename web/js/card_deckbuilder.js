@@ -9,8 +9,9 @@
  * Above the list stand the folders the deck takes its pictures from (web/js/card_pictures.js); a picture column is a picker
  * of the pictures in its folder. "Place" on a card moves and zooms its picture in the box of the layout; the placing is kept in
  * a column of the card that the list does not show (placeColumn in web/js/card_core.js).
- * Buttons over a text box write the marks for bold, italic, icons and numbers into it; what they make of a text is worked out in
- * web/js/card_core.js ("writing marks into a text").
+ * Buttons over a text box write the marks for bold, italic, icons and numbers into it, a cost has a palette under its field, and
+ * an open brace brings a list of the names; what they make of a text is worked out in web/js/card_core.js ("writing marks into
+ * a text").
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -57,6 +58,7 @@ const NO_PICTURE = "This card has no picture the page can show. Choose one first
 const MOST_TILES = 60;                  // pictures shown at a time to choose from: each is the whole file, there is no small one
 const ROW_ICONS = 10;                   // of the buttons over a text box; "more" has the others
 const ROW_NUMBERS = ["1", "2", "3", "X"];
+const NAME_KEYS = ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"];         // while the list of names is open
 const REFUSED = "The stars in this text would be read as marks, so nothing was changed.";
 
 const FONT = `-apple-system,"Segoe UI",Roboto,sans-serif`;
@@ -106,15 +108,24 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-name{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:#9a9;margin:0 0 3px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
   .itl-card-deck-head{display:flex;align-items:center;gap:3px 8px;margin:0 0 3px}
-  .itl-card-deck-head .itl-card-deck-name{margin:0;min-width:0}
-  .itl-card-deck-write{display:flex;flex-wrap:wrap;align-items:center;gap:3px;min-width:0}
-  .itl-card-deck-write .itl-card-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:24px;height:22px;padding:0 4px;
+  .itl-card-deck-head .itl-card-deck-name{flex:none;max-width:40%;margin:0}
+  .itl-card-deck-write{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
+  .itl-card-deck-write .itl-card-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:22px;height:22px;padding:0 2px;
     border-radius:5px;font-size:12px;line-height:1}
   .itl-card-deck-write .itl-card-btn:hover{border-color:#e0a030}
-  .itl-card-deck-write .line{width:1px;height:16px;margin:0 3px;background:#555}
-  .itl-card-deck-write .itl-card-deck-thumb{width:16px;height:16px;background:none;pointer-events:none}
+  .itl-card-deck-write .line{width:1px;height:16px;margin:0 2px;background:#555}
+  :is(.itl-card-deck-write,.itl-card-deck-cost,.itl-card-deck-names) .itl-card-deck-thumb{width:16px;height:16px;background:none}
   .itl-card-deck-disc{flex:none;box-sizing:border-box;min-width:16px;max-width:60px;height:16px;padding:0 3px;border-radius:8px;overflow:hidden;background:#d9ccb0;
-    color:#2a1d10;font:700 10.5px/16px ${FONT};text-align:center;pointer-events:none}
+    color:#2a1d10;font:700 10.5px/16px ${FONT};text-align:center}
+  .itl-card-deck-disc.unknown{background:#c0392b;color:#fff}
+  .itl-card-deck-cost{flex:1;min-width:0;display:flex;gap:2px;height:16px;overflow:hidden;color:#999;line-height:16px}
+  .itl-card-deck-under{margin:-10px;padding:10px}
+  .itl-card-deck-under .icons{max-height:130px;margin-bottom:6px;overflow:auto;overscroll-behavior:contain}
+  .itl-card-deck-names{position:relative;max-height:226px;margin-top:5px;overflow:auto;overscroll-behavior:contain}
+  .itl-card-deck-names button{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;padding:4px 6px;background:none;border:1px solid transparent;
+    border-radius:5px;color:#eee;font:12.5px/1.4 Consolas,monospace;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+  .itl-card-deck-names button:hover{background:#3a3a3a}
+  .itl-card-deck-names button.on{border-color:#e0a030}
   .itl-card-deck-acts{flex:none;display:flex;gap:4px;align-items:flex-start}
   .itl-card-deck-acts .itl-card-btn{padding:3px 6px}
   .itl-card-deck table{border-collapse:separate;border-spacing:0;min-width:100%}
@@ -364,7 +375,7 @@ class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
       foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
-      known: null, lastBox: null });
+      known: null, lastBox: null, helper: null, spent: "" });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -904,7 +915,7 @@ class DeckEditor {
 
   /** Copies are there again: their addresses are the same, so the pictures that show them are loaded anew. */
   showAgain() {
-    for (const block of this.blocks.values()) for (const box of block.querySelectorAll(".itl-card-deck-thumb")) box.itlShows = null;
+    for (const block of this.blocks.values()) for (const box of block.querySelectorAll(".itl-card-deck-thumb,.itl-card-deck-cost")) box.itlShows = null;
     this.foldersLook = "";
     this.known = null;                                      // the icons in the buttons too
     this.sharedRow.itlShow();
@@ -1466,11 +1477,121 @@ class DeckEditor {
       box.focus({ preventScroll: true });
     }
     applyToBox(box, result);
+    this.help(box);
   }
 
-  /** Whether a key press is one of the writing helpers: Ctrl+B and Ctrl+I in a text box. A held key is taken too, and does nothing. */
+  /** The icons and numbers of a cost, small, beside the name of its column. */
+  costRow(card, name) {
+    const row = el("span", "itl-card-deck-cost");
+    row.itlShow = () => {
+      const { iconUrl } = deckPictures(this.deck);
+      const parts = C.costParts(C.cellText(card, name), (icon) => (iconUrl(icon) === null ? null : icon)).map((part) => ({ ...part, url: part.kind === "icon" ? iconUrl(part.name) : null }));
+      const shows = JSON.stringify(parts);
+      if (row.itlShows === shows) return;
+      row.itlShows = shows;
+      row.replaceChildren(...parts.slice(0, MOST_TILES).map(({ kind, name: part, url }) => {
+        if (kind === "icon") return thumb(url, inBraces(part), "icon");
+        const small = disc(kind === "number" ? part : "?");
+        small.title = kind === "number" ? inBraces(part) : `no icon named "${C.quoted(part)}"`;
+        small.classList.toggle("unknown", kind === "unknown");
+        return small;
+      }), ...(parts.length > MOST_TILES ? ["\u2026"] : []));
+    };
+    row.itlShow();
+    return row;
+  }
+
+  /** What the palette of a cost holds: every icon, the numbers, and a key that takes the last one away. */
+  palette() {
+    const icons = el("div", "itl-card-deck-write icons"), row = el("div", "itl-card-deck-write"), all = this.icons;
+    icons.append(...all.slice(0, MOST_TILES).map((icon) => this.iconButton(icon)));
+    row.append(...C.OFFERED_NUMBERS.map((name) => this.tokenButton(name, disc(name))), el("span", "line"),
+      this.writeButton("\u232b", "Take the last one away", (box) => this.write(box, (text) => {
+        const left = C.removeLastToken(text);
+        return { text: left, start: left.length, end: left.length };
+      })));
+    const more = `${MOST_TILES} of ${all.length} icons shown. Type { and a part of the name to find the others.`;
+    return [icons, row, ...(all.length > MOST_TILES ? [el("div", "itl-card-hint", more)] : [])];
+  }
+
+  /** The list of names that fit what was typed after an open brace, with the first one marked. */
+  nameList(names) {
+    const box = el("div", "itl-card-deck-names"), urls = new Map(this.icons.map(({ name, url }) => [name, url])), shown = names.slice(0, MOST_TILES);
+    box.append(...shown.map((name) => {
+      const b = this.writeButton(urls.has(name) ? thumb(urls.get(name), "", "icon") : disc(name), "", (at) => this.takeName(at, name));
+      b.className = "";
+      b.append(inBraces(name));
+      return b;
+    }));
+    return [el("div", "itl-card-hint", shown.length < names.length ? `${shown.length} of ${names.length} shown. Type on to find the others.`
+      : "Enter or Tab takes the marked one."), box];
+  }
+
+  /** Mark a name of the open list, and scroll the list until it is in sight. */
+  markName(at) {
+    const [, box] = this.helper.content.children, count = box.children.length, b = box.children[this.helper.marked = (at + count) % count];
+    for (const other of box.children) other.classList.toggle("on", other === b);
+    if (b.offsetTop < box.scrollTop) box.scrollTop = b.offsetTop;
+    else if (b.offsetTop + b.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = b.offsetTop + b.offsetHeight - box.clientHeight;
+  }
+
+  takeName(box, name) { this.write(box, (text, start) => C.applySuggestion(text, start, name)); }
+
+  /**
+   * Show what hangs under the text box that has the focus: the list of names while an icon is typed, else the palette of a cost.
+   * A list opens when the text has changed (`isTyped`); when only the cursor has moved, one that is open follows or closes. A palette
+   * that Escape has closed stays away while typing goes on, until the next click.
+   */
+  help(box, isTyped = false) {
+    if (document.activeElement !== box || !this.list.contains(box)) return;
+    const isMine = this.helper?.box === box, { value: text, selectionStart: at, selectionEnd: end } = box;
+    const isListed = isMine && this.helper.names !== null;
+    if (isListed && this.helper.text === text && this.helper.at === at && at === end) return;
+    const names = (isTyped || isListed) && at === end ? C.suggestTokens(text, at, this.icons.map(({ name }) => name))?.names ?? null : null;
+    if (!names && (box.itlCell.kind !== "icons" || (isTyped && !isMine))) {
+      if (isMine) this.panel?.close();
+      return;
+    }
+    if (!isMine) this.openUnder(box);
+    const { helper } = this, isPalette = !names && helper.icons === this.icons;
+    Object.assign(helper, { names, text, at, icons: names ? null : this.icons });
+    if (isPalette) return;                                  // it is there already
+    helper.content.replaceChildren(...(names ? this.nameList(names) : this.palette()));
+    if (names) this.markName(0);
+  }
+
+  /** The pop-over under a text box: `helper` holds what is in it until it closes. It never takes the focus from the box. */
+  openUnder(box) {
+    const content = el("div", "itl-card-deck-under"), helper = { box, content, names: null, icons: null, marked: 0 };
+    content.dataset.captureWheel = "true";                  // see the list of the cards
+    content.addEventListener("error", (e) => this.noteMissing(e.target), true);
+    this.runButtons(content, () => box);
+    this.panel?.close();
+    this.openPanel(box, content, 300, () => { if (this.helper === helper) this.helper = null; });
+    this.helper = helper;
+  }
+
+  /**
+   * Whether a key press is one of the writing helpers: the keys of the list of names while it is open, Ctrl+B and Ctrl+I in a text
+   * box. A held key is taken too and does nothing, also when the press before has closed the list.
+   */
   writingKey(e, box) {
     if (!box?.itlCell || !this.list.contains(box) || e.isComposing) return false;
+    if (e.repeat && e.key === this.spent) return true;
+    this.spent = "";
+    if (this.helper?.names) this.help(box);                 // the cursor can have been moved since the list was made
+    const { helper } = this, hasModifier = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
+    if (helper?.box === box && helper.names && !hasModifier && NAME_KEYS.includes(e.key)) {
+      if (e.repeat) return true;
+      if (e.key.startsWith("Arrow")) { this.markName(helper.marked + (e.key === "ArrowDown" ? 1 : -1)); return true; }
+      this.spent = e.key;
+      if (e.key !== "Escape") this.takeName(box, helper.names[helper.marked]);
+      else {
+        this.panel?.close();
+        this.help(box);                                     // the palette of a cost comes back
+      }
+      return true;
+    }
     const mark = { b: "**", i: "*" }[e.key.toLowerCase()];
     if (!mark || box.itlCell.kind !== "long" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
     if (!e.repeat) this.write(box, (text, start, end) => C.toggleMarks(text, start, end, mark));
@@ -1649,23 +1770,29 @@ class DeckEditor {
       if (kind === "long") this.grow([input]);
       this.node._cardChosen = this.cards.indexOf(card);
       this.edit(() => C.setCell(card, name, input.value), "typing");
+      if (!input.itlCell) return;
+      if (kind === "icons") input.itlShow?.();
+      this.help(input, true);
     });
     // The cell is left after a change: a step of undo of its own, or ComfyUI puts it into one with what is clicked next.
     input.addEventListener("change", keepStep);
     if (kind === "long" || kind === "icons") {
       input.itlCell = { card, name, kind };
-      input.addEventListener("focus", () => { this.lastBox = input; });
+      input.addEventListener("focus", () => { this.lastBox = input; this.help(input); });
+      input.addEventListener("click", () => this.help(input));
+      input.addEventListener("keyup", () => { if (this.helper?.names) this.help(input); });
+      input.addEventListener("blur", () => { if (this.helper?.box === input) this.panel?.close(); });
     }
     return input;
   }
 
-  /** What stands over a cell of a card: the name of its column, and over a text box the buttons that write into it. */
-  cellHead({ name, kind }, input) {
+  /** What stands over a cell of a card: the name of its column, with the buttons that write into a text box, or a cost in small icons. */
+  cellHead(card, { name, kind }, input) {
     const words = el("div", "itl-card-deck-name", name, name);
-    if (kind !== "long") return words;
-    const head = el("div", "itl-card-deck-head"), row = this.writingRow(() => input);
-    input.itlShow = row.itlShow;
-    head.append(words, row);
+    if (kind !== "long" && kind !== "icons") return words;
+    const head = el("div", "itl-card-deck-head"), beside = kind === "long" ? this.writingRow(() => input) : this.costRow(card, name);
+    input.itlShow = beside.itlShow;
+    head.append(words, beside);
     return head;
   }
 
@@ -1717,7 +1844,7 @@ class DeckEditor {
       const cell = el("div", "itl-card-deck-cell"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
       const input = this.cellInput(card, column);
-      cell.append(this.cellHead(column, input), input);
+      cell.append(this.cellHead(card, column, input), input);
       block.itlCells.push({ column: c, kind: column.kind, input });
       return cell;
     }));
