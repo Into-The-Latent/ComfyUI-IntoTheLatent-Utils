@@ -614,13 +614,21 @@ export function deletedPair(text, start, end)
 
 ### Plan 06
 ```python
-def slug(text: str) -> str
-def card_file_names(pattern: str, cards: list[dict], suffix: str = "") -> tuple[list[str], list[str]]   # (names, notes)
-def folder_name(pattern: str, deck_name: str) -> str        # under ComfyUI's output; raises when it would leave it
-def check_deck(layout: dict, cards: list[dict], files: dict, text_warnings: list[list[dict]] | None = None) -> dict
-        # {"fields": int, "pictures": int | None, "icons": int | None, "text": int | None, "cards": [[reason, ...]]}
-def check_status(result: dict) -> str
-# ITLCardComposer gains inputs save_to, file_name and the output "filenames"
+# nodes/card_core.py; no twins, the page shows a file name only from the report of a run
+def clean_name(text: str) -> str                            # a text as the name of a file or a folder
+def card_file_names(pattern: str, cards: list[dict], suffix: str = "") -> tuple[list[str], list[str]]   # (names with ".png", notes)
+def folder_name(pattern: str, deck_name: str) -> str        # under ComfyUI's output, "/" between its parts; raises when it would leave it
+def card_stamp(card: dict) -> str                           # eight hex digits; twin: cardStamp
+# ITLCardComposer gains the inputs save_to and file_name and the output "filenames";
+# its ui result gains "itl_card_report": [<JSON text>] with folder, saved, seconds, notes and cards (index, label, file, stamp, warnings)
+```
+```js
+// web/js/card_core.js; for the page alone
+export function cardStamp(card)                             // -> "a0e9d0e2"
+export function cardReasons(warnings)                       // -> ["no picture", "icon missing", "text too long", <another message>]
+export function checkCounts(reasonsOfCards)                 // -> { cards, ready, pictures, icons, text, other }
+export function checkStatus(counts, secondsPerCard = 2)     // -> the sentence under the list
+// A drawing's warnings have the kinds picture, icon, text, font and (new) place.
 ```
 
 ### Plan 07
