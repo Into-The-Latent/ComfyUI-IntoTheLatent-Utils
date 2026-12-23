@@ -787,6 +787,20 @@ def test_a_cards_placing_wins_over_the_fields():
     assert C.place_of({"kind": "picture", "takes": "[art]"}, {"art_place": "1 2", "[art]_place": "1 2"}) == C.DEFAULT_PLACE
 
 
+@pytest.mark.parametrize("case", CASES["place_of"], ids=lambda case: json.dumps(case["card"]))
+def test_the_first_field_of_a_layout_is_placed_as_in_the_browser(case):
+    lay = _layout_with_fields(case["fields"])
+    assert C.place_of(lay["fields"][0], case["card"], lay) == tuple(case["place"])
+    assert C.place_problem(lay["fields"][0], case["card"], lay) == case["problem"]
+
+
+def test_a_column_that_the_layout_reads_is_no_place_column():
+    art = {"kind": "picture", "takes": "art"}
+    assert C.place_column(art) == C.place_column(art, {"fields": [art]}) == "art_place"
+    for other in ({"kind": "text", "takes": "art_place"}, {"kind": "text", "takes": "[art_place]/9"}, {"kind": "shape", "showIf": "art_place"}):
+        assert C.place_column(art, {"fields": [other, art]}) is None
+
+
 def test_a_placing_that_cannot_be_read_has_a_sentence():
     field = {"kind": "picture", "takes": "art"}
     assert C.place_problem(field, {"art_place": "left top"}) == (

@@ -727,6 +727,24 @@ t("a card's placing wins over the field's, and one that cannot be read has a sen
   assert.deepEqual([C.placeColumn(field), C.placeColumn({ takes: "[art]" }), C.placeColumn({})], ["art_place", null, null]);
 });
 
+t("a column that the layout reads is no place column", () => {
+  for (const c of CASES.place_of) {
+    const lay = { fields: c.fields };
+    assert.deepEqual(C.placeOf(c.fields[0], c.card, lay), c.place, JSON.stringify(c));
+    assert.equal(C.placeProblem(c.fields[0], c.card, lay), c.problem, JSON.stringify(c));
+  }
+  const art = { kind: "picture", takes: "art" };
+  assert.deepEqual([C.placeColumn(art), C.placeColumn(art, { fields: [art] })], ["art_place", "art_place"]);
+  for (const other of [{ kind: "text", takes: "art_place" }, { kind: "text", takes: "[art_place]/9" }, { kind: "shape", showIf: "art_place" }]) {
+    assert.equal(C.placeColumn(art, { fields: [other, art] }), null);
+    assert.deepEqual(C.placeFields({ fields: [art, other] }), []);                  // no button and no tab for it
+  }
+  const both = [art, { kind: "picture", takes: "art_place" }];
+  assert.deepEqual(C.placeFields({ fields: both }), [both[1]]);
+  assert.deepEqual(both.map(({ takes }) => C.cellKind({ fields: both }, takes)), ["picture", "picture"]);
+  assert.deepEqual(C.artColumns({ fields: both }), ["art", "art_place"]);           // both keep their folder, picker and thumbnail
+});
+
 t("dragging moves the picture with the mouse", () => {
   near(C.dragPlace([50, 45, 100], -133.33, 40, 1600, 900, 400, 300), [100, 45, 100], 0.1);
   near(C.dragPlace([50, 45, 100], 66.67, 0, 1600, 900, 400, 300), [0, 45, 100], 0.1);

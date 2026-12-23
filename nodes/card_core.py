@@ -623,9 +623,8 @@ def all_columns(layout, cards):
     The others come in the order of their first use, but names that are whole numbers come first, by their value. That is
     on purpose: a browser lists such keys of an object first, whatever the file says, and both must give the same order.
     """
-    places = {place_column(field) for field in _picture_fields(layout)}
-    shown = [column for column in layout_columns(layout) if column not in places] if layout else []
-    known = places.union(shown)
+    shown = layout_columns(layout) if layout else []
+    known = {*shown, *_place_names(layout)}
     found = list(dict.fromkeys(column for card in cards for column in card if column not in known))
     numbers = sorted(filter(_WHOLE_NAME.fullmatch, found), key=lambda name: (len(name), name))
     others = numbers + [name for name in found if not _WHOLE_NAME.fullmatch(name)]
@@ -634,8 +633,7 @@ def all_columns(layout, cards):
 
 def place_columns(layout, cards):
     """The columns of the cards that hold the placing of a picture, in the order of the picture columns of the layout."""
-    names = dict.fromkeys(place_column(field) for field in _picture_fields(layout))
-    return [name for name in names if any(name in card for card in cards)]
+    return [name for name in _place_names(layout) if any(name in card for card in cards)]
 
 
 def select_cards(cards, make, card_number):
@@ -1045,20 +1043,32 @@ def write_place(place):
     return " ".join(str(half_up(value)) for value in place)
 
 
-def place_column(field):
-    """The column with a card's own placing of the picture of a field, or ``None`` when the field does not take one column."""
+def _place_names(layout):
+    """The place columns of the picture columns of a layout, in their order, also when no card has them."""
+    read = layout_columns(layout) if layout else []
+    names = dict.fromkeys(field["takes"] + _PLACE_END for field in _picture_fields(layout))
+    return [name for name in names if name not in read]
+
+
+def place_column(field, layout=None):
+    """The column with a card's own placing of the picture of a field, or ``None``.
+
+    There is none when the field does not take one column, and when the layout reads a column of that name itself: what a
+    card has there is a text or a picture of the card, and no placing may be written over it.
+    """
     takes = field.get("takes") or ""
-    return takes + _PLACE_END if takes and "[" not in takes else None
+    name = takes + _PLACE_END
+    return None if not takes or "[" in takes or (layout and name in layout_columns(layout)) else name
 
 
-def place_of(field, card):
+def place_of(field, card, layout=None):
     """The placing of a field's picture on a card: the card's own, else the field's, else ``DEFAULT_PLACE``."""
-    return parse_place(_as_text(card.get(place_column(field)))) or parse_place(field.get("place")) or DEFAULT_PLACE
+    return parse_place(_as_text(card.get(place_column(field, layout)))) or parse_place(field.get("place")) or DEFAULT_PLACE
 
 
-def place_problem(field, card):
+def place_problem(field, card, layout=None):
     """The sentence for a placing of a card that is there and cannot be read, or ``""``."""
-    column = place_column(field)
+    column = place_column(field, layout)
     text = _as_text(card.get(column))
     if not text.strip(_CSV_NAME_EDGE) or parse_place(text):
         return ""

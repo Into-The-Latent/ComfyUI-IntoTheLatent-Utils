@@ -638,6 +638,14 @@ def test_a_placing_that_cannot_be_read_is_reported():
         assert draw(lay, card, pictures=halves())[1] == []
 
 
+def test_a_column_that_the_layout_reads_is_not_taken_for_a_placing():
+    art = {"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "place": "100 50 100"}
+    lay = tiny([art, {"kind": "text", "takes": "name", "showIf": "art_place", "box": [0, 0, 1, 0.1]}])
+    for value in ("0 50 100", "yes"):
+        img, warnings = draw(lay, {"art": "x", "art_place": value}, pictures=halves())
+        assert img.getpixel((5, 50))[2] > 200 and warnings == []        # where the layout has it: all blue
+
+
 def test_without_a_placing_a_picture_is_cut_where_it_always_was():
     grey = Image.linear_gradient("L").resize((90, 230))
     lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])

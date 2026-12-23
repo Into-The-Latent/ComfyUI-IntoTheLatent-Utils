@@ -640,18 +640,16 @@ export function writeDeck(deck) {
  * of pictures are in neither list: placeColumns gives them.
  */
 export function allColumns(layout, cards) {
-  const places = new Set(pictureFields(layout).map(placeColumn));
-  const shown = layout ? layoutColumns(layout).filter((column) => !places.has(column)) : [];
+  const shown = layout ? layoutColumns(layout) : [];
   const found = new Set(cards.flatMap((card) => Object.keys(card)));
-  for (const column of [...shown, ...places]) found.delete(column);
+  for (const column of [...shown, ...placeNames(layout)]) found.delete(column);
   const numbers = [...found].filter((name) => WHOLE_NAME.test(name)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
   const others = [...numbers, ...[...found].filter((name) => !WHOLE_NAME.test(name))];
   return layout ? [shown, others] : [others, []];
 }
 
 /** The columns of the cards that hold the placing of a picture, in the order of the picture columns of the layout. */
-export const placeColumns = (layout, cards) => [...new Set(pictureFields(layout).map(placeColumn))]
-  .filter((name) => cards.some((card) => Object.hasOwn(card, name)));
+export const placeColumns = (layout, cards) => placeNames(layout).filter((name) => cards.some((card) => Object.hasOwn(card, name)));
 
 /** The cards a run makes, as [[index, card], ...]; { ok: false, error } when there is none. `cardNumber` counts from 1. */
 export function selectCards(cards, make, cardNumber) {
@@ -1090,23 +1088,34 @@ export function parsePlace(text) {
 /** The text of a placing, in whole percent: "50 35 115". */
 export const writePlace = (place) => place.map(halfUp).join(" ");
 
-/** The column with a card's own placing of the picture of a field, or null when the field does not take one column. */
-export function placeColumn(field) {
-  const takes = own(field, "takes") || "";
-  return takes && !takes.includes("[") ? takes + PLACE_END : null;
+// The place columns of the picture columns of a layout, in their order, also when no card has them.
+function placeNames(layout) {
+  const read = layout ? layoutColumns(layout) : [];
+  return [...new Set(pictureFields(layout).map((field) => field.takes + PLACE_END))].filter((name) => !read.includes(name));
 }
 
-// What a card has in that column, as text.
-const placeText = (field, card) => { const column = placeColumn(field); return column === null ? "" : cellText(card, column); };
+/**
+ * The column with a card's own placing of the picture of a field, or null. There is none when the field does not take one column,
+ * and when the layout reads a column of that name itself: what a card has there is a text or a picture of the card, and no
+ * placing may be written over it.
+ */
+export function placeColumn(field, layout = null) {
+  const takes = own(field, "takes") || "", name = takes + PLACE_END;
+  return !takes || takes.includes("[") || (layout && layoutColumns(layout).includes(name)) ? null : name;
+}
+
+// What a card has in a place column, as text.
+const placeText = (card, column) => (column === null ? "" : cellText(card, column));
 
 /** The placing of a field's picture on a card: the card's own, else the field's, else DEFAULT_PLACE. */
-export const placeOf = (field, card) => parsePlace(placeText(field, card)) ?? parsePlace(own(field, "place")) ?? DEFAULT_PLACE;
+export const placeOf = (field, card, layout = null) => parsePlace(placeText(card, placeColumn(field, layout)))
+  ?? parsePlace(own(field, "place")) ?? DEFAULT_PLACE;
 
 /** The sentence for a placing of a card that is there and cannot be read, or "". */
-export function placeProblem(field, card) {
-  const text = placeText(field, card);
+export function placeProblem(field, card, layout = null) {
+  const column = placeColumn(field, layout), text = placeText(card, column);
   return /[^ \t\r\n\u00a0]/.test(text) && !parsePlace(text)          // more than blanks
-    ? `the placing in "${quoted(placeColumn(field))}" cannot be read; the layout's placing is used` : "";
+    ? `the placing in "${quoted(column)}" cannot be read; the layout's placing is used` : "";
 }
 
 /** The part of a picture that its box shows, as [left, top, right, bottom] in pixels of the picture. */
@@ -1560,9 +1569,10 @@ export function namesTwice(files) {
 /** The picture columns whose picture is not stretched over its box: the art of a card, not its frame. */
 export const artColumns = (layout) => [...new Set(pictureFields(layout).filter((field) => own(field, "fit") !== "fill").map((field) => field.takes))];
 
-/** The first field of each of these columns: its box gives the shape in which the pictures of the column are placed. */
+/** The first field of each of these columns that has a place column: its box gives the shape in which the pictures are placed. */
 export const placeFields = (layout) => artColumns(layout)
-  .map((column) => pictureFields(layout).find((field) => field.takes === column && own(field, "fit") !== "fill"));
+  .map((column) => pictureFields(layout).find((field) => field.takes === column && own(field, "fit") !== "fill"))
+  .filter((field) => placeColumn(field, layout) !== null);
 
 /**
  * The placing after an arrow key: the picture goes `dx` percent to the right and `dy` down. As with the mouse, a side on which

@@ -497,10 +497,10 @@ class _Card:
         if fill:
             shown = picture.resize((w, h), Image.LANCZOS)
         else:
-            problem = core.place_problem(field, self.card)
+            problem = core.place_problem(field, self.card, self.layout)
             if problem:
                 self.warn("picture", problem)
-            part = core.cover_box(*picture.size, w, h, core.place_of(field, self.card))
+            part = core.cover_box(*picture.size, w, h, core.place_of(field, self.card, self.layout))
             shown = picture.resize((w, h), Image.LANCZOS, box=part)
         line_w = _number(field, "lineW", 1.5)
         if not field.get("line") or not line_w:

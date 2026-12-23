@@ -721,7 +721,8 @@ class DeckEditor {
     const layout = upstreamLayout(this.node), [columns] = this.columnsOf(this.cards);
     this.columns = columns.map((name) => ({ name, kind: C.cellKind(layout, name), choices: C.choices(layout, name) }));
     this.artColumn = C.artColumns(layout)[0] ?? null;       // the one a card shows at the start of its line
-    const look = JSON.stringify([this.view, this.columns, this.artColumn]);
+    this.canPlace = C.placeFields(layout).length > 0;       // whether a card has a picture that can be placed
+    const look = JSON.stringify([this.view, this.columns, this.artColumn, this.canPlace]);
     if (look !== this.look) this.blocks.clear();            // the cards have to be built anew
     this.look = look;
     for (const [view, button] of Object.entries(this.viewButtons)) button.classList.toggle("on", view === this.view);
@@ -1163,7 +1164,7 @@ class DeckEditor {
     let field, column, img, size;                           // of the tab that is open; size: the width and height of the frame
     let isChanged = false, rest = 0;                        // whether ComfyUI has still to be told of a change
 
-    const placing = () => C.placeOf(field, card);
+    const placing = () => C.placeOf(field, card, layout);
     const show = () => {
       const place = placing(), [across, down, percent] = place.map(C.halfUp);
       placeImage(img, place);
@@ -1191,7 +1192,7 @@ class DeckEditor {
     const open = (at) => {
       finish();
       field = fields[at];
-      column = C.placeColumn(field);
+      column = C.placeColumn(field, layout);
       [...tabs.children].forEach((tab, i) => tab.classList.toggle("on", i === at));
       const mm = C.boxToMm(field.box, layout).slice(2), longest = Math.max(...mm, 0.01);
       size = mm.map((side) => Math.max(1, side / longest * FRAME));
@@ -1263,7 +1264,7 @@ class DeckEditor {
 
   /** Give every card the placing that one has. The question takes the place of the panel. */
   async placeAll(card, field, anchor) {
-    const { deck } = this, text = C.writePlace(C.placeOf(field, card)), column = C.placeColumn(field);
+    const { deck } = this, layout = upstreamLayout(this.node), text = C.writePlace(C.placeOf(field, card, layout)), column = C.placeColumn(field, layout);
     if (await ask(anchor, `Give all ${this.cards.length} cards this placing?`, ["Give it to all", "Cancel"]) !== "Give it to all" || deck !== this.deck) return;
     const taking = this.cards.filter((one) => this.hasRoomFor(one, column)), left = this.cards.length - taking.length;
     if (!taking.length) return;                             // hasRoomFor has said why
@@ -1452,7 +1453,7 @@ class DeckEditor {
 
   acts(card) {
     const box = el("div", "itl-card-deck-acts");
-    if (this.artColumn !== null) box.append(this.placeButton(card, "\u2725"));
+    if (this.canPlace) box.append(this.placeButton(card, "\u2725"));
     box.append(this.button("\u29c9", "Duplicate this card", () => this.copyCard(card)),
       this.button("\u{1F5D1}", "Remove this card", () => this.removeCard(card)));
     return box;
@@ -1490,7 +1491,7 @@ class DeckEditor {
     left.append(el("div", "itl-card-deck-no"));
     if (this.artColumn !== null) {
       left.classList.add("pic");
-      left.append(block.itlThumb = this.cardThumb(card), this.placeButton(card, "\u2725 Place"));
+      left.append(block.itlThumb = this.cardThumb(card), ...(this.canPlace ? [this.placeButton(card, "\u2725 Place")] : []));
     }
     left.append(grip);
     block.itlCells = [];

@@ -377,9 +377,9 @@ class Draft {
       none.style.fontSize = this.px(Math.min(24, h * 0.3));
       root.append(none);
     } else {
-      const img = this.place(this.image(url, fill ? "fill" : "cover"), 0, 0, w, h), problem = fill ? "" : C.placeProblem(f, this.card);
+      const img = this.place(this.image(url, fill ? "fill" : "cover"), 0, 0, w, h), problem = fill ? "" : C.placeProblem(f, this.card, this.layout);
       if (problem) this.warn("picture", problem);
-      if (!fill) placeImage(img, C.placeOf(f, this.card));
+      if (!fill) placeImage(img, C.placeOf(f, this.card, this.layout));
       root.append(img);
     }
     const line = f.lineW ?? 1.5;

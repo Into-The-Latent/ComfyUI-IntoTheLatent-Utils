@@ -139,7 +139,31 @@
      "shown": ["art", "back"], "unused": ["place", "_place", "Art_place"], "place": ["art_place", "back_place"]},
     {"fields": [{"kind": "picture", "takes": "[id]-art"}, {"kind": "picture"}, {"kind": "text", "takes": "art"}],
      "cards": [{"id_place": "1 2", "art_place": "1 2"}], "shown": ["id", "art"], "unused": ["id_place", "art_place"], "place": []},
-    {"fields": null, "cards": [{"art": "a", "art_place": "1 2"}], "shown": ["art", "art_place"], "unused": [], "place": []}
+    {"fields": null, "cards": [{"art": "a", "art_place": "1 2"}], "shown": ["art", "art_place"], "unused": [], "place": []},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "picture", "takes": "art_place"}],
+     "cards": [{"art": "drake", "art_place": "tide", "art_place_place": "1 2", "rarity": "r"}],
+     "shown": ["art", "art_place"], "unused": ["rarity"], "place": ["art_place_place"]},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "text", "takes": "art_place"}, {"kind": "picture", "takes": "back"}],
+     "cards": [{"art": "drake", "art_place": "The north", "back_place": "1 2"}],
+     "shown": ["art", "art_place", "back"], "unused": [], "place": ["back_place"]},
+    {"fields": [{"kind": "picture", "takes": "art", "showIf": "art_place"}],
+     "cards": [{"art": "drake", "art_place": "50 35"}], "shown": ["art", "art_place"], "unused": [], "place": []},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "text", "takes": "[art_place] of 9"}],
+     "cards": [{"art_place": "7", "art": "drake"}], "shown": ["art", "art_place"], "unused": [], "place": []},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "shape", "fillBy": {"col": "art_place", "map": {"a": "#fff"}}}],
+     "cards": [{"art_place": "a"}], "shown": ["art", "art_place"], "unused": [], "place": []},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "text", "takes": "Art_place"}],
+     "cards": [{"art_place": "1 2"}], "shown": ["art", "Art_place"], "unused": [], "place": ["art_place"]}
+  ],
+  "place_of": [
+    {"fields": [{"kind": "picture", "takes": "art", "place": "10 20 150"}, {"kind": "text", "takes": "name"}], "card": {"art_place": "50 35 115"}, "place": [50, 35, 115], "problem": ""},
+    {"fields": [{"kind": "picture", "takes": "art", "place": "10 20 150"}, {"kind": "text", "takes": "name"}], "card": {"art_place": "left top"}, "place": [10, 20, 150],
+     "problem": "the placing in \"art_place\" cannot be read; the layout's placing is used"},
+    {"fields": [{"kind": "picture", "takes": "art", "place": "10 20 150"}, {"kind": "text", "takes": "art_place"}], "card": {"art_place": "50 35 115"}, "place": [10, 20, 150], "problem": ""},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "picture", "takes": "art_place"}], "card": {"art": "drake", "art_place": "tide"}, "place": [50, 45, 100], "problem": ""},
+    {"fields": [{"kind": "picture", "takes": "art_place"}, {"kind": "picture", "takes": "art"}], "card": {"art_place": "tide", "art_place_place": "1 2"}, "place": [1, 2, 100], "problem": ""},
+    {"fields": [{"kind": "picture", "takes": "art", "showIf": "art_place"}], "card": {"art_place": "yes"}, "place": [50, 45, 100], "problem": ""},
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "text", "takes": "[art_place] of 9"}], "card": {"art_place": "7 8"}, "place": [50, 45, 100], "problem": ""}
   ],
   "layout_errors": [
     {"field": {"color": "red"}, "words": ["field 2", "\"color\"", "red"]},
@@ -337,6 +361,7 @@
   "columns": [
     {"takes": ["name", "[power] / [guard]"], "cards": [{"rarity": "r", "name": "a", "artist": "b"}, {"guard": "1", "set": "s", "rarity": "x"}], "shown": ["name", "power", "guard"], "unused": ["rarity", "artist", "set"]},
     {"takes": ["name"], "cards": [{"b": "1", "12": "2", "name": "n", "7": "3", "a": "4"}, {"0": "5", "07": "6", "-1": "7", "1.5": "8", "4294967296": "9", "4294967295": "9"}], "shown": ["name"], "unused": ["0", "7", "12", "4294967295", "4294967296", "b", "a", "07", "-1", "1.5"]},
+    {"takes": ["art", "art_place"], "cards": [{"art_place": "The north", "art": "x", "back_place": "1 2"}], "shown": ["art", "art_place"], "unused": ["back_place"]},
     {"takes": ["12", "7"], "cards": [{"7": "a", "3": "b", "12": "c"}], "shown": ["12", "7"], "unused": ["3"]},
     {"takes": null, "cards": [{"b": "1", "10": "2", "a": "3"}, {"c": "4", "9": "5"}], "shown": ["9", "10", "b", "a", "c"], "unused": []},
     {"takes": ["toString"], "cards": [{"__proto__": "1", "constructor": "2"}], "shown": ["toString"], "unused": ["__proto__", "constructor"]},
