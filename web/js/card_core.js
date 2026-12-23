@@ -1765,8 +1765,11 @@ const MOST_PAIRS = 4;                   // places in front of the cursor that ar
  * Until the pair is finished, its stars can be read together with marks further on (`**Costs **(**Swift**)`, `**Costs **(*or more*)`),
  * so what is compared with is the line without the pair: all of that must be drawn as it would be then, the words in the pair with
  * the mark, and no star that is a mark now may be drawn afterwards.
+ *
+ * `isSure` is for a key that did not ask for this mark (Enter, the other key): then stars with a blank right behind them are no
+ * beginning of a pair. A press never leaves a blank there (typedBlank), but a person's own stars have one: `* Flying * Haste`.
  */
-function finishPair(line, { styles }, at, mark) {
+function finishPair(line, { styles }, at, mark, isSure = false) {
   const size = mark.length, end = at + size, style = mark === MARKS.bold ? "bold" : "italic";
   if (line.slice(at, end) !== mark) return null;
   const isLoose = (i) => line[i] === "*" && styles[i] !== null, isDrawn = (from, to) => !styles.slice(from, to).includes(null);
@@ -1776,6 +1779,7 @@ function finishPair(line, { styles }, at, mark) {
     tried++;
     const inner = line.slice(open + size, at), words = stripChars(inner, NAME_EDGE), lead = words ? inner.indexOf(words[0]) : inner.length;
     if (isLoose(open - 1) || isLoose(end)) continue;        // a star more on an outer side: these are other stars than a pair (`***two ***`)
+    if (isSure && isBlank(inner[0])) continue;
     const before = line.slice(0, open), stars = words ? mark : "", from = open + size + lead, none = Array(stars.length).fill(null);
     const text = before + inner.slice(0, lead) + stars + words + stars + inner.slice(lead + words.length) + behind, read = lineStyles(text).styles;
     const around = (first, inside, then) => [...first, ...blanks(lead), ...none, ...inside, ...none, ...blanks(inner.length - lead - words.length), ...then];
@@ -1823,8 +1827,9 @@ function pressedAt(line, at, mark, isAgain = false) {
 
   const done = finishPair(line, read, at, mark);            // 1
   if (done) return done;
-  const ended = finishPair(line, read, at, other);          // 2
-  if (ended) return pressedAt(ended.text, ended.at, mark);
+  const ended = finishPair(line, read, at, other, true);    // 2
+  const behind = ended ? pressedAt(ended.text, ended.at, mark) : null;
+  if (behind && !behind.why) return behind;                 // refused there, the press is judged where it stands
   const left = stretches.find(([, to, kind, stars]) => MARKS[kind] === other && at === to - stars);
   if (left) return pressedAt(line, left[1], mark);
 
@@ -1938,36 +1943,50 @@ export function typedBlank(text, start, end, blank = " ") {
 
 /**
  * A line break typed inside marked words, or in a pair that waits for its words, would leave stars on both lines, for no mark
- * reaches over a line break. The words in front of the break keep the mark, with the blanks beside the break outside; the words
- * behind it get the mark anew, and the cursor stands in them. With no words behind it the mark ends with the line.
+ * reaches over a line break. The words in front of the break keep the mark, with the blanks beside the break outside, and the words
+ * behind it get the mark anew. With no words behind it the mark ends with the line. The cursor stands right behind the break, as
+ * after any Enter. Chosen words that the break is typed over go first.
  *
- * `typed` is "|" for a list, in the first part of a row: behind it the card reads no marks, so the words behind it lose theirs.
+ * `typed` is "|" for a list, in the first part of a row. Behind it the card reads no marks, so everything behind it in that part
+ * loses its marks: only what is drawn is left of it.
  */
 export function typedBreak(text, start, end, typed = "\n") {
+  if (start !== end) return typedBreak(text.slice(0, start) + text.slice(end), start, start, typed);
   const [first, last] = lineAt(text, start), line = text.slice(first, last), at = start - first;
-  if (start !== end || !line.includes("*") || isTooLong(line) || inBraces(line, at)) return null;
-  const read = lineStyles(line), { styles } = read, keeps = typed === "\n";
-  const whole = (head, tail, cursor) => ({ text: text.slice(0, first) + head + typed + tail + text.slice(last), start: first + cursor, end: first + cursor });
+  if (!line.includes("*") || isTooLong(line) || inBraces(line, at)) return null;
+  const read = lineStyles(line), { styles } = read, isBreak = typed === "\n", icons = (part) => parseRuns(part).filter(([kind]) => kind === "icon");
   const [from, to, , count] = read.stretches.find(([begin, stop, , stars]) => begin + stars <= at && at <= stop - stars) ?? [];
+  // The two parts of the line, and how each is to be drawn: as it was in the whole line.
+  let head = line.slice(0, at), tail = line.slice(at), wanted = [styles.slice(0, at), styles.slice(at)];
   if (from === undefined) {             // a pair that waits for its words is finished in front of the break, or goes
-    const done = finishPair(line, read, at, line.startsWith(MARKS.bold, at) ? MARKS.bold : MARKS.italic);
-    return done && whole(done.text.slice(0, done.at), done.text.slice(done.at), done.at + typed.length);
+    const done = finishPair(line, read, at, line.startsWith(MARKS.bold, at) ? MARKS.bold : MARKS.italic, true);
+    if (done) {
+      const now = lineStyles(done.text).styles;
+      [head, tail, wanted] = [done.text.slice(0, done.at), done.text.slice(done.at), [now.slice(0, done.at), now.slice(done.at)]];
+    } else if (isBreak) return null;    // nothing to do for a line break; a `|` still takes the marks behind it
+  } else {
+    let left = at, right = at;          // of the blanks around the cursor
+    while (left > from + count && isBlank(line[left - 1])) left--;
+    while (right < to - count && isBlank(line[right])) right++;
+    const stars = "*".repeat(count), none = Array(count).fill(null);
+    const marked = (begin, stop) => (begin < stop ? stars + line.slice(begin, stop) + stars : "");
+    const drawn = (begin, stop) => (begin < stop ? [...none, ...styles.slice(begin, stop), ...none] : []);
+    head = line.slice(0, from) + marked(from + count, left) + line.slice(left, at);
+    tail = line.slice(at, right) + marked(right, to - count) + line.slice(to);
+    wanted = [[...styles.slice(0, from), ...drawn(from + count, left), ...styles.slice(left, at)], [...styles.slice(at, right), ...drawn(right, to - count), ...styles.slice(to)]];
   }
-  let left = at, right = at;            // of the blanks around the cursor
-  while (left > from + count && isBlank(line[left - 1])) left--;
-  while (right < to - count && isBlank(line[right])) right++;
-  const stars = "*".repeat(count), none = Array(count).fill(null), hasLeft = left > from + count, hasRight = right < to - count;
-  const marked = (begin, stop) => stars + line.slice(begin, stop) + stars, drawn = (begin, stop) => [...none, ...styles.slice(begin, stop), ...none];
-  const head = line.slice(0, from) + (hasLeft ? marked(from + count, left) : "") + line.slice(left, at);
-  const wantedHead = [...styles.slice(0, from), ...(hasLeft ? drawn(from + count, left) : []), ...styles.slice(left, at)];
-  // Behind a `|` only what is drawn is left of the words: the stars of marks inside them would be letters there.
-  const behind = keeps ? marked(right, to - count) : Array.from(line.slice(right, to - count), (char, i) => (styles[right + i] === null ? "" : char)).join("");
-  const tail = line.slice(at, right) + (hasRight ? behind : "") + line.slice(to);
-  const wantedTail = [...styles.slice(at, right), ...(hasRight ? drawn(right, to - count) : []), ...styles.slice(to)];
-  const icons = (part) => parseRuns(part).filter(([kind]) => kind === "icon");
-  if (drawing(head, lineStyles(head).styles) !== drawing(head, wantedHead)) return null;
-  if (keeps && (drawing(tail, lineStyles(tail).styles) !== drawing(tail, wantedTail) || String([...icons(head), ...icons(tail)]) !== String(icons(line)))) return null;
-  return whole(head, tail, head.length + typed.length + (keeps && hasRight && right === at ? count : 0));
+  // Each part is read alone now. A mark around both of them, as the reader can find one in stars of the text, would be torn.
+  const isRead = (part, styles) => drawing(part, lineStyles(part).styles) === drawing(part, styles);
+  if (!isRead(head, wanted[0])) return null;
+  if (isBreak) {
+    if (!isRead(tail, wanted[1]) || String([...icons(head), ...icons(tail)]) !== String(icons(line))) return null;
+  } else {                              // behind a `|`: without the stars that were marks in the line
+    const kept = tail.split("").filter((char, i) => wanted[1][i] !== null).join("");
+    if (kept === tail && head === line.slice(0, at)) return null;
+    tail = kept;
+  }
+  const cursor = first + head.length + typed.length;
+  return { text: text.slice(0, first) + head + typed + tail + text.slice(last), start: cursor, end: cursor };
 }
 
 /** Backspace or Delete with the cursor in a pair that nothing was typed into: the pair goes as a whole, as it came. */

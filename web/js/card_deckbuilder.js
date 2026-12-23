@@ -1504,7 +1504,7 @@ class DeckEditor {
     const change = type === "insertLineBreak" || type === "insertParagraph" ? C.typedBreak
       : type === "insertText" && data === "|" && isList ? (text, start, end) => C.typedBreak(text, start, end, data)
         : type === "insertText" && typeof data === "string" ? (text, start, end) => C.typedBlank(text, start, end, data)
-          : type === "deleteContentBackward" || type === "deleteContentForward" ? C.deletedPair : null;
+          : ["deleteContentBackward", "deleteContentForward", "deleteWordBackward", "deleteWordForward"].includes(type) ? C.deletedPair : null;
     if (!change) return;
     const orNot = (text, start, end) => change(text, start, end) ?? { text, start, end, refused: true };
     const chosen = [box.selectionStart, box.selectionEnd], result = isList ? C.changeFirstPart(orNot, box.value, ...chosen) : orNot(box.value, ...chosen);

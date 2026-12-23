@@ -912,6 +912,8 @@ t("bold and italic go on and come off, as the card draws them", () => {
     ["****", 2, 2, "*", "**", 1, 1], ["**", 1, 1, "**", "****", 2, 2], ["*a* **", 5, 5, "**", "*a* ****", 6, 6],          // an empty pair becomes the other one
     ["**Swift. **", 9, 9, "*", "**Swift.** **", 12, 12], ["*Calm *", 6, 6, "**", "*Calm* ****", 9, 9],
     ["**a**", 3, 3, "*", "**a****", 6, 6], ["**Swift.**", 8, 8, "*", "**Swift.****", 11, 11], ["***two***", 6, 6, "*", "***two*****", 10, 10],
+    // Stars of the text with a blank behind them are no pair of the other mark: the press is written where it stands.
+    ["2 * 3 * 4", 6, 6, "**", "2 * 3 ***** 4", 8, 8], ["Costs 2* or 3* mana", 13, 13, "**", "Costs 2* or 3***** mana", 15, 15],
     // A brace that nothing closes is a letter.
     ["pay {ti", 7, 7, "**", "pay {ti****", 9, 9], ["{ a", 1, 1, "*", "{** a", 2, 2], ["a {b c", 6, 6, "**", "a {b c****", 8, 8],
     ["a {b {c}", 5, 5, "**", "a {b ****{c}", 7, 7],                                 // the brace behind the cursor is the one of another icon
@@ -969,7 +971,7 @@ t("a blank typed right behind opening stars goes in front of them", () => {
   assert.equal(C.typedBlank("a b", 0, 1), null);
   for (const [text, at, blank] of [["*T**he*", 3], ["**Swi****ft**", 7],          // words end there and begin again: a blank is right between them
     ["a * b", 3], ["2 **", 4], ["**a**", 5], ["*a*", 3], ["******", 4], ["******", 3], ["**a*", 3], ["{a*", 3], ["", 0], ["*", 1], ["ab", 1],
-    ["**a****b**", 5], ["**a*** *", 6],                                            // between two stretches, and behind a star of the text
+    ["**a****b**", 5], ["**a*** *", 6], ["{****", 3],                              // between two stretches, behind a star of the text, behind an open brace
     ["*a*****", 5],                                                                // three stars in front and two behind are no pair
     ["****", 2, "a"], ["****", 2, ""], ["****", 2, "  "], [`${"a".repeat(C.MOST_SHOWN)}****`, C.MOST_SHOWN + 2]]) {
     assert.equal(C.typedBlank(text, at, at, blank), null, `${JSON.stringify(text.slice(0, 20))} ${at}`);
@@ -979,26 +981,35 @@ t("a blank typed right behind opening stars goes in front of them", () => {
 t("a line break typed inside marks ends them in front of it, and begins them again behind it", () => {
   for (const [text, at, after, cursor] of [
     ["**Swift.**", 8, "**Swift.**\n", 11], ["*The sky.*", 9, "*The sky.*\n", 11],                       // at the end of the words: the mark ends with the line
-    ["**Swift. **", 9, "**Swift.** \n", 12], ["Deal** 3**", 8, "Deal **3**\n", 11], ["****", 2, "\n", 1],      // a pair that waited for its words
-    ["**Swift.When**", 8, "**Swift.**\n**When**", 13],                                                  // in the middle: the cursor stands in the second half
-    ["**Swift. When**", 8, "**Swift.**\n **When**", 11], ["**Swift. When**", 9, "**Swift.** \n**When**", 14],       // the blanks beside the break are outside
-    ["*The sky.*", 1, "\n*The sky.*", 2], ["***two words***", 6, "***two***\n ***words***", 10],
+    ["**Swift. **", 9, "**Swift.** \n", 12], ["*Calm *", 6, "*Calm* \n", 8], ["****", 2, "\n", 1], ["**", 1, "\n", 1],        // a pair that waited for its words
+    ["**Swift.When**", 8, "**Swift.**\n**When**", 11],                                                  // in the middle: both halves have the mark
+    ["**Swift. When**", 8, "**Swift.**\n **When**", 11], ["**Swift. When**", 9, "**Swift.** \n**When**", 12],       // the blanks beside the break are outside
+    ["*The sky.*", 1, "\n*The sky.*", 1], ["***two words***", 6, "***two***\n ***words***", 10],
     ["x\n**Swift. When**\ny", 10, "x\n**Swift.**\n **When**\ny", 13], ["{a} **b {c} d**", 11, "{a} **b {c}**\n **d**", 14],
   ]) assert.deepEqual(C.typedBreak(text, at, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
-  // The browser's own line break: outside marks, over chosen words, in braces, and where the two halves would not be read as before.
+  // Chosen words that the break is typed over go first.
+  assert.deepEqual(C.typedBreak("**Swift. When it**", 9, 13), { text: "**Swift.** \n **it**", start: 12, end: 12 });
+  assert.deepEqual(C.typedBreak("**Swift.**", 4, 8), { text: "**Sw**\n", start: 7, end: 7 });
+  // The browser's own line break: outside marks, in braces, and where the two halves would not be read as before.
   for (const [text, start, end] of [["plain text", 5, 5], ["a **b** c", 9, 9], ["a **b** c", 2, 2], ["a **b** c", 7, 7], ["a **b** c", 0, 0], ["**Sw", 4, 4],
-    ["**Swift.**", 4, 8], ["{a} **b {c} d**", 9, 9], ["**a *b c* d**", 6, 6], ["2 * 3", 3, 3], ["", 0, 0],
+    ["{a} **b {c} d**", 9, 9], ["**a *b c* d**", 6, 6], ["*a b**a b*", 6, 6], ["*a b**a b*", 4, 4], ["2 * 3", 3, 3], ["", 0, 0], ["plain", 1, 3],
+    // Stars of the text, as in a row of bullets, are no pair: a blank stands behind the first of them.
+    ["* Flying * Haste", 9, 9], ["Flying* and Haste * once", 18, 18], ["2 * 3 * 4", 6, 6], ["** Flying ** Haste", 10, 10], ["Deal** 3**", 8, 8],
+    ["*Bc Bc**de (x)* *{t} {*x", 16, 16],                                           // with the pair finished, a mark would reach around both lines
     [`${"a".repeat(C.MOST_SHOWN)} **b c**`, C.MOST_SHOWN + 4, C.MOST_SHOWN + 4]]) {                    // a line longer than a card shows is not read
     assert.equal(C.typedBreak(text, start, end), null, `${JSON.stringify(text.slice(0, 20))} ${start}`);
   }
-  // In a list, a `|` ends the first part of a row: the words behind it are read for no mark, and lose theirs.
+  // In a list, a `|` ends the first part of a row: what stands behind it there is read for no mark, and loses its marks.
   const bar = (text, start, end) => C.typedBreak(text, start, end, "|") ?? { text, start, end, refused: true };
   for (const [text, at, after, cursor] of [["**Root Grip **", 12, "**Root Grip** |", 15], ["**Root Grip**", 11, "**Root Grip**|", 14],
-    ["**Root Grip**", 6, "**Root**| Grip", 9], ["**Root *x* Grip**", 7, "**Root** |x Grip", 10], ["one\n*a b*", 6, "one\n*a*| b", 8]]) {
+    ["**Root Grip**", 6, "**Root**| Grip", 9], ["**Root *x* Grip**", 7, "**Root** |x Grip", 10], ["one\n*a b*", 6, "one\n*a*| b", 8],
+    ["Root **Grip** x", 4, "Root| Grip x", 5], ["**Root Grip** and **Bite**", 6, "**Root**| Grip and Bite", 9], ["a **b** | c", 1, "a| b | c", 2],       // marked words behind it
+    ["**Fire \u{1F525} *or* Ice**", 6, "**Fire**| \u{1F525} or Ice", 9],           // an emoji is two units: no letter behind it is lost
+    ["**x *a* b** *c*", 4, "**x** |a b c", 7], ["a ***b*** c", 1, "a| b c", 2]]) {  // marks inside marks, and three stars
     const result = C.changeFirstPart(bar, text, at, at);
     assert.deepEqual([result.text, result.start, result.refused], [after, cursor, undefined], text);
   }
-  for (const [text, at] of [["Root", 4], ["a | **b **", 8], ["**a** b", 7]]) assert.equal(C.changeFirstPart(bar, text, at, at).refused, true, text);
+  for (const [text, at] of [["Root", 4], ["a | **b **", 8], ["**a** b", 7], ["* a * b", 4], ["a 2*3 b", 1], ["*{t}*", 3]]) assert.equal(C.changeFirstPart(bar, text, at, at).refused, true, text);
 });
 
 t("Backspace in a pair that nothing was typed into takes the pair", () => {

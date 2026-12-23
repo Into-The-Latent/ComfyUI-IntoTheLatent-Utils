@@ -546,3 +546,55 @@ Rule 1 of Task 6 is the function `finishPair(line, read, at, mark)` now, used by
 - A line break inside italic words that stand in bold ones, which the buttons never write, is the browser's and leaves stars.
 - No check in the repo runs `web/js/card_deckbuilder.js`; the page is checked by the browser scripts of each task, which are not in the repo.
 - A real Firefox was not driven. With `execCommand` refused, the page writes the text without it, and the change is then no step of the text box's own undo.
+
+### Task 8: The typing rules made narrower, and where it ended
+
+Added on 2026-12-23. A third review looked at the commit of Task 7 alone (`54c32a0..67941bd`). Every row of Task 7's tables gave what the plan says, about a million random keys lost no letter and put no cursor in a wrong place, and the press cannot loop. It found that three of the new rules did too much, one lost letter and three smaller points. All are decided and built. Where this task differs from Task 7, this task counts.
+
+| Found | Decided |
+|---|---|
+| **Enter in the middle of bold words, then Backspace,** left stars: the cursor stood behind the new opening stars, and Backspace took one of them | After Enter the cursor stands right behind the break, as after any Enter. Backspace then takes the break, and both halves stay bold |
+| **Enter in front of a star the person typed** (`* Flying \|* Haste`, a row of bullets) took the stars for a pair and made "Flying" italic | For Enter, a `\|` and the other key, stars with a blank right behind them are no beginning of a pair (`finishPair` with `isSure`). A press never leaves a blank there |
+| **The other key did the same** (`2 * 3 \|* 4`, Ctrl+B), and refused `Costs 2* or 3\|* mana` with "Bold and italic words need a space ..." | The same limit. And when the press behind a finished pair is refused, the press is judged where it stands |
+| **A `\|` in a list lost letters** behind an emoji when marks stood inside marks | The stars are told apart by UTF-16 units, as the styles count them |
+| **A `\|` in front of marked words** left their stars in the next part of the row | Everything behind the `\|` in the first part loses its marks: the stars that were marks in the line go |
+| **Enter over chosen words in bold** left stars on both lines | The chosen words go first, as for a blank |
+| **Ctrl+Backspace in an empty pair** left two stars | `deleteWordBackward` and `deleteWordForward` are asked as Backspace is |
+
+Two more points came from running the reviewer's own script on the changed code:
+
+- With a pair finished in front of a line break, each of the two lines is read again alone. In stars of the text the reader can find a mark around both of them, which the break would tear (`*Bc Bc**de (x)* \|*{t} {*x`): then the key is the browser's.
+- A `|` typed between the two stars of a mark is the browser's.
+
+| Text | Cursor | Key | Result | Cursor after |
+|---|---|---|---|---|
+| `**Swift.When**` | 8 | Enter | `**Swift.**`, break, `**When**` | 11 (Task 7: 13) |
+| `**Swift. When**` | 9 | Enter | `**Swift.** `, break, `**When**` | 12 (Task 7: 14) |
+| `* Flying * Haste` | 9 | Enter | the browser's | |
+| `Deal** 3**` | 8 | Enter | the browser's (Task 7 finished the pair) | |
+| `**Swift. When it**`, "When" chosen | 9 to 13 | Enter | `**Swift.** `, break, ` **it**` | 12 |
+| `2 * 3 * 4` | 6 | Ctrl+B | `2 * 3 ***** 4` | 8 |
+| `Root **Grip** x` | 4 | `\|` in a list | `Root\| Grip x` | 5 |
+| `**Fire 🔥 *or* Ice**` | 6 | `\|` in a list | `**Fire**\| 🔥 or Ice` | 9 |
+| `* a * b` | 4 | `\|` in a list | the browser's | |
+
+#### Checks and numbers on the last commit
+
+- `tests/js/card_core.check.mjs`: 96 checks. `python -m pytest -q`: 860 passed, 8 skipped. The other seven JavaScript checks pass. Inside ComfyUI: 25 passed.
+- Fifteen changes that break the code of this task were tried one at a time; 13 are noticed by a check. The two that are not cannot be reached by a known text (a refusal behind a finished pair of the other mark; the icons compared at a line break beside the two readings).
+- The reviewer's script (`review12c\fuzz2.mjs`, random keys on texts full of stars, judged by `parseRuns`), about 250,000 keys a run, six runs, the commit of Task 7 against this one: letters lost at a `|` 190 to 230, now 0; a `|` of ours that left more stars on the card about 1,600, now about 50; a `|` of the browser that did about 6,600, now about 3,400. What is left needs marks inside marks or braces with stars in them. No run found a lost letter or a wrong cursor.
+- The typing sequences of Task 6 on the nine texts: all 3,592 natural ones end as meant; on 800 generated texts 270,616 do, and the one kind that does not is the blank typed last inside a pair with no key after it.
+- In the browser, without a window, with typed keys, in both node designs, no error in the console: `card12-fixes\mine3.py` with the cases of the table above, and again `mine1.py`, `mine2.py`, `g1.py`, `g3.py`.
+
+#### Known and left, on top of Tasks 6 and 7
+
+- `Deal`, Ctrl+B, a blank, Backspace: the pair goes and the blank stays, so what is typed next is plain.
+- Backspace or Delete between two stars that the person typed, with nothing between them, takes both.
+- A pair with a blank right behind its opening stars (it can come from a pasted text or from a keyboard that composes) is not finished by Enter or by the other key; the pair's own key finishes it.
+- Stars that a person typed and that look like a pair with words in it (`2 *3 |* 4`) are taken for one by Enter.
+- With the text at its limit of 100,000 characters, Enter inside bold words is the browser's and leaves stars on both lines.
+- After Enter in the middle of bold words the cursor stands in front of the second half: what is typed there is plain until B is pressed.
+
+#### Where it ended
+
+Three reviews, three rounds of fixes, same branch, one pull request (38). The lesson for the plans that follow is in the shared file: a rule about what is typed is run as sequences of keys against the reader, at every place of the cursor, before it is built.
