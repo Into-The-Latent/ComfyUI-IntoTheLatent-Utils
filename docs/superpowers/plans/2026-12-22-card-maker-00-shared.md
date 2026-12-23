@@ -561,13 +561,14 @@ def place_columns(layout: dict, cards: list[dict]) -> list[str]    # the "<pictu
 
 ### Plan 12
 ```js
-export function toggleMarks(text, start, end, mark)   // -> { text, start, end }
+export function toggleMarks(text, start, end, mark)   // -> { text, start, end }, with refused: true when nothing could be changed
 export function insertToken(text, start, end, name)   // -> { text, start, end }
 export function removeLastToken(text)                 // -> text
 export function suggestTokens(text, cursor, names)    // -> { from, names } or null
 export function applySuggestion(text, cursor, name)   // -> { text, start, end }
-export function costParts(text, names)                // -> [{ kind: "icon" | "number" | "unknown", name }]
+export function costParts(text, find)                 // -> [{ kind: "icon" | "number" | "unknown", name }]; find(name) -> the name as kept, or null
 export function toggleFlavour(text, cursor)           // -> { text, start, end }
+// A word is plain, bold or italic, never two of them: that is what the reader of plan 01 draws. See plan 12, "Brought in line".
 ```
 
 ### Plan 06

@@ -24,6 +24,79 @@ All of "Global constraints" in the shared file. For this plan in particular:
 - Numbers offered: as buttons `1`, `2`, `3`, `X`; in the palette and in the list `0` to `5` and `X`. Any number can be typed.
 - A one-line text field (a name, a type line) gets no helpers.
 
+## Brought in line with plans 01 to 11 as built (2026-12-23)
+
+Written after plan 11 was merged. **Where this section and a task below differ, this section counts.** Read "Plan 04", "Plan 05", "Plan 11" and their lists "What the build and the reviews settled" in the shared file first.
+
+Every text function of this plan was run as a prototype before the handoff, against the card's own reader (`parseRuns` and its patterns in `web/js/card_core.js`). The cases below are what the prototype gives. If your code disagrees with a case, your code is wrong, or you report the case; do not change it on your own.
+
+### What the card's reader does (plan 01, settled), found by running it
+
+- **A run is bold or italic, never both.** `***two***` is drawn bold. In `**a *b* c**` everything is bold and in `*a **b** c*` everything is italic: the outer mark wins and the stars inside are not drawn.
+- A mark needs a character that is no blank and no star at both of its inner ends, and never reaches over a line break.
+- An icon inside marked words is an icon. `{3}` and `{X}` (digits, or a capital X) are numbers; `{x}` is an icon called x.
+- Stars that are no mark (`2 * 3`) are drawn as stars.
+
+So the plan's "italic on bold makes three stars, and back" describes something a card cannot show. **Decided (and the owner was told on 2026-12-23): a word is plain, bold or italic.** B on italic words makes them bold, I on bold words makes them italic, the same button again makes them plain.
+
+### Decisions
+
+1. **`toggleMarks(text, start, end, mark)` works on what the reader makes of the text,** line by line:
+   - Read the line into one style per character: plain, bold, italic, or "a star that is a mark". This needs the reader with places: a function in `web/js/card_core.js` built on the same `MARK`, `BOLD_IN`, `ITALIC_IN` and `ICON` as `markedParts`, so the two cannot drift apart.
+   - The chosen part is grown to whole icons (`{...}`, also inside marked words), then loses marks and blanks at its ends. Nothing left: the mark is written twice at the cursor, the cursor between, nothing is removed.
+   - All chosen characters have the wanted style: they become plain. Otherwise they get it. Over several lines there is one decision: plain only when every chosen character of every line has the style.
+   - Written anew is the chosen part and every marked stretch it reaches into or touches. Its characters are grouped into runs of one style; a marked run gives the blanks at its ends to the outside; then `**run**`, `*run*`, or the plain run.
+   - **What was written is read again.** Every character that is no blank must be drawn as it was meant, and every other one as before. If not (loose stars in a text can do that), nothing is changed, the function gives `refused: true`, and the status line says `The stars in this text would be read as marks, so nothing was changed.`
+   - The selection afterwards is the chosen words.
+2. **The cases of `toggleMarks`** (text, start, end, mark, then the result). They replace the two test blocks of Task 1 for it.
+
+   | Text | From | To | Mark | Result | Selection |
+   |---|---|---|---|---|---|
+   | `deal two damage` | 5 | 8 | `**` | `deal **two** damage` | 7 to 10 |
+   | `deal **two** damage` | 7 | 10 | `**` | `deal two damage` | 5 to 8 |
+   | `deal **two** damage` | 5 | 12 | `**` | `deal two damage` | 5 to 8 |
+   | `abc` | 1 | 1 | `*` | `a**bc` | 2 to 2 |
+   | `deal **two** damage` | 7 | 10 | `*` | `deal *two* damage` | 6 to 9 |
+   | `deal *two* damage` | 6 | 9 | `**` | `deal **two** damage` | 7 to 10 |
+   | `deal ***two*** damage` | 8 | 11 | `**` | `deal two damage` | 5 to 8 |
+   | `deal ***two*** damage` | 8 | 11 | `*` | `deal *two* damage` | 6 to 9 |
+   | `**Swift.** When` | 2 | 7 | `**` | `Swift**.** When` | 0 to 5 |
+   | `*a b c*` | 3 | 4 | `**` | `*a* **b** *c*` | 6 to 7 |
+   | `*a **b** c*` | 5 | 6 | `**` | `*a* **b** *c*` | 6 to 7 |
+   | `deal two damage` | 4 | 9 | `**` | `deal **two** damage` | 7 to 10 |
+   | `one two\nthree four` | 4 | 13 | `**` | `one **two**\n**three** four` | 6 to 19 |
+   | `one **two**\n**three** four` | 6 | 19 | `**` | `one two\nthree four` | 4 to 13 |
+   | `one **two**\nthree four` | 6 | 17 | `**` | `one **two**\n**three** four` | 6 to 19 |
+   | `a\n\nb` | 0 | 4 | `*` | `*a*\n\n*b*` | 1 to 7 |
+   | `ab  ` | 2 | 4 | `**` | `ab****  ` | 4 to 4 |
+   | `pay {ember} now` | 4 | 11 | `**` | `pay **{ember}** now` | 6 to 13 |
+   | `deal two damage` | 0 | 15 | `*` | `*deal two damage*` | 1 to 16 |
+
+   Beyond them, a random check of your own: after 50,000 presses on texts made of words, icons, numbers and marks, no press has changed a letter, no press on a text without loose stars was refused, and a second and third press give the same drawing as the first and the text before it.
+3. **`toggleFlavour(text, cursor)` is `toggleMarks` on the whole line with `*`.** A line that holds bold words becomes italic as a whole. The three cases of Task 1 hold; add `("Swift.\n**The** sky is grey.", 12)` giving `Swift.\n*The sky is grey.*`, 8 to 24.
+4. **An icon is one thing for `insertToken` too.** A selection that reaches into an icon takes all of it; a bare cursor inside an icon puts the new one behind it. Cases beside the three of Task 1: `("pay {ember} now", 7, 7, "tide")` gives `pay {ember}{tide} now`, 17; `("pay {ember} now", 6, 8, "tide")` gives `pay {tide} now`, 10.
+5. **A name that cannot be written is not offered:** one with `{`, `}` or a line break in it, or only blanks. Such a file can be in an icons folder. Case: `suggestTokens("pay {", 5, ["a}b", "ok"])` offers `ok` and the numbers.
+6. **`suggestTokens` also finds a name by a part of it:** names that start with what was typed come first, then names that hold it. `("pay {moo", 8, names)` gives "Blue Moon". The cases of Task 1 hold.
+7. **`costParts(text, find)` takes a function, not a list.** `find(name)` gives the icon's name as it is kept, or `null`; it is the question the drawing asks (`deckPictures(deck).iconUrl(name)` says whether there is one). Reason: a deck's folder finds an icon without regard to case, the pack's samples do not, and a list could not say which. A number is `[0-9]+` or a capital `X`, as `_Card.icon` in `nodes/card_draw.py` has it. The two cases of Task 1 hold with `find` in place of the list; add `"{x}{12}{ 3 }"` giving unknown `x`, number `12`, number `3`. On random texts it must name the same parts as the icons of `parseRuns`.
+8. **`removeLastToken` takes away one whole character,** also one outside the first plane (`"{3}🐉"` gives `{3}`).
+9. **The text box's own undo.** In Chrome `setRangeText` does not go into a text box's undo history; `document.execCommand("insertText", false, text)` on the selected range does. `applyToBox` selects the range that changes and uses `execCommand` when it is there and gives `true`, else `setRangeText`, else the value. Check in the browser: press B, then Ctrl+Z in the box; the marks are gone and the words are selected or the cursor is where it was.
+10. **Steps of ComfyUI's undo:** a helper pressed while the box has the focus is typing (`edit(..., "typing")` through the box's `input` event); the step is kept when the box is left. A helper pressed in table view for a box that does not have the focus is one `edit` of its own.
+11. **Keys:** Ctrl+B and Ctrl+I in a text box go through `claimKey`. While the list of names is open, arrow up, arrow down, Enter, Tab and Escape are claimed too; a held key does nothing (`e.repeat`), and Enter needs `preventDefault()` as in `openPicker`.
+12. **Buttons never take the focus from the box:** they act on `mousedown` with its default prevented. They are `button` elements, so the list's own `pointerdown` handler leaves them alone.
+13. **Cells that are text boxes only because of a line break** (`cellColumn`) get the helpers like every `long` cell. A cell that shows more than its value (the small icons beside a cost) sets `input.itlShow`, which `showCells` calls after every change except typing.
+14. **Icons:** the names are the stems of `partOf(deck, "icons")?.files` and the pack's `C.SAMPLE_NAMES.icons`, without doubles, in the order of names (`naturalCompare`); the small picture is `thumb(url, title, "icon")`, its address `deckPictures(deck).iconUrl(name)`. An unknown icon in the small row is the red disc with "?" the draft has.
+15. **Pop-overs:** `openPanel(anchor, content, width, onClose)`; a list that scrolls needs `data-capture-wheel="true"` and the focus inside. Pictures of a deck in a pop-over need the capturing `error` listener of `noteMissing`.
+16. **Texts from a deck or a folder are text:** icon names in buttons, tooltips and the list go through `textContent` and `title`, cut as elsewhere.
+17. **Trimming** uses the helper plan 11 put into `web/js/card_core.js`; no pattern with `+$` on a card's text.
+
+### What this replaces further down
+
+- Review Focus 1 and 2: "stars are counted" and "the marks go around exactly the selection" give way to decision 1.
+- Task 1: the test blocks for `toggleMarks` (decision 2) and the descriptions of `toggleMarks`, `toggleFlavour`, `insertToken`, `suggestTokens`, `costParts` and `removeLastToken` in Step 3 (decisions 1 and 3 to 8). `costParts` takes `find`.
+- Task 2: `applyToBox` (decision 9); the keys (decision 11).
+- Task 3: the icons and the list (decisions 5, 6, 14, 15).
+- Task 4, the check on screen: the browser runs without a window while the BenQ is the only screen that is on (shared file, "How to check on screen", point 7).
+
 ## Review Focus
 
 1. Bold on text that is italic, italic on text that is bold, and marks that are already there somewhere inside the selection: stars are counted, not guessed, so `**two**` made italic becomes `***two***` and back. Task 1.
