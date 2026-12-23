@@ -471,7 +471,7 @@ t("a deck written and read again", () => {
   const raw = { format: "itl-card-deck", version: 1, name: "d", layout: "creature-duel", x: 1, cards: [{ id: "1", "<b>": "y" }] };
   assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck(raw).deck)), raw);
   assert.deepEqual(JSON.parse(C.writeDeck(C.readDeck([{ a: 1 }]).deck)).cards, [{ a: "1" }]);
-  assert.equal(C.writeDeck(C.readDeck({ x: { y: [] }, cards: [{ id: "\u00fc" }], pictures: { art: { folder: "a" } }, name: "d", layout: "l" }).deck),
+  assert.equal(C.writeDeck(C.readDeck({ x: { y: [] }, cards: [{ id: "\u00fc" }], pictures: { art: { folder: "a", subfolder: "itl_cards/d/a", files: [] } }, name: "d", layout: "l" }).deck),
     `{
   "format": "itl-card-deck",
   "version": 1,
@@ -479,7 +479,9 @@ t("a deck written and read again", () => {
   "layout": "l",
   "pictures": {
     "art": {
-      "folder": "a"
+      "folder": "a",
+      "subfolder": "itl_cards/d/a",
+      "files": []
     }
   },
   "x": {
@@ -548,6 +550,149 @@ t("odd column names are plain keys of a card", () => {
   assert.deepEqual(Object.entries(other), [["__proto__", "x"], ["id", "2"]]);
   assert.deepEqual([C.cellText(other, "__proto__"), C.cellText(other, "constructor"), C.cellText({ a: "b" }, "a")], ["x", "", "b"]);
   assert.deepEqual(C.filterCards([other, {}], "x"), [0]);
+});
+
+// ---------- pictures from folders ----------
+const F = (name, size = 10, modified = 1) => ({ name, size, modified });
+const namesOf = (files) => files.map((f) => f.name);
+
+t("the pictures of a folder in natural order", () => {
+  for (const c of CASES.folder_pictures) assert.deepEqual(C.folderPictures(c.paths), c.names);
+  assert.deepEqual(["Cinderwing Drake.final.PNG", "noext", "v1.2", "a.png.jpg"].map(C.stem), ["Cinderwing Drake.final", "noext", "v1.2", "a.png"]);
+  for (const names of CASES.natural) {
+    for (let i = 0; i < 20; i++) {
+      const mixed = names.map((name, k) => [(k * 7 + i * 13) % 31, name]).sort((a, b) => a[0] - b[0]).map(([, name]) => name);
+      assert.deepEqual(mixed.sort(C.naturalCompare), names);
+    }
+    for (const a of names) for (const b of names) assert.equal(Math.sign(C.naturalCompare(a, b)), Math.sign(names.indexOf(a) - names.indexOf(b)));
+  }
+});
+
+t("slug", () => { for (const [text, wanted] of CASES.slug) assert.equal(C.slug(text), wanted, JSON.stringify(text)); });
+
+t("what a re-read brings", () => {
+  for (const c of CASES.reread) {
+    const r = C.reread(c.known, c.found);
+    for (const part of ["new", "changed", "unchanged", "files"]) assert.deepEqual(namesOf(r[part]), c[part]);
+    assert.equal(r.text, c.text);
+  }
+  const r = C.reread([F("b.png", 10, 1)], [F("b.png", 12, 1)]);
+  assert.deepEqual([r.files, r.changed], [[F("b.png", 12, 1)], [F("b.png", 12, 1)]]);          // what is found now counts
+});
+
+t("what the list of a folder becomes", () => {
+  const known = [F("a.png"), F("b.png"), F("c.png"), F("gone.png")], found = [F("a.png"), F("b.png", 12), F("c.png"), F("d.png"), F("e.png")];
+  const before = JSON.stringify([known, found]), plain = C.reread(known, found);
+  // A file whose copy is missing counts as changed. Only what counts as unchanged can become that.
+  const read = C.withMissing(plain, ["c.png", "b.png", "d.png", "gone.png"]);
+  assert.deepEqual(["new", "changed", "unchanged"].map((part) => namesOf(read[part])), [["d.png", "e.png"], ["b.png", "c.png"], ["a.png"]]);
+  assert.deepEqual([read.text, read.files], ["2 new, 2 changed, 1 unchanged", plain.files]);
+  assert.deepEqual(C.withMissing(plain, []), plain);
+  // Everything was copied: the found ones in natural order, then the ones that are gone from the folder.
+  const all = C.afterUploads(known, read, [F("d.png"), F("e.png"), F("b.png", 12), F("c.png")], []);
+  assert.deepEqual([namesOf(all.files), all.files[1], all.text], [["a.png", "b.png", "c.png", "d.png", "e.png", "gone.png"], F("b.png", 12), read.text]);
+  // A changed file that could not be copied keeps the entry it had, in its place; a new one is not listed.
+  const some = C.afterUploads(known, read, [F("e.png")], [{ name: "b.png" }, { name: "c.png" }, { name: "d.png" }]);
+  assert.deepEqual([some.files, some.text], [[F("a.png"), F("b.png"), F("c.png"), F("e.png"), F("gone.png")], "1 new, 0 changed, 1 unchanged"]);
+  assert.deepEqual(C.afterUploads([], C.reread([], [F("a.png")]), [], [{ name: "a.png" }]), { files: [], text: "0 new, 0 changed, 0 unchanged" });
+  // What came into the list while the folder was read stays, and so does a file that was replaced meanwhile.
+  const meanwhile = C.afterUploads([F("a.png", 99), ...known.slice(1), F("0.png")], plain, [F("b.png", 12), F("d.png"), F("e.png")], []);
+  assert.deepEqual([namesOf(meanwhile.files), meanwhile.files[0]], [["a.png", "b.png", "c.png", "d.png", "e.png", "gone.png", "0.png"], F("a.png", 99)]);
+  assert.equal(JSON.stringify([known, found]), before);                             // the given lists are not changed
+});
+
+t("single pictures that are added to a list", () => {
+  // drake.jpg is gone from the folder: it stays behind the one that replaced it, whatever is added.
+  const files = [F("drake.png"), F("x.png"), F("drake.jpg")];
+  assert.deepEqual(namesOf(C.addSingles(files, [F("zzz.png"), F("a.png")])), ["drake.png", "x.png", "drake.jpg", "zzz.png", "a.png"]);
+  assert.deepEqual(C.addSingles(files, [F("b.png"), F("x.png", 77)]), [F("drake.png"), F("x.png", 77), F("drake.jpg"), F("b.png")]);
+  assert.deepEqual([C.addSingles([], [F("b.png")]), C.addSingles(files, []), files.length], [[F("b.png")], files, 3]);
+  assert.equal(C.findPicture(C.addSingles(files, [F("zzz.png")]), "drake").name, "drake.png");
+  // Case does not count: on Windows both names are one file. The entry gets the new name.
+  assert.deepEqual(C.addSingles(files, [F("X.PNG", 77)]), [F("drake.png"), F("X.PNG", 77), F("drake.jpg")]);
+  assert.deepEqual(namesOf(C.addSingles(files, [F("X.png"), F("x.PNG"), F("x.jpg")])), ["drake.png", "x.PNG", "drake.jpg", "x.jpg"]);
+  assert.deepEqual(C.addSingles([F("a.png"), F("A.png")], [F("A.png", 77)]), [F("a.png"), F("A.png", 77)]);       // the same name first
+});
+
+t("a list of single pictures has no folder", () => {
+  const deck = { cards: [], pictures: { art: { folder: "", subfolder: "itl_cards/d/art-1", files: [F("a.png")] } } };
+  assert.deepEqual(C.readDeck(deck).deck.pictures, deck.pictures);
+});
+
+t("a card's value finds its file", () => {
+  const { files, cases } = CASES.find_picture;
+  for (const [value, name] of cases) assert.equal(C.findPicture(files, value)?.name ?? null, name, JSON.stringify(value));
+});
+
+t("match by name", () => {
+  for (const c of CASES.match_by_name) {
+    const before = JSON.stringify(c.cards), [out, report] = C.matchByName(c.cards, c.column, c.files, c.name_column);
+    assert.deepEqual(out.map((card) => C.cellText(card, c.column)), c.values);
+    assert.deepEqual(report, { matched: c.matched, open: c.open, text: c.text });
+    assert.equal(JSON.stringify(c.cards), before);                                  // the given cards are not changed
+  }
+  for (const c of CASES.match) {
+    const [out, report] = C.matchByName(c.cards, "art", c.files.map((name) => F(name)), c.name_column);
+    assert.deepEqual(out.map((card) => C.cellText(card, "art")), c.cells, c.what ?? JSON.stringify([c.cards, c.files]));
+    assert.deepEqual([report.matched, report.open], [c.matched, c.open], c.what);
+  }
+  const full = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`c${i}`, "x"]));
+  assert.equal(C.matchByName([{ ...full, c0: "ab" }], "art", [F("ab.png")], "c0")[1].matched, 0);
+  assert.equal(C.matchByName([{ ...full, c0: "ab", c1: "" }], "c1", [F("ab.png")], "c0")[1].matched, 1);
+});
+
+t("which folders a deck needs", () => {
+  assert.deepEqual(C.pictureSources(layout("creature-duel"), [{ cost: "{2}{dusk}" }]), ["frame", "art", "icons"]);
+  assert.deepEqual(C.pictureSources(layout("oracle-deck"), [{ title: "x" }]), ["art"]);
+  assert.deepEqual(C.pictureSources(layout("party-quiz"), [{ question: "a {ember} in a text" }]), ["icons"]);
+  assert.deepEqual(C.pictureSources(layout("party-quiz"), [{ question: "{3} and {X} are numbers" }]), []);
+  for (const c of CASES.picture_sources) assert.deepEqual(C.pictureSources(c.fields && { fields: c.fields }, c.cards), c.sources);
+  assert.deepEqual(C.pictureSources({ fields: [] }, [{ a: "{" + "a".repeat(100000) }]), []);     // and it does not take minutes
+});
+
+t("a part lists at most 2000 pictures", () => {
+  const deck = (count) => ({ cards: [], pictures: { art: { folder: "a", subfolder: "itl_cards/d/a", files: Array.from({ length: count }, (_, i) => F(`${i}.png`)) } } });
+  assert.equal(C.readDeck(deck(2000)).deck.pictures.art.files.length, C.MOST_PICTURES);
+  assert.equal(C.readDeck(deck(2001)).error, 'The deck has a problem in the pictures of "art": it lists more than 2000 pictures.');
+});
+
+t("the place of a folder in ComfyUI's input folder", () => {
+  // The folder's part: the column and the folder's name, cleaned, and always a hash of both, which keeps it apart from every other.
+  assert.match(C.pictureSubfolder("latent-realms", "art", "pics"), /^itl_cards\/latent-realms\/art-pics-[0-9a-f]{6}$/);
+  assert.match(C.pictureSubfolder("latent-realms", "frame", "pics"), /^itl_cards\/latent-realms\/frame-pics-[0-9a-f]{6}$/);   // each column has a place of its own
+  assert.equal(C.pictureSubfolder("d", "art", "pics"), C.pictureSubfolder("d", "art", "pics"));                // the same for the same
+  assert.notEqual(C.pictureSubfolder("d", "a-b", "c"), C.pictureSubfolder("d", "a", "b-c"));                  // both read "a-b-c": two places
+  assert.notEqual(C.pictureSubfolder("d", "art", "pics"), C.pictureSubfolder("d", "art", "pics", "qwerty"));   // another folder of that name
+  assert.equal(C.pictureSubfolder("d", "art", "pics", "qwerty"), C.pictureSubfolder("d", "art", "pics", "qwerty"));
+  const places = ["art", "\u00e4rt", "\u00fcrt", "a rt", "a/rt", "a\\rt", "../..", "", "???", "\u{1F409}", "x".repeat(56), "x".repeat(57), "x".repeat(300), "x".repeat(299),
+    "<img src=x onerror=alert(1)>", "-art-", "CON", "a\nb", "\ud800"].map((name) => C.pictureSubfolder("d", "art", name));
+  for (const place of places) assert.ok(C.isPictureSubfolder(place), place);
+  assert.equal(new Set(places).size, places.length);                                // no two of them share a place
+  assert.equal(C.pictureSubfolder("a rt", "art", "x").split("/")[1], "a-rt-4a7062");
+  assert.match(places[10], /^itl_cards\/d\/art-x{56}-[0-9a-f]{6}$/);
+  assert.match(places[7], /^itl_cards\/d\/art-[0-9a-f]{6}$/);
+  assert.match(places[12], /^itl_cards\/d\/art-x{56}-[0-9a-f]{6}$/);
+  // A name that Windows keeps for a device is no folder there. Two columns whose names become the same have two places too.
+  for (const name of ["con", "PRN", "aux", "Nul", "com1", "COM9", "lpt1", "lpt9", " nul "]) {
+    assert.match(C.pictureSubfolder(name, "art", "a"), new RegExp(`^itl_cards/${C.strip(name)}-[0-9a-f]{6}/art-a-[0-9a-f]{6}$`), name);
+    assert.ok(C.isPictureSubfolder(C.pictureSubfolder(name, name, name)), name);
+  }
+  assert.deepEqual(["com0", "con2", "null", "nul-"].map((name) => C.pictureSubfolder(name, "art", "a").split("/")[1].length), [4, 4, 4, 10]);
+  assert.match(C.pictureSubfolder("d", "", "con"), /^itl_cards\/d\/con-[0-9a-f]{6}$/);
+  assert.notEqual(C.pictureSubfolder("d", "a b", "x"), C.pictureSubfolder("d", "a/b", "x"));
+});
+
+t("names that occur twice in a folder", () => {
+  assert.equal(C.namesTwice(["a.png", "A.jpg", "a.webp", "b.png", "B.PNG", "c.png", "c.png.png"].map((name) => F(name))), 2);
+  assert.equal(C.namesTwice([]), 0);
+});
+
+t("the columns with art, and the column a card is named by", () => {
+  assert.deepEqual(C.artColumns(layout("creature-duel")), ["art"]);                 // not the frame, it is stretched
+  assert.deepEqual([C.artColumns(layout("party-quiz")), C.artColumns(null)], [[], []]);
+  assert.deepEqual(["creature-duel", "stat-battle", "party-quiz"].map((name) => C.nameColumn(layout(name))), ["name", "name", "category"]);
+  assert.equal(C.nameColumn({ fields: [{ kind: "text", takes: "no column" }, { kind: "text", takes: "x" }] }), "no column");
+  assert.equal(C.nameColumn({ fields: [{ kind: "text" }] }), null);
 });
 
 console.log(`\n${n} checks passed`);

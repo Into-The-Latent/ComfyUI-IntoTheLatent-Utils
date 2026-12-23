@@ -588,7 +588,8 @@ def test_a_deck_written_and_read_again():
 
 
 def test_the_text_of_a_deck_file():
-    deck = C.read_deck({"x": {"y": []}, "cards": [{"id": "\u00fc"}], "pictures": {"art": {"folder": "a"}}, "name": "d", "layout": "l"})
+    deck = C.read_deck({"x": {"y": []}, "cards": [{"id": "\u00fc"}], "name": "d", "layout": "l",
+                        "pictures": {"art": {"folder": "a", "subfolder": "itl_cards/d/a", "files": []}}})
     assert C.write_deck(deck) == """{
   "format": "itl-card-deck",
   "version": 1,
@@ -596,7 +597,9 @@ def test_the_text_of_a_deck_file():
   "layout": "l",
   "pictures": {
     "art": {
-      "folder": "a"
+      "folder": "a",
+      "subfolder": "itl_cards/d/a",
+      "files": []
     }
   },
   "x": {
@@ -628,3 +631,105 @@ def test_a_deck_that_cannot_be_used_says_why(case):
     with pytest.raises(ValueError) as e:
         C.read_deck(raw)
     assert str(e.value) == case["error"]
+
+
+def F(name, size=10, modified=1):
+    return {"name": name, "size": size, "modified": modified}
+
+
+def _names(files):
+    return [f["name"] for f in files]
+
+
+def test_the_pictures_of_a_folder_in_natural_order():
+    for case in CASES["folder_pictures"]:
+        assert C.folder_pictures(case["paths"]) == case["names"]
+    assert C.stem("Cinderwing Drake.final.PNG") == "Cinderwing Drake.final" and C.stem("noext") == "noext"
+    assert C.stem("v1.2") == "v1.2" and C.stem("a.png.jpg") == "a.png"              # only the ending of a picture is one
+
+
+@pytest.mark.parametrize("names", CASES["natural"], ids=lambda names: json.dumps(names)[:60])
+def test_names_come_in_the_order_of_the_browser(names):
+    rnd = random.Random(20261222)
+    for _ in range(20):
+        assert sorted(rnd.sample(names, len(names)), key=C.natural_key) == names
+
+
+def test_slug():
+    for text, wanted in CASES["slug"]:
+        assert C.slug(text) == wanted, repr(text)
+
+
+def test_what_a_re_read_brings():
+    for case in CASES["reread"]:
+        r = C.reread(case["known"], case["found"])
+        for part in ("new", "changed", "unchanged", "files"):
+            assert _names(r[part]) == case[part]
+        assert r["text"] == case["text"]
+    r = C.reread([F("b.png", 10, 1)], [F("b.png", 12, 1)])
+    assert r["files"] == r["changed"] == [F("b.png", 12, 1)]                        # what is found now counts
+
+
+def test_a_cards_value_finds_its_file():
+    files = CASES["find_picture"]["files"]
+    for value, name in CASES["find_picture"]["cases"]:
+        assert (C.find_picture(files, value) or {}).get("name") == name, repr(value)
+
+
+def test_match_by_name():
+    for case in CASES["match_by_name"]:
+        before = json.dumps(case["cards"])
+        out, report = C.match_by_name(case["cards"], case["column"], case["files"], case["name_column"])
+        assert [c[case["column"]] if case["column"] in c else "" for c in out] == case["values"]
+        assert report == {key: case[key] for key in ("matched", "open", "text")}
+        assert json.dumps(case["cards"]) == before                                  # the given cards are not changed
+
+
+@pytest.mark.parametrize("case", CASES["match"], ids=lambda case: case.get("what") or json.dumps([case["cards"], case["files"]])[:90])
+def test_match_by_name_takes_the_picture_that_is_meant(case):
+    out, report = C.match_by_name(case["cards"], "art", [F(name) for name in case["files"]], case["name_column"])
+    assert [c.get("art", "") for c in out] == case["cells"]
+    assert (report["matched"], report["open"]) == (case["matched"], case["open"])
+
+
+def test_a_match_gives_no_card_more_columns_than_it_can_have():
+    full = {f"c{i}": "x" for i in range(200)}
+    assert C.match_by_name([{**full, "c0": "ab"}], "art", [F("ab.png")], "c0")[1]["matched"] == 0
+    assert C.match_by_name([{**full, "c0": "ab", "c1": ""}], "c1", [F("ab.png")], "c0")[1]["matched"] == 1
+
+
+def test_which_folders_a_deck_needs():
+    assert C.picture_sources(_layout("creature-duel"), [{"cost": "{2}{dusk}"}]) == ["frame", "art", "icons"]
+    assert C.picture_sources(_layout("oracle-deck"), [{"title": "x"}]) == ["art"]
+    assert C.picture_sources(_layout("party-quiz"), [{"question": "a {ember} in a text"}]) == ["icons"]
+    assert C.picture_sources(_layout("party-quiz"), [{"question": "{3} and {X} are numbers"}]) == []
+    for case in CASES["picture_sources"]:
+        layout = None if case["fields"] is None else {"fields": case["fields"]}
+        assert C.picture_sources(layout, case["cards"]) == case["sources"]
+    assert C.picture_sources({"fields": []}, [{"a": "{" + "a" * 100_000}]) == []     # and it does not take minutes
+
+
+def test_a_path_stays_inside_its_folder(tmp_path):
+    base = str(tmp_path)
+    assert C.safe_subpath(base, "itl_cards/d/art", "a.png") == str(tmp_path / "itl_cards" / "d" / "art" / "a.png")
+    for sub, name in [("../x", "a.png"), ("itl_cards", "../../a.png"), ("C:/Windows", "a.png"), ("/etc", "a.png"), ("a", "b/c.png"),
+                      ("itl_image_batch", "a.png"), ("itl_cards/d/art", "../a.png"), ("itl_cards/d/art", "..\\a.png"),
+                      ("itl_cards/d/art", ".."), (None, "a.png")]:
+        with pytest.raises(ValueError, match="^A picture path leaves ComfyUI's input folder: ") as e:
+            C.safe_subpath(base, sub, name)
+        assert str(e.value).endswith(f": {sub}/{name}")
+
+
+def test_a_list_of_single_pictures_has_no_folder():
+    deck = {"cards": [], "pictures": {"art": {"folder": "", "subfolder": "itl_cards/d/art-1", "files": [F("a.png")]}}}
+    assert C.read_deck(deck)["pictures"] == deck["pictures"]
+
+
+def test_a_part_lists_at_most_2000_pictures():
+    def deck(count):
+        files = [F(f"{i}.png") for i in range(count)]
+        return {"cards": [], "pictures": {"art": {"folder": "a", "subfolder": "itl_cards/d/a", "files": files}}}
+    assert len(C.read_deck(deck(2000))["pictures"]["art"]["files"]) == 2000 == C.MOST_PICTURES
+    with pytest.raises(ValueError) as e:
+        C.read_deck(deck(2001))
+    assert str(e.value) == 'The deck has a problem in the pictures of "art": it lists more than 2000 pictures.'

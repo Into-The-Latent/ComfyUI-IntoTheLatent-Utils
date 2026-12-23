@@ -2,8 +2,9 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
- * the cards a run makes, units and the file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names,
- * tuples are arrays) - keep the two in sync. Where Python raises a ValueError, a reader here gives
+ * the cards a run makes, the pictures of a deck's folders, units and the file of own sizes, colours and fills, text runs,
+ * and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
+ * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
  * No DOM and no ComfyUI import, so the functions can be checked outside the browser
@@ -54,6 +55,12 @@ export const MOST_VALUE = 100000;       // characters of one text of a card
 
 export const MAKE = ["all cards", "only the chosen card"];      // what a run of the Composer makes
 
+export const PICTURE_EXTS = [".png", ".jpg", ".jpeg", ".webp"];  // in any case
+export const MOST_PICTURES = 2000;      // of one folder of a deck
+const MOST_FOLDERS = 20;                // of a deck: one per picture column, and the icons
+export const MOST_FOLDER_NAME = 200;    // characters
+const MOST_PICTURE_NAME = 200;
+
 export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
 export const MOST_SIZES = 100;          // of the file of own sizes
 export const MOST_SIZE_NAME = 60;       // characters of the name of one
@@ -93,8 +100,13 @@ const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
 const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
 const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
-const MOST_QUOTED = 60;                 // characters of a cell that a sentence about it shows
+export const MOST_QUOTED = 60;          // characters of a cell or a name that a sentence shows
 const CSV_SEPARATORS = [",", ";", "\t"];                        // the first one wins a tie
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;    // no folder can have such a name on Windows
+const SUBFOLDER = /^itl_cards\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}$/;
+const PIECE = /[0-9]+|[^0-9]/gu;        // of a name that is sorted
+const BRACES = /\{([^{}]*)\}/g;         // finds the icons of a long text in one pass
+const NO_ICON = /^(?:[0-9]+|X|)$/;      // what stands in braces and is drawn by code, or is nothing
 const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
 
 // ---------- small helpers ----------
@@ -112,6 +124,12 @@ export function cutText(text, most) {
   let end = 0;
   for (let count = 0; count < most && end < text.length; count++) end += text.codePointAt(end) > 0xffff ? 2 : 1;
   return [text.slice(0, end), end < text.length];
+}
+
+/** A text from a file as a sentence shows it. */
+export function quoted(text) {
+  const [start, isCut] = cutText(text, MOST_QUOTED);
+  return isCut ? `${start}...` : start;
 }
 
 // Runs a reader: its result, or { ok: false, error } where Python would raise. A RangeError comes from lists
@@ -527,6 +545,31 @@ function checkCard(card, index) {
   return card;
 }
 
+// The folders of a deck, when they can be used; a deck without any has {}.
+function checkPictures(pictures) {
+  if (pictures == null) return {};
+  if (!isDict(pictures) || Object.keys(pictures).length > MOST_FOLDERS) {
+    throw new Refused(`The deck has a problem in its pictures: "pictures" must be an object with at most ${MOST_FOLDERS} parts.`);
+  }
+  for (const [column, part] of Object.entries(pictures)) {
+    const refuse = (words) => { throw new Refused(`The deck has a problem in the pictures of "${quoted(column)}": ${words}.`); };
+    const [folder, subfolder, files] = ["folder", "subfolder", "files"].map((key) => own(isDict(part) ? part : null, key));
+    if (typeof folder !== "string" || cutText(folder, MOST_FOLDER_NAME)[1] || typeof subfolder !== "string" || !Array.isArray(files)) {
+      refuse('it needs "folder", "subfolder" and "files"');
+    }
+    if (!isPictureSubfolder(subfolder)) refuse("its place in ComfyUI's input folder must be itl_cards/<deck>/<folder>");
+    if (files.length > MOST_PICTURES) refuse(`it lists more than ${MOST_PICTURES} pictures`);
+    for (const file of files) {
+      const name = isDict(file) ? own(file, "name") : null, shown = typeof name === "string" ? quoted(name) : "";
+      if (!isPictureName(name)) refuse(`"${shown}" is no picture file name`);
+      if (![own(file, "size"), own(file, "modified")].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+        refuse(`the size and the date of "${shown}" must be whole numbers`);
+      }
+    }
+  }
+  return pictures;
+}
+
 /**
  * A deck: a deck file, a list of cards, or one card, as { ok: true, deck }. Every value of a card becomes text. The
  * deck is { name, layout, pictures, cards } plus the unknown keys of a deck file; an empty text has no cards.
@@ -551,9 +594,8 @@ export function readDeck(raw) {
       }
       return checkCard(Object.fromEntries(Object.entries(card).map(([column, value]) => [column, asText(value)])), i);
     });
-    const pictures = own(data, "pictures");
     const deck = { ...data, name: asText(own(data, "name")), layout: asText(own(data, "layout")),
-      pictures: isDict(pictures) ? pictures : {}, cards };
+      pictures: checkPictures(own(data, "pictures")), cards };
     return { ok: true, deck };
   }, "The deck");
 }
@@ -657,7 +699,7 @@ function csvNames(header) {
 function checkCsvRow(row, number, header, places) {
   row.forEach((cell, i) => {
     if (places.has(i) || !cell.replace(CSV_NAME_EDGE, "")) return;
-    const [start, isCut] = cutText(cell, MOST_QUOTED), shown = isCut ? `${start}...` : start;
+    const shown = quoted(cell);
     throw new Refused(i >= header
       ? `Row ${number} of the sheet has a text beyond its last column: "${shown}". A text that holds the separator needs quotes around it.`
       : `Row ${number} of the sheet has a text in column ${i + 1}, which has no name in the first line: "${shown}". Give the column a name, or empty it.`);
@@ -700,10 +742,10 @@ export const isSheetColumn = (column) => column.replace(CSV_NAME_EDGE, "") !== "
  * comma or a semicolon. A column without a name is not written.
  */
 export function writeCsv(columns, cards, separator = ",") {
-  // Any separator is quoted: which one a sheet has is found in its first line.
-  const quoted = (text) => (/[,;\t"\r\n]|^ | $/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  // Any separator is put in quotes: which one a sheet has is found in its first line.
+  const inQuotes = (text) => (/[,;\t"\r\n]|^ | $/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
   const written = columns.filter(isSheetColumn);
-  const lines = [written.map(quoted), ...cards.map((card) => written.map((column) => quoted(cellText(card, column))))];
+  const lines = [written.map(inQuotes), ...cards.map((card) => written.map((column) => inQuotes(cellText(card, column))))];
   return "\ufeff" + lines.map((line) => line.join(separator) + "\r\n").join("");
 }
 
@@ -715,6 +757,288 @@ export function cardLabel(card, index) {
   }
   return `card ${index + 1}`;
 }
+
+// ---------- pictures from folders ----------
+// A deck remembers the pictures of its folders: deck.pictures[<column or "icons">] is { folder: <its name on the PC>,
+// subfolder: <where the copies are in ComfyUI's input folder>, files: [{ name, size, modified }] }.
+const isPictureEnding = (name) => PICTURE_EXTS.some((ending) => name.toLowerCase().endsWith(ending));
+
+/**
+ * Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture. ComfyUI shows no
+ * file with two dots in a row in its name, so that is none.
+ */
+export const isPictureName = (name) => typeof name === "string" && name !== "" && !cutText(name, MOST_PICTURE_NAME)[1]
+  && isPictureEnding(name) && !name.startsWith(".") && !name.includes("..") && !/[\/\\\x00-\x1f]/.test(name);
+
+/** Whether a value is a place where a deck keeps the copies of a folder: `itl_cards/<deck>/<folder>`, and nothing else. */
+export const isPictureSubfolder = (text) => typeof text === "string" && SUBFOLDER.test(text);
+
+/** A file name without the ending of a picture. Another ending is a part of the name. */
+export function stem(name) {
+  const ending = PICTURE_EXTS.find((e) => name.toLowerCase().endsWith(e)) ?? "";
+  return name.slice(0, name.length - ending.length);
+}
+
+// By code point, as Python compares texts. "<" goes by UTF-16 units, which puts an emoji before U+FFFF.
+function compareText(a, b) {
+  for (let i = 0; ;) {
+    const x = a.codePointAt(i), y = b.codePointAt(i);
+    if (x !== y) return (x ?? -1) - (y ?? -1);
+    if (x === undefined) return 0;
+    i += x > 0xffff ? 2 : 1;
+  }
+}
+
+// A piece of a name: [the code point it is compared by, the digits of a run without leading zeros].
+const pieceKey = (piece) => (/^[0-9]/.test(piece) ? [0x30, piece.replace(/^0+/, "")] : [piece.codePointAt(0), ""]);
+
+/**
+ * The order of names with `a.png` before `a1.png` and `2.png` before `10.png`, in any case (natural_key in Python). Names are
+ * compared piece by piece, a run of digits or one other character: two runs by their value, everything else by code point,
+ * where a run counts as the digit 0. Equal names go in the end by the names as they are.
+ */
+export function naturalCompare(a, b) {
+  const [left, right] = [a, b].map((name) => name.toLowerCase().match(PIECE) ?? []);
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const [x, digits] = pieceKey(left[i]), [y, others] = pieceKey(right[i]);
+    const order = x - y || digits.length - others.length || compareText(digits, others);
+    if (order) return order;
+  }
+  return left.length - right.length || compareText(a, b);
+}
+
+/** The names of the pictures directly in a picked folder, in natural order. The paths start with that folder's name. */
+export function folderPictures(paths) {
+  return paths.map((path) => path.split("/")).filter((parts) => parts.length === 2).map(([, name]) => name)
+    .filter((name) => isPictureEnding(name) && !name.startsWith(".")).sort(naturalCompare);
+}
+
+/**
+ * What reading a folder again brings: the files that are `new`, `changed` (another size or date) and `unchanged`. `files`
+ * is the list to keep, the found ones in natural order and then the known ones that are gone from the folder: nothing is
+ * dropped. `text` says the three numbers.
+ */
+export function reread(known, found) {
+  const before = new Map(known.map((file) => [file.name, file])), out = { new: [], changed: [], unchanged: [] };
+  for (const file of found) {
+    const old = before.get(file.name);
+    before.delete(file.name);
+    out[!old ? "new" : old.size === file.size && old.modified === file.modified ? "unchanged" : "changed"].push(file);
+  }
+  const files = [...[...found].sort((a, b) => naturalCompare(a.name, b.name)), ...before.values()];
+  return { ...out, files, text: textOfRead(out) };
+}
+
+const textOfRead = (read) => ["new", "changed", "unchanged"].map((part) => `${read[part].length} ${part}`).join(", ");
+
+// The next three are for the page only: what the list of a folder becomes while its pictures are copied.
+/** What `reread` gave, after a look at the copies: unchanged files whose copy is missing (names) count as changed. */
+export function withMissing(read, missing) {
+  const names = new Set(missing), isMissing = (file) => names.has(file.name);
+  const now = { ...read, changed: [...read.changed, ...read.unchanged.filter(isMissing)], unchanged: read.unchanged.filter((file) => !isMissing(file)) };
+  return { ...now, text: textOfRead(now) };
+}
+
+/**
+ * The list when the new and changed files of a read have been copied: { files, text }. `files` is the list as it is now, so
+ * what came into it meanwhile stays; `entries` are the files that were copied, `failed` has the names of the others. A
+ * changed file that failed keeps the entry it had, a new one is not listed, and `text` counts neither.
+ */
+export function afterUploads(files, read, entries, failed) {
+  const listed = new Map(files.map((file) => [file.name, file])), names = new Set(failed.map((file) => file.name));
+  const isCopied = (file) => !names.has(file.name);
+  const kept = [...read.unchanged.map((file) => listed.get(file.name) ?? file), ...files.filter((file) => !isCopied(file))];
+  return { files: reread(files, [...kept, ...entries]).files,
+    text: textOfRead({ new: read.new.filter(isCopied), changed: read.changed.filter(isCopied), unchanged: read.unchanged }) };
+}
+
+/**
+ * A list with single pictures added: one whose name is in it takes that place, a new one goes to the end, and nothing else
+ * moves. Case does not count, because on Windows `a.png` and `A.png` are one file; the new name is the one that is kept.
+ */
+export function addSingles(files, entries) {
+  const out = [...files], names = new Map(files.map(({ name }, at) => [name, at])), places = new Map();
+  files.forEach(({ name }, at) => { if (!places.has(name.toLowerCase())) places.set(name.toLowerCase(), at); });
+  for (const entry of entries) {
+    const key = entry.name.toLowerCase(), at = names.get(entry.name) ?? places.get(key) ?? out.length;       // the very same name first
+    out[at] = entry;
+    if (!places.has(key)) places.set(key, at);
+  }
+  return out;
+}
+
+/** The name of a picture as it is looked for: case and blanks around it do not count. */
+const plainName = (text) => text.replace(CSV_NAME_EDGE, "").toLowerCase();
+
+// A list of files -> its files by plain name, the first of each. Every cell and every drawing asks; a changed list is a new one.
+const indexes = new WeakMap();
+function indexOf(files) {
+  if (!indexes.has(files)) {
+    const index = new Map();
+    for (const file of files) {
+      const name = plainName(stem(file.name));
+      if (!index.has(name)) index.set(name, file);
+    }
+    indexes.set(files, index);
+  }
+  return indexes.get(files);
+}
+
+/**
+ * The file a card's value names, or null: case, blanks around it and the ending do not count, the first one wins. The list
+ * is remembered, so change it by making a new one.
+ */
+export function findPicture(files, value) {
+  const text = asText(value), index = indexOf(files);
+  for (const wanted of [plainName(text), plainName(stem(text))]) {              // "a.png" is first the file "a.png.jpg", then "a.jpg"
+    if (wanted && index.has(wanted)) return index.get(wanted);
+  }
+  return null;
+}
+
+/**
+ * A text in lower case with hyphens between its words: the letters, digits and marks of any script, and no others. The accents
+ * of Latin, Greek and Cyrillic letters go, and so do the marks that only say how a sign looks (the ones in an emoji such as a
+ * heart, or around a keycap digit): they cannot be seen, and a name would not be found for them. The marks of other scripts
+ * stay: without them two Japanese names can become one, and a Hindi word loses its vowels.
+ */
+export const slug = (text) => asText(text).normalize("NFKD").replace(/[\u0300-\u036f\u20d0-\u20ff\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "")
+  .toLowerCase().replaceAll("\u00df", "ss")
+  .normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-|-$/g, "");
+
+/**
+ * What a file can be named after, as slugs: [the card's id, [its name, its title]]. A card with neither name nor title has
+ * `nameColumn` in their place. What is empty or there already is left out.
+ */
+function matchKeys(card, nameColumn) {
+  const [idKey, ...given] = ["id", "name", "title"].map((key) => slug(own(card, key)));
+  const names = !given.some(Boolean) && nameColumn ? [slug(own(card, nameColumn))] : given;
+  return [idKey, [...new Set(names)].filter((key) => key && key !== idKey)];
+}
+
+/** A slug of nothing but digits without its leading zeros, or null: "1" and "001" are the same number. */
+const numberIn = (text) => (/^[0-9]+$/.test(text) ? text.replace(/^0+(?=[0-9])/, "") : null);
+
+const hasLength = (text, least) => cutText(text, least - 1)[1];                 // counted as cutText counts, by code point
+
+/**
+ * The files of a folder by the parts of their names (a slug cut at "-"), so that no card looks at every file. A file is its
+ * place in the list. `owned` are the keys of all cards: a file with exactly such a name belongs to that card, and no other gets
+ * it for less than an equal name.
+ */
+class FileNames {
+  first = new Map(); numbers = new Map(); byPart = new Map(); byName = new Map();
+  holding = new Map(); heldBy = new Map(); best = new Map();                   // what has been looked up
+
+  constructor(files, owned) {
+    this.names = files.map((file) => slug(stem(file.name)));
+    this.parts = this.names.map((name) => name.split("-"));
+    const add = (map, key, i) => { if (map.has(key)) map.get(key).push(i); else map.set(key, [i]); };
+    this.names.forEach((name, i) => {
+      if (!name) return;
+      const number = numberIn(name);
+      if (!this.first.has(name)) this.first.set(name, i);
+      if (number !== null && !this.numbers.has(number)) this.numbers.set(number, i);
+      if (owned.has(name)) return;
+      for (const part of new Set(this.parts[i])) add(this.byPart, part, i);
+      if (hasLength(name, 4)) add(this.byName, name, i);
+    });
+    this.counts = new Set([...this.byName.values()].flat().map((i) => this.parts[i].length));         // of the parts of a name
+  }
+
+  /** Map(file => the places of the parts of its name that the key covers) for the files whose name holds the key as whole parts. */
+  whichHold(key) {
+    if (!this.holding.has(key)) {
+      const found = new Map(), parts = key.split("-"), lists = hasLength(key, 2) ? parts.map((part) => this.byPart.get(part) ?? []) : [[]];
+      for (const i of lists.reduce((a, b) => (b.length < a.length ? b : a))) {
+        const at = `-${this.names[i]}-`.indexOf(`-${key}-`);
+        const start = this.names[i].slice(0, Math.max(at, 0)).split("-").length - 1;
+        if (at >= 0) found.set(i, parts.map((_, k) => start + k));
+      }
+      this.holding.set(key, found);
+    }
+    return this.holding.get(key);
+  }
+
+  /** The files whose name the key holds as whole parts, when both have 4 or more characters. */
+  whichAreHeld(key) {
+    if (!this.heldBy.has(key)) {
+      const parts = hasLength(key, 4) ? key.split("-") : [], found = new Set();
+      for (const count of this.counts) {
+        for (let at = 0; at + count <= parts.length; at++) {
+          for (const i of this.byName.get(parts.slice(at, at + count).join("-")) ?? []) found.add(i);
+        }
+      }
+      this.heldBy.set(key, found);
+    }
+    return this.heldBy.get(key);
+  }
+
+  /** The files that fit a card best, the best one first. Of these a card gets the first that no other card has. */
+  choices(idKey, nameKeys) {
+    const named = nameKeys.map((key) => this.first.get(key)).filter((i) => i !== undefined).sort((a, b) => a - b)[0];
+    const equal = this.first.get(idKey) ?? named ?? this.numbers.get(numberIn(idKey));
+    if (equal !== undefined) return [equal];
+    const hits = [idKey, ...nameKeys].map((key) => (this.whichHold(key).size ? key : "")), asked = hits.join(" ");
+    if (hits.some(Boolean)) {           // many cards of one name ask for the same
+      if (!this.best.has(asked)) this.best.set(asked, this.bestHolding(hits));
+      return this.best.get(asked);
+    }
+    return [...new Set(nameKeys.flatMap((key) => [...this.whichAreHeld(key)]))]
+      .sort((a, b) => this.parts[b].length - this.parts[a].length || a - b);
+  }
+
+  /** Of the files that hold a key: the ones that hold the most of them, better a name than the id (the first of `hits`). */
+  bestHolding(hits) {
+    const [byId, ...byName] = hits.map((key) => (key ? this.whichHold(key) : new Map())), held = [byId, ...byName].filter((files) => files.size);
+    const fewest = held.reduce((a, b) => (b.size < a.size ? b : a)), inAll = [...fewest.keys()].filter((i) => held.every((files) => files.has(i)));
+    const found = inAll.length ? inAll : [...new Set(held.flatMap((files) => [...files.keys()]))];
+    const rank = (i) => 2 * held.filter((files) => files.has(i)).length + (byName.some((files) => files.has(i)) ? 1 : 0);
+    const others = (i) => this.parts[i].length - new Set(held.flatMap((files) => files.get(i) ?? [])).size;
+    const ranks = new Map(found.map((i) => [i, rank(i)])), most = found.reduce((best, i) => Math.max(best, ranks.get(i)), 0);
+    return found.filter((i) => ranks.get(i) === most).map((i) => [others(i), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => i);
+  }
+}
+
+/**
+ * Give every card without a picture in `column` the file that is named like its id, its name or its title: [cards,
+ * { matched, open, text }], with copies of the cards that got one. A file whose name equals one of these keys comes first, the
+ * id before the others, and "001" is the number "1". Then comes a file whose name holds keys as whole words: the more of them
+ * the better, better a name than the id alone, better a picture that no card has yet, better with fewer other words. Then one
+ * whose name is held by the card's name or title. Of several equally good files the first one wins. A file that is named
+ * exactly like another card is left to that card.
+ */
+export function matchByName(cards, column, files, nameColumn) {
+  const keys = cards.map((card) => matchKeys(card, nameColumn)), names = new FileNames(files, new Set(keys.flat(2)));
+  const used = new Set(cards.map((card) => slug(own(card, column))));
+  let matched = 0, open = 0;
+  const out = cards.map((card, at) => {
+    if (cellText(card, column).replace(CSV_NAME_EDGE, "")) return card;
+    const hasRoom = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS, choices = hasRoom ? names.choices(...keys[at]) : [];
+    if (!choices.length) { open++; return card; }
+    const i = choices.find((c) => !used.has(names.names[c])) ?? choices[0], filled = { ...card };
+    used.add(names.names[i]);
+    matched++;
+    setCell(filled, column, stem(files[i].name));
+    return filled;
+  });
+  return [out, { matched, open, text: `${matched} card${matched === 1 ? "" : "s"} got a picture by name, ${open} still without` }];
+}
+
+/** The folders a deck needs: the picture columns of the layout, then "icons" when a cost or a text can show some. */
+export function pictureSources(layout, cards) {
+  if (!layout) return [];
+  const isIcon = ([, name]) => !NO_ICON.test(name.replace(NAME_EDGE, ""));
+  const hasIcon = (text) => text.includes("{") && [...text.matchAll(BRACES)].some(isIcon);
+  const sources = pictureFields(layout).map((field) => field.takes);
+  if (layout.fields.some((field) => own(field, "kind") === "icons")
+      || cards.some((card) => Object.values(card).some((value) => hasIcon(asText(value))))) sources.push("icons");
+  return [...new Set(sources)];
+}
+
+// The picture fields that take one column. A pattern puts a name together, and there is no folder for that.
+const pictureFields = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "picture"
+  && own(field, "takes") && !field.takes.includes("["));
 
 // ---------- text ----------
 // measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic".
@@ -1107,6 +1431,42 @@ export function moveCard(cards, from, to) {
 
 /** A card with an empty text in every column. */
 export const blankCard = (columns) => Object.fromEntries(columns.map((column) => [column, ""]));
+
+// ---------- where the copies of a folder go ----------
+// A hash of a text, as six hex digits: FNV-1a, 32 bit, over its UTF-16 units.
+function shortHash(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0").slice(-6);
+}
+
+/**
+ * The place in ComfyUI's input folder for the copies of a deck's folder; `part` is the column it is for, or "icons". Only
+ * plain letters, digits, _ and - stay in the names. The deck's name gets a hash of the full name when that changed it, or
+ * when Windows keeps it for a device. The folder's part always ends in a hash of the column and the folder's name, so that
+ * no two folders of a deck share a place: not two of one name for two columns, and not "a-b" with "c" beside "a" with
+ * "b-c". `salt` is given for a folder that takes the place of another one of the same name for the same column.
+ */
+export function pictureSubfolder(deckName, part, folderName, salt = "") {
+  const plain = (name) => name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const deck = plain(deckName);
+  const first = deck && deck === deckName && !DEVICE_NAME.test(deck) ? deck : `${deck || "x"}-${shortHash(deckName)}`;
+  const second = `${plain(`${part}-${folderName}`) || "x"}-${shortHash(`${part}\u0000${folderName}\u0000${salt}`)}`;
+  return `itl_cards/${first}/${second}`;
+}
+
+/** How many names a list of files has more than once, whatever their endings are: only the first of each can be found. */
+export function namesTwice(files) {
+  const counts = new Map();
+  for (const file of files) counts.set(plainName(stem(file.name)), (counts.get(plainName(stem(file.name))) ?? 0) + 1);
+  return [...counts.values()].filter((count) => count > 1).length;
+}
+
+/** The picture columns whose picture is not stretched over its box: the art of a card, not its frame. */
+export const artColumns = (layout) => [...new Set(pictureFields(layout).filter((field) => own(field, "fit") !== "fill").map((field) => field.takes))];
+
+/** The column of the first text of a layout, which names a card, or null. */
+export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "text").flatMap(takesColumns)[0] ?? null;
 
 // ---------- undo ----------
 /** Undo over JSON texts: at most `limit` of them are kept, the current one among them. */

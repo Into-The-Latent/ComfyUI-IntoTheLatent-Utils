@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("comfy_api")  # only runs inside a ComfyUI environment
 import torch  # noqa: E402
+from PIL import Image  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +76,6 @@ def test_art_goes_card_by_card_or_stops_with_both_numbers():
 
 
 def test_the_previews_keep_the_see_through_corners(temp_dir):
-    from PIL import Image
     from nodes.card_nodes import ITLCardComposer
     out = ITLCardComposer.execute(corners="round, see-through")
     assert len(out.ui["images"]) == 3
@@ -240,3 +240,52 @@ def test_make_and_the_card_number_count_for_the_fingerprint():
     assert N.fingerprint_inputs() == N.fingerprint_inputs(make="all cards", card_number=1) != N.fingerprint_inputs(**one)
     assert N.fingerprint_inputs(**one) != N.fingerprint_inputs(**{**one, "card_number": 2})
     assert N.fingerprint_inputs(card_number=5) == N.fingerprint_inputs(card_number=1)       # it does not count for all cards
+
+
+def _deck_with_pictures(tmp_path, monkeypatch):
+    """A deck of one oracle card with a green picture in ComfyUI's input folder: (the deck's text, the folder)."""
+    import folder_paths
+    monkeypatch.setattr(folder_paths, "get_input_directory", lambda: str(tmp_path))
+    art = tmp_path / "itl_cards" / "d" / "art"
+    art.mkdir(parents=True)
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(art / "g.png")
+    deck = {"format": "itl-card-deck", "version": 1, "name": "d", "layout": "oracle-deck",
+            "pictures": {"art": {"folder": "art", "subfolder": "itl_cards/d/art", "files": [{"name": "g.png", "size": 1, "modified": 1}]}},
+            "cards": [{"art": "g", "title": "T", "number": "I", "meaning": "m"}]}
+    return json.dumps(deck), art
+
+
+def test_the_composer_takes_pictures_from_the_deck(tmp_path, monkeypatch):
+    deck, art = _deck_with_pictures(tmp_path, monkeypatch)
+    cards, _, report = run(starter="oracle-deck", deck=deck)
+    assert cards[0, 5, 5, 1] > 0.9 and cards[0, 5, 5, 0] < 0.1 and report.startswith("\u2713")
+    from nodes.card_nodes import ITLCardComposer as N
+    args = dict(starter="oracle-deck", deck=deck, dpi="300", corners="square")
+    before = N.fingerprint_inputs(**args)
+    assert N.fingerprint_inputs(**args) == before
+    Image.new("RGB", (41, 41), (0, 0, 255)).save(art / "g.png")
+    assert N.fingerprint_inputs(**args) != before                                  # a replaced file makes the card again
+    (art / "g.png").unlink()
+    cards, _, report = run(starter="oracle-deck", deck=deck)
+    assert cards.shape[0] == 1 and 'the copy of "g" is missing in ComfyUI\'s input folder' in report        # it stops nothing
+    (art / "g.png").write_bytes(b"no picture")
+    cards, _, report = run(starter="oracle-deck", deck=deck)
+    assert cards.shape[0] == 1 and '"g" in the art folder cannot be read as a picture' in report
+
+
+def test_the_deckbuilder_runs_again_when_a_listed_picture_was_replaced(tmp_path, monkeypatch):
+    # the Composer does not see a deck that comes through a wire, but it follows the node the deck comes from
+    from nodes.card_nodes import ITLCardDeckbuilder as N
+    deck, art = _deck_with_pictures(tmp_path, monkeypatch)
+    seen = [N.fingerprint_inputs(deck_json=deck), N.fingerprint_inputs(deck_json=deck)]
+    assert seen[0] == seen[1] and json.loads(N.execute(deck_json=deck).result[0])["pictures"]["art"]["folder"] == "art"
+    Image.new("RGB", (41, 41), (0, 0, 255)).save(art / "g.png")
+    seen.append(N.fingerprint_inputs(deck_json=deck))
+    (art / "g.png").unlink()
+    seen.append(N.fingerprint_inputs(deck_json=deck))
+    assert len(set(seen)) == 3
+    # a deck that cannot be read, or one that points elsewhere, adds nothing: the run says the sentence
+    for broken in ("{nope", deck.replace("itl_cards/d/art", "../..")):
+        assert N.fingerprint_inputs(deck_json=broken) == broken
+        with pytest.raises(ValueError, match="not valid JSON|must be itl_cards/<deck>/<folder>"):
+            N.execute(deck_json=broken)

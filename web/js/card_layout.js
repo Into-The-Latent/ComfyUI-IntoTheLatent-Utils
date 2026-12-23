@@ -14,9 +14,10 @@
  *                                      and draws. The reasons are "typing" (the step is kept after a rest, or when
  *                                      the input of a number is left, and the settings are left alone), "setting"
  *                                      (the settings are left alone), and none
- *   node._cardSample                   { cards, index }: the cards the draft can show. A column that a card does not
- *                                      have shows its own name. They are the cards of the first ITL Card Deckbuilder
- *                                      that `layout` is wired to, else those of the starter the layout came from
+ *   node._cardSample                   { cards, index, pictures }: the cards the draft can show. A column that a card does
+ *                                      not have shows its own name. They are the cards of the first ITL Card Deckbuilder
+ *                                      that `layout` is wired to, with the pictures of its deck, else those of the
+ *                                      starter the layout came from, with the pack's samples
  * Every change of the layout is told to the Deckbuilders behind the node (node._cardRedraw), and so is the name it was
  * saved under (node._cardLayoutSaved).
  */
@@ -25,6 +26,7 @@ import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, isTextField, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
+import { deckPictures } from "./card_pictures.js";
 import { deckbuildersBehind } from "./card_deckbuilder.js";
 const { app } = window.comfyAPI.app;
 
@@ -464,7 +466,7 @@ class LayoutEditor {
   /** Show the chosen card of the first Deckbuilder behind this node, or a card of its own. */
   takeSample() {
     const deckNode = deckbuildersBehind(this.node)[0], cards = deckNode?._cardDeck?.cards ?? [];
-    if (cards.length) this.node._cardSample = { cards, index: deckNode._cardChosen };
+    if (cards.length) this.node._cardSample = { cards, index: deckNode._cardChosen, pictures: deckPictures(deckNode._cardDeck) };
     else if (this.node._cardSample.cards !== this.ownSample) this.node._cardSample = { cards: this.ownSample, index: 0 };
     this.drawCard();
   }
@@ -662,7 +664,7 @@ class LayoutEditor {
 
   /** The draft, the boxes over it, and what is wrong with the card. */
   drawCard() {
-    const layout = this.shown(), { cards, index } = this.node._cardSample, card = cards[index] ?? {};
+    const layout = this.shown(), { cards, index, pictures } = this.node._cardSample, card = cards[index] ?? {};
     const [mw, mh] = [layout.size.width_mm, layout.size.height_mm];
     const room = this.right.clientWidth || CARD_ROOM[0] + 60, grow = Math.max(0.5, room / (CARD_ROOM[0] + 60));
     // A bleed wider than the card is drawn as wide as the card. The card gets smaller when there is no room for both.
@@ -679,7 +681,7 @@ class LayoutEditor {
     this.card.style.height = width * mh / mw + "px";
     this.card.classList.toggle("flat", this.flat);
     this.sampleNo.textContent = `${Math.min(index, cards.length - 1) + 1} of ${cards.length}`;
-    const found = drawCard(this.draft, layout, filledCard(layout, card), width, samplePictures);
+    const found = drawCard(this.draft, layout, filledCard(layout, card), width, pictures ?? samplePictures);
     // A column that only shows its own name is no picture, no icon and no number, and may not fit: no mistake of the layout.
     const named = new Set(layout.fields.filter((f) => !C.layoutColumns({ fields: [f] }).some((c) => Object.hasOwn(card, c)))
       .map((f) => f.name || f.label || f.takes || f.kind));

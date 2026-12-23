@@ -1,5 +1,6 @@
 # tests/test_card_draw.py
 import os
+import struct
 from pathlib import Path
 
 import pytest
@@ -474,3 +475,129 @@ def test_the_sample_cards_with_bleed_are_those_of_cut_size_with_a_strip_around(n
 
 def test_a_report_line_can_have_the_card_s_own_number():
     assert D.report_lines([{}, {"name": "Drake"}], [[], []], places=[6, 1]) == ["\u2713 card 7", "\u2713 Drake"]
+
+
+def _part(subfolder, *names):
+    return {"folder": "x", "subfolder": subfolder, "files": [{"name": name, "size": 1, "modified": 1} for name in names]}
+
+
+def test_a_cards_picture_comes_from_the_decks_folder(tmp_path):
+    art = tmp_path / "itl_cards" / "d" / "art"
+    art.mkdir(parents=True)
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(art / "Green One.png")
+    deck = {"pictures": {"art": {"folder": "art", "subfolder": "itl_cards/d/art", "files": [{"name": "Green One.png", "size": 1, "modified": 1}]}}}
+    pictures = D.Pictures(folders=D.folders_of(deck, str(tmp_path)), samples_dir=SAMPLES)
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
+    assert draw(lay, {"art": "green one"}, pictures=pictures)[0].getpixel((50, 50)) == (0, 255, 0, 255)
+    img, warnings = draw(lay, {"art": "cinderwing-drake"}, pictures=pictures)          # not in the folder: the sample is used
+    assert warnings == []
+    img, warnings = draw(lay, {"art": "nowhere"}, pictures=pictures)
+    assert warnings[0]["message"] == '"nowhere" is not in the art folder'
+    wired = D.Pictures(wired={"art": Image.new("RGB", (4, 4), (255, 0, 0))}, folders=D.folders_of(deck, str(tmp_path)))
+    assert draw(lay, {"art": "green one"}, pictures=wired)[0].getpixel((50, 50)) == (255, 0, 0, 255)   # a wire wins
+
+
+def test_a_deck_that_points_outside_input_is_refused(tmp_path):
+    for part in (_part("../.."), _part("itl_image_batch"), _part("itl_cards/d/art", "../a.png"), _part("itl_cards/d/art", "a.png", "b/c.png")):
+        with pytest.raises(ValueError, match="input folder"):
+            D.folders_of({"pictures": {"art": part}}, str(tmp_path))
+    assert D.folders_of({"pictures": {}}, str(tmp_path)) == D.folders_of({}, str(tmp_path)) == {}
+
+
+FULL = {"kind": "picture", "box": [0, 0, 1, 1]}
+
+
+def test_a_picture_whose_copy_is_gone_leaves_its_box_empty(tmp_path):
+    parts = {"art": _part("itl_cards/d/art", "gone.png", "cinderwing-drake.png"), "frame": _part("itl_cards/d/frame", "gone.png"),
+             "icons": _part("itl_cards/d/icons", "ember.png")}
+    pictures = D.Pictures(folders=D.folders_of({"pictures": parts}, str(tmp_path)), samples_dir=SAMPLES)
+    img, warnings = draw(tiny([{**FULL, "takes": "art"}]), {"art": "gone"}, pictures=pictures)
+    assert img.getpixel((50, 50)) == (0, 0, 0, 255)
+    assert warnings == [{"field": "art", "kind": "picture", "message": 'the copy of "gone" is missing in ComfyUI\'s input folder'}]
+    # A sample of the same name does not take its place: the card would be made with another picture than the deck shows.
+    for column, name in (("art", "cinderwing-drake"), ("frame", "gone")):
+        img, warnings = draw(tiny([{**FULL, "takes": column}]), {column: name}, pictures=pictures)
+        assert img.getpixel((50, 50)) == (0, 0, 0, 255)
+        assert [w["message"] for w in warnings] == [f'the copy of "{name}" is missing in ComfyUI\'s input folder']
+    img, warnings = draw(tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 1]}]), {"cost": "{ember}{ember}{2}"}, pictures=pictures)
+    assert warnings == [{"field": "cost", "kind": "icon", "message": 'the copy of "ember" is missing in ComfyUI\'s input folder'}]
+
+
+def test_a_file_that_is_no_picture_leaves_its_box_empty(tmp_path):
+    parts = {}
+    for column in ("art", "frame", "icons"):
+        folder = tmp_path / "itl_cards" / "d" / column
+        folder.mkdir(parents=True)
+        (folder / "text.png").write_bytes(b"no picture")
+        (folder / "empty.png").write_bytes(b"")
+        Image.effect_noise((40, 40), 50).save(folder / "whole.png")
+        (folder / "half.png").write_bytes((folder / "whole.png").read_bytes()[:400])
+        parts[column] = _part(f"itl_cards/d/{column}", "text.png", "empty.png", "half.png", "whole.png")
+    pictures = D.Pictures(folders=D.folders_of({"pictures": parts}, str(tmp_path)), samples_dir=SAMPLES)
+    for column, folder in (("art", "art"), ("frame", "frames")):
+        for name in ("text", "empty", "half"):
+            img, warnings = draw(tiny([{**FULL, "takes": column}]), {column: name}, pictures=pictures)
+            assert img.getpixel((50, 50)) == (0, 0, 0, 255)
+            assert [(w["kind"], w["message"]) for w in warnings] == [("picture", f'"{name}" in the {folder} folder cannot be read as a picture')]
+        assert draw(tiny([{**FULL, "takes": column}]), {column: "whole"}, pictures=pictures)[1] == []
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 0.5]}, {"kind": "textblock", "takes": "rules", "box": [0, 0.5, 1, 0.5]}])
+    for _ in range(2):                                      # the second card says it too
+        warnings = draw(lay, {"cost": "{text}{whole}", "rules": "Pay {text}."}, pictures=pictures)[1]
+        assert [(w["field"], w["message"]) for w in warnings if w["kind"] == "icon"] == [
+            (field, '"text" in the icons folder cannot be read as a picture') for field in ("cost", "rules")]
+
+
+def test_icons_come_from_the_decks_folder_then_from_the_samples(tmp_path):
+    folder = tmp_path / "itl_cards" / "d" / "icons"
+    folder.mkdir(parents=True)
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(folder / "Ember.png")
+    pictures = D.Pictures(folders=D.folders_of({"pictures": {"icons": _part("itl_cards/d/icons", "Ember.png")}}, str(tmp_path)), samples_dir=SAMPLES)
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 1]}])
+    img, warnings = draw(lay, {"cost": "{ember}"}, pictures=pictures)
+    assert img.getpixel((40, 50)) == (0, 255, 0, 255) and warnings == []
+    assert draw(lay, {"cost": "{tide}"}, pictures=pictures)[1] == []
+    assert [w["message"] for w in draw(lay, {"cost": "{nothing}"}, pictures=pictures)[1]] == ['no icon named "nothing"']
+
+
+def test_a_picture_too_large_to_open_does_not_stop_the_run(tmp_path, monkeypatch):
+    folder = tmp_path / "itl_cards" / "d" / "art"
+    folder.mkdir(parents=True)
+    Image.new("RGB", (40, 40)).save(folder / "big.png")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    pictures = D.Pictures(folders=D.folders_of({"pictures": {"art": _part("itl_cards/d/art", "big.png")}}, str(tmp_path)))
+    warnings = draw(tiny([{**FULL, "takes": "art"}]), {"art": "big"}, pictures=pictures)[1]
+    assert [w["message"] for w in warnings] == ['"big" in the art folder cannot be read as a picture']
+
+    def broken(image):                                      # what Pillow does with some broken EXIF data
+        raise struct.error("required argument is not an integer")
+    monkeypatch.undo()
+    monkeypatch.setattr(D.ImageOps, "exif_transpose", broken)
+    warnings = draw(tiny([{**FULL, "takes": "art"}]), {"art": "big"}, pictures=pictures)[1]
+    assert [w["message"] for w in warnings] == ['"big" in the art folder cannot be read as a picture']
+
+
+def test_no_kind_of_damaged_file_stops_the_run(tmp_path, monkeypatch):
+    parts = {}
+    for column in ("art", "icons"):
+        folder = tmp_path / "itl_cards" / "d" / column
+        folder.mkdir(parents=True)
+        Image.new("RGB", (40, 40)).save(folder / "bad.png")
+        parts[column] = _part(f"itl_cards/d/{column}", "bad.png")
+    whole = Image.open
+
+    def damaged(path, *args, **kw):                         # what Pillow raises for some damaged AVIF files, and what no one foresees
+        if str(path).endswith("bad.png"):
+            raise error
+        return whole(path, *args, **kw)
+    monkeypatch.setattr(Image, "open", damaged)
+    lay = tiny([{**FULL, "takes": "art", "box": [0, 0, 1, 0.5]}, {"kind": "icons", "takes": "cost", "box": [0, 0.5, 1, 0.5]}])
+    for error in (RuntimeError("Failed to decode image: Truncated data"), KeyError("x"), ZeroDivisionError(), MemoryError()):
+        pictures = D.Pictures(folders=D.folders_of({"pictures": parts}, str(tmp_path)), samples_dir=SAMPLES)
+        img, warnings = draw(lay, {"art": "bad", "cost": "{bad}{ember}"}, pictures=pictures)
+        assert img.size == (100, 100) and [(w["field"], w["message"]) for w in warnings] == [
+            ("art", '"bad" in the art folder cannot be read as a picture'), ("cost", '"bad" in the icons folder cannot be read as a picture')]
+    # A sample of the pack is no user's file: what is wrong with it is not kept quiet.
+    (tmp_path / "samples" / "art").mkdir(parents=True)
+    (tmp_path / "samples" / "art" / "bad.png").write_bytes(b"")
+    with pytest.raises(MemoryError):
+        draw(lay, {"art": "bad"}, pictures=D.Pictures(samples_dir=str(tmp_path / "samples")))

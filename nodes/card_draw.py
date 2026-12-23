@@ -6,6 +6,7 @@
 import math
 import os
 import re
+import struct
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
@@ -14,7 +15,6 @@ from . import card_core as core
 
 CARDS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web", "cards"))
 
-PICTURE_ENDINGS = (".png", ".jpg", ".jpeg", ".webp")
 COVER_POINT = (0.5, 0.45)           # which part of a picture stays when it is cut to its box: across, down
 BLOCK_PAD = 0.022                   # the space around a text block, as a part of the card width
 LINE_PAD = 0.22                     # the space beside a single line, as a part of its box height ...
@@ -128,7 +128,7 @@ def _open_picture(path):
     try:
         with Image.open(path) as image:
             return _to_rgba(image)
-    except (OSError, SyntaxError, ValueError) as e:
+    except (OSError, SyntaxError, ValueError, struct.error, Image.DecompressionBombError) as e:      # struct: broken EXIF data
         raise ValueError(f'The picture "{os.path.basename(path)}" cannot be read: {e}.') from e
 
 
@@ -138,16 +138,34 @@ def _find_by_stem(folder, name):
         return None
     for file in sorted(os.listdir(folder)):
         stem, ending = os.path.splitext(file)
-        if stem == name and ending.lower() in PICTURE_ENDINGS:
+        if stem == name and ending.lower() in core.PICTURE_EXTS:
             return os.path.join(folder, file)
     return None
 
 
-class Pictures:
-    """Where a card's pictures come from: wired ones first, then the pack's samples.
+def folders_of(deck, input_dir):
+    """The folders of a deck for ``Pictures``: ``{column: {"dir": absolute path, "files": [...]}}``.
 
-    ``wired`` maps a column to a picture; it goes to every card drawn with this object. ``folders`` is the
-    place for the deck's own folders, which come between the two; nothing fills or reads it yet.
+    ``input_dir`` is ComfyUI's input folder. Raises ``ValueError`` for a folder or a file that lies elsewhere.
+    """
+    folders = {}
+    for column, part in (deck.get("pictures") or {}).items():
+        for file in part["files"]:
+            core.safe_subpath(input_dir, part["subfolder"], file["name"])
+        folders[column] = {"dir": core.safe_subpath(input_dir, part["subfolder"]), "files": part["files"]}
+    return folders
+
+
+class PictureProblem(ValueError):
+    """A picture of a deck's folder that is listed and cannot be used, as a sentence. The card is made without it."""
+
+
+class Pictures:
+    """Where a card's pictures come from: wired ones first, then the deck's folders, then the pack's samples.
+
+    ``wired`` maps a column to a picture; it goes to every card drawn with this object. ``folders`` comes from
+    ``folders_of``; its part ``icons`` holds the icons. A file of a folder that is not there or is no picture raises
+    ``PictureProblem``; a sample that cannot be read is a broken pack and stops the run.
     """
 
     def __init__(self, wired=None, folders=None, samples_dir=None):
@@ -155,6 +173,20 @@ class Pictures:
         self.folders = dict(folders or {})
         self.samples_dir = samples_dir
         self._icons = {}
+
+    def _from_folder(self, column, name):
+        folder = self.folders.get(column)
+        file = core.find_picture(folder["files"], name) if folder else None
+        if file is None:
+            return None
+        path = os.path.join(folder["dir"], file["name"])
+        if not os.path.isfile(path):
+            raise PictureProblem(f'the copy of "{name}" is missing in ComfyUI\'s input folder')
+        try:
+            return _open_picture(path)
+        except Exception as e:                              # Pillow raises errors of many kinds for damaged files
+            word = {"frame": "frames", "icons": "icons"}.get(column, "art")
+            raise PictureProblem(f'"{name}" in the {word} folder cannot be read as a picture') from e
 
     def _sample(self, folder, name):
         path = _find_by_stem(os.path.join(self.samples_dir, folder), name) if self.samples_dir else None
@@ -164,13 +196,21 @@ class Pictures:
         """The picture for a column's value as an RGBA picture, or ``None``."""
         if self.wired.get(column) is not None:
             return _to_rgba(self.wired[column])
-        return self._sample("frames" if column == "frame" else "art", name)
+        found = self._from_folder(column, name)
+        return found if found is not None else self._sample("frames" if column == "frame" else "art", name)
 
     def icon(self, name):
         """The icon of a name as an RGBA picture, or ``None``."""
         if name not in self._icons:
-            self._icons[name] = self._sample("icons", name)
-        return self._icons[name]
+            try:
+                found = self._from_folder("icons", name)
+            except PictureProblem as problem:               # kept as well: a deck asks for its icons many times
+                found = problem
+            self._icons[name] = found if found is not None else self._sample("icons", name)
+        icon = self._icons[name]
+        if isinstance(icon, PictureProblem):
+            raise PictureProblem(str(icon))
+        return icon
 
 
 # ---------- shapes ----------
@@ -331,7 +371,11 @@ class _Card:
         d = max(1, round(d))
         if re.fullmatch(r"[0-9]+|X", name):
             return self.number_disc(name, d)
-        picture = self.pictures.icon(name)
+        try:
+            picture = self.pictures.icon(name)
+        except PictureProblem as problem:
+            self.warn("icon", str(problem))
+            return None
         if picture is None:
             self.warn("icon", f'no icon named "{name}"')
             return None
@@ -438,7 +482,11 @@ class _Card:
     def draw_picture(self, w, h):
         field = self.field
         column, name = field.get("takes") or "", core.field_text(field, self.card).strip()
-        picture = self.pictures.get(column, name)
+        try:
+            picture = self.pictures.get(column, name)
+        except PictureProblem as problem:
+            self.warn("picture", str(problem))
+            return None, 0
         fill = field.get("fit") == "fill"
         if picture is None:
             if name:

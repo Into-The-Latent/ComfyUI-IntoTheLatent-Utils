@@ -631,8 +631,8 @@ line. Wire `deck` into the ITL Card Composer.
 - **Delete and Backspace** never remove the node while you work in it: in a text they delete letters, and on a list of
   values they choose "(none)". To remove the node, click its title first, or use its menu.
 
-How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column takes the
-name of a picture.
+How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column is a picker, see
+[Pictures from folders](#pictures-from-folders).
 
 | Input | What it does |
 |---|---|
@@ -643,6 +643,46 @@ name of a picture.
 |---|---|
 | `deck` | The deck as JSON, for the ITL Card Composer. |
 | `count` | The number of cards. |
+
+#### Pictures from folders
+
+Above the cards stands one line for every picture column of the layout (**Art**, **Frames**, or the name of the column), and
+one for the **Icons** when the layout or a text uses some. Each takes its pictures from a folder of yours.
+
+- **Choose folder… > Pick a folder on this PC…** reads every `.png`, `.jpg`, `.jpeg` and `.webp` directly in the folder, not
+  the ones in its subfolders, with `2.png` before `10.png`. For pictures made in ComfyUI, pick the folder your Save Image
+  node writes to, for example `output/cards/art`. Another folder than before starts the list anew: the pictures of the old one
+  are no longer listed, their copies stay on the disk, and a card whose picture the new folder does not have is marked.
+- **Add single pictures…** adds pictures, or replaces the ones of the same name (upper and lower case do not count), and leaves
+  the rest alone. A folder that is chosen for a column with nothing but single pictures joins them; they stay in the list.
+- **The pictures are copied** into `ComfyUI/input/itl_cards/<deck>/<folder>/`. Both are cleaned forms of the names: other
+  signs than plain letters, digits, `_` and `-` are replaced, and the folder's part starts with the column and ends in a
+  short code, as in `art-pics-3f9a1c` for the folder `pics` of **Art**. Your folder is never changed, and the deck and a saved workflow
+  keep working when it moves. "Save as…" under another name keeps using the same copies.
+- **⟳** brings in what is new or changed in the folder; the line under the file bar says how much that was. A picture that
+  is gone from the folder stays in the deck and on its cards. Chrome, Edge and the ComfyUI desktop app remember the folder
+  and may ask once whether they may read it again; Firefox opens the folder dialog each time. When the dialog opens, the same
+  rule holds as for "Choose folder…": another folder starts the list anew.
+- **A deck opened on another PC** has the list of its pictures, but not the copies, and a line under the folder says so. ⟳ or
+  "Choose folder…" with the same folder makes the missing copies again. A picture that is in neither the folder nor ComfyUI's
+  input folder any more is then named under the folder, and marked on its cards, which keep its name.
+- **Stay on the workflow until the copying is done.** After a change of the workflow tab or an undo during it, the copies are
+  there but the deck does not list them; ⟳ lists them.
+- **On a card,** the cell shows the picture and its name; a click opens the pictures of the folder with a search. The card
+  keeps the file name without its ending, and upper and lower case do not count. A name that is not in the folder stays and
+  is marked. Of `a.png` and `A.jpg` the first in order is used, and the line of the folder says that a name occurs twice.
+- **Match pictures to cards by name** gives every card that has no picture yet the one that is named like its `id`, its `name`
+  or its `title` (a card with neither name nor title: like the first text of the layout). A picture named exactly like one of
+  them is taken first; then one whose name holds them as whole words, the more of them the better and with the fewest other
+  words, as `001_cinderwing-drake.png` holds the id `001` and the name "Cinderwing Drake", and Save Image's
+  `goblin_00001_.png` the name "Goblin". A picture that is another card's exact name is left to that card. Cards of one name
+  take turns among numbered pictures (`forest-1.png`, `forest-2.png`). A picture that is set already is never changed.
+- **An icon** is a file of the icons folder: `{ember}` is `ember.png`. An icon that is not there is a red mark in the draft.
+- Without a folder, and for names it does not have, the sample pictures and icons of the pack are used.
+
+A folder can have up to 2,000 pictures. ComfyUI takes files of up to 100 MB unless it was started with another
+`--max-upload-size`. A picture that cannot be copied is named, and the others are taken. A file with two dots in a row in its
+name (`wait..what.png`) is left out, because ComfyUI does not show it.
 
 #### Your decks are files
 
@@ -664,10 +704,13 @@ own copy of the deck. A deck file is a list of cards with a name, and every valu
 
 `layout` is the layout the deck was made with. It is only a hint: with another layout wired in the node says so, and the
 deck works all the same. A button behind that line makes the wired layout the deck's own, and when you save the wired layout
-under a new name, the deck takes the new name by itself.
+under a new name, the deck takes the new name by itself. A deck with folders also has `pictures`: for every picture column,
+and for `icons`, the folder's name, the place of the copies and the list of the files. The pictures themselves are not in the
+file: for another PC, copy `ComfyUI/input/itl_cards/` along with it, or take your folder along and choose it there.
 
 - **Import ▾** reads a deck file, a plain list of cards as JSON, or a sheet as CSV. It takes the place of the cards that are
-  there, after a question.
+  there, after a question. A sheet and a plain list hold no folders for the pictures, so the ones of the open deck are kept,
+  also with "Read from JSON". A deck file that has folders brings its own.
 - **A CSV sheet** has the names of the columns in its first line and one card in every other line. The separator can be a
   comma, a semicolon or a tab; the node finds out by itself. In Excel, save as "CSV UTF-8", or letters such as ü are lost.
   A text that stands in no column with a name is refused with its row, so nothing is lost without a word.
@@ -748,8 +791,10 @@ A card is a list of columns and texts. Which columns there are is up to the layo
  "rules": "**Swift.** When it lands, pay {ember} to draw a card.\n*Small teeth, large plans.*"}
 ```
 
-`art` and `frame` name a picture that comes with the pack (in `web/cards/samples/`, without its ending),
-unless a picture is wired in.
+`art` and `frame` name a picture without its ending. A wired picture comes first, then the deck's folders (see
+[Pictures from folders](#pictures-from-folders)), then the pictures that come with the pack, in `web/cards/samples/`. A
+picture that is missing or cannot be read leaves its box empty and is named in the report. When you replace a file in
+`ComfyUI/input/itl_cards/` by hand, the next run makes the cards again.
 
 #### How text is written
 
@@ -757,7 +802,7 @@ unless a picture is wired in.
 |---|---|
 | `**Swift.**` | bold |
 | `*Its light shows only what is gone.*` | italic; a paragraph that is italic as a whole is flavour text and gets a short line above it |
-| `{ember}` | the icon of that name (`dawn`, `dusk`, `ember`, `grove`, `tide`) |
+| `{ember}` | the icon of that name: a file of the deck's icons folder, or one of the pack (`dawn`, `dusk`, `ember`, `grove`, `tide`) |
 | `{3}`, `{X}` | a number on a disc, for costs |
 | `\n` in JSON | a new paragraph |
 

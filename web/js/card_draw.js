@@ -20,6 +20,7 @@ const LINE_PAD_MOST = 0.12;             // ... and at most this part of its box 
 const LIST_COLS = [0.3, 0.5, 0.2];
 const WORD_KINDS = ["text", "textblock", "icons", "statbar", "list"];
 const DISC_DARK = "#2a1d10", DISC_LIGHT = "#d9ccb0";
+const UNKNOWN = { rim: "#c0392b", face: "#c0392b", ink: "#ffffff" };    // the mark for an icon that is not there; the finished card leaves a gap
 const MAX_FIELD_AREA = 16;
 const BLOCK_STEP = 0.25;                // between two sizes of a text block that are tried
 const MOST_TRIES = C.MOST_TEXT_PX / BLOCK_STEP + 2;                   // every size of the largest `max` a layout can have
@@ -184,7 +185,7 @@ class Draft {
 
   // ----- icons -----
   // A number or X of a cost. The letters stand in the middle by what is seen of them, not by their line.
-  disc(label) {
+  disc(label, { rim, face, ink: letters } = { rim: DISC_DARK, face: DISC_LIGHT, ink: DISC_DARK }) {
     const [family] = this.face(Object.keys(this.layout.fonts)[0] ?? "body", "text", 800);
     pen ??= document.createElement("canvas").getContext("2d");
     pen.font = `800 100px ${family}`;
@@ -196,19 +197,19 @@ class Draft {
       for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
       return node;
     };
-    const svg = make("svg", { viewBox: "0 0 100 100" }), text = make("text", { x, y, fill: DISC_DARK, "font-size": size * 100 });
+    const svg = make("svg", { viewBox: "0 0 100 100" }), text = make("text", { x, y, fill: letters, "font-size": size * 100 });
     text.style.fontFamily = family;
     text.style.fontWeight = 800;
     text.textContent = label;
-    svg.append(make("circle", { cx: 50, cy: 50, r: 50, fill: DISC_DARK }), make("circle", { cx: 50, cy: 50, r: 42, fill: DISC_LIGHT }), text);
+    svg.append(make("circle", { cx: 50, cy: 50, r: 50, fill: rim }), make("circle", { cx: 50, cy: 50, r: 42, fill: face }), text);
     return svg;
   }
 
-  // An icon or a number disc, or null (reported) when there is no such icon.
+  // An icon or a number disc, or a red mark (reported) when there is no such icon.
   icon(name) {
     if (/^([0-9]+|X)$/.test(name)) return this.disc(name);
     const url = this.pictures.iconUrl(name);
-    if (!url) { this.warn("icon", `no icon named "${name}"`); return null; }
+    if (!url) { this.warn("icon", `no icon named "${name}"`); return this.disc("?", UNKNOWN); }
     return this.image(url, "contain");
   }
 
@@ -225,7 +226,7 @@ class Draft {
   // ----- text -----
   unit([kind, text], role, weight) {
     if (kind === "icon") {
-      const icon = this.icon(text) ?? el("span");
+      const icon = this.icon(text);
       icon.classList.add("itl-card-icon");
       return icon;
     }
@@ -387,8 +388,7 @@ class Draft {
     if (total > w) [d, gap, total] = [d * w / total, gap * w / total, w];
     let x = { right: w - total, center: (w - total) / 2 }[this.field.align] ?? 0;
     for (const name of names) {
-      const icon = this.icon(name);
-      if (icon) root.append(this.place(icon, x, (h - d) / 2, d, d));
+      root.append(this.place(this.icon(name), x, (h - d) / 2, d, d));
       x += d + gap;
     }
   }

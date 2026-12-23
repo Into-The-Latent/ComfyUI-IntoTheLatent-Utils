@@ -1,8 +1,8 @@
 # Card Maker core — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
-# layout uses, decks as CSV, the cards a run makes, units and the file of own sizes, colours and fills, text
-# runs, and fitting text into a box.
+# layout uses, decks as CSV, the cards a run makes, the pictures of a deck's folders, units and the file of
+# own sizes, colours and fills, text runs, and fitting text into a box.
 # Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
 #
@@ -11,7 +11,9 @@
 import copy
 import json
 import math
+import os
 import re
+import unicodedata
 
 LAYOUT_FORMAT = "itl-card-layout"
 DECK_FORMAT = "itl-card-deck"
@@ -59,6 +61,13 @@ MOST_VALUE = 100_000        # characters of one text of a card
 
 MAKE = ("all cards", "only the chosen card")                # what a run of the Composer makes
 
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp")           # in any case
+MOST_PICTURES = 2000        # of one folder of a deck
+_MOST_FOLDERS = 20          # of a deck: one per picture column, and the icons
+_MOST_FOLDER_NAME = 200     # characters
+_MOST_PICTURE_NAME = 200
+_MOST_WHOLE = 2 ** 53 - 1   # the largest whole number a browser holds exactly
+
 SIZE_LIMITS_MM = (20.0, 300.0)      # each side of a size a person types or keeps; a layout file may hold others
 MOST_SIZES = 100            # of the file of own sizes
 MOST_SIZE_NAME = 60         # characters of the name of one
@@ -101,9 +110,14 @@ _STAT = re.compile(r"[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*")
 _NUMBER = re.compile(r"[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*")
 _WHOLE_NAME = re.compile(r"0|[1-9][0-9]*")
 _CSV_NAME_EDGE = " \t\r\n\u00a0"                             # what is stripped from the name of a column in a sheet
-_MOST_QUOTED = 60                                             # characters of a cell that a sentence about it shows
+_MOST_QUOTED = 60                                             # characters of a cell or a name that a sentence shows
 _CSV_SEPARATORS = ",;\t"                                      # the first one wins a tie
 _CSV_END = {sep: re.compile(rf"[{sep}\r\n]") for sep in ("".join(_CSV_SEPARATORS), *_CSV_SEPARATORS)}
+# Uploads write over what is there, so a deck may only name a place that is one of the pictures of a deck.
+_SUBFOLDER = re.compile(r"itl_cards/[A-Za-z0-9_-]{1,80}/[A-Za-z0-9_-]{1,80}")
+_PIECE = re.compile(r"[0-9]+|[^0-9]")                         # of a name that is sorted
+_BRACES = re.compile(r"\{([^{}]*)\}")                         # finds the icons of a long text in one pass
+_NO_ICON = re.compile(r"[0-9]+|X|")                           # what stands in braces and is drawn by code, or is nothing
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -129,6 +143,11 @@ def _load_json(raw, what):
     except ValueError as e:     # one of the three words, or Python's own limit for the digits of a whole number
         why = f"{refused[0]} is not a number a file can hold" if refused else "a number in it has too many digits"
         raise ValueError(f"{what} is not valid JSON: {why}.") from e
+
+
+def _quoted(text):
+    """A text from a file as a sentence shows it."""
+    return text if len(text) <= _MOST_QUOTED else text[:_MOST_QUOTED] + "..."
 
 
 def _is_number(value):
@@ -519,6 +538,31 @@ def _check_card(card, index):
     return card
 
 
+def _check_pictures(pictures):
+    """The folders of a deck, when they can be used; a deck without any has ``{}``."""
+    if pictures is None:
+        return {}
+    if not isinstance(pictures, dict) or len(pictures) > _MOST_FOLDERS:
+        raise ValueError(f'The deck has a problem in its pictures: "pictures" must be an object with at most {_MOST_FOLDERS} parts.')
+    for column, part in pictures.items():
+        where = f'The deck has a problem in the pictures of "{_quoted(column)}":'
+        if not (isinstance(part, dict) and isinstance(part.get("folder"), str) and len(part["folder"]) <= _MOST_FOLDER_NAME
+                and isinstance(part.get("subfolder"), str) and isinstance(part.get("files"), list)):
+            raise ValueError(f'{where} it needs "folder", "subfolder" and "files".')
+        if not is_picture_subfolder(part["subfolder"]):
+            raise ValueError(f"{where} its place in ComfyUI's input folder must be itl_cards/<deck>/<folder>.")
+        if len(part["files"]) > MOST_PICTURES:
+            raise ValueError(f"{where} it lists more than {MOST_PICTURES} pictures.")
+        for file in part["files"]:
+            name = file.get("name") if isinstance(file, dict) else None
+            shown = _quoted(name) if isinstance(name, str) else ""
+            if not is_picture_name(name):
+                raise ValueError(f'{where} "{shown}" is no picture file name.')
+            if not all(_is_number(n) and 0 <= n <= _MOST_WHOLE and n == int(n) for n in (file.get("size"), file.get("modified"))):
+                raise ValueError(f'{where} the size and the date of "{shown}" must be whole numbers.')
+    return pictures
+
+
 def read_deck(raw):
     """A deck: a deck file, a list of cards, or one card. Every value of a card becomes text.
 
@@ -547,9 +591,8 @@ def read_deck(raw):
             raise ValueError(f"The deck has a problem in card {i + 1}: a card must be an object of "
                              'columns, e.g. {"name": "Drake"}.')
         cards.append(_check_card({str(column): _as_text(value) for column, value in card.items()}, i))
-    pictures = data.get("pictures")
     return {**data, "name": _as_text(data.get("name")), "layout": _as_text(data.get("layout")),
-            "pictures": pictures if isinstance(pictures, dict) else {}, "cards": cards}
+            "pictures": _check_pictures(data.get("pictures")), "cards": cards}
 
 
 def write_deck(deck):
@@ -655,7 +698,7 @@ def _check_csv_row(row, number, header, places):
     for i, cell in enumerate(row):
         if i in places or not cell.strip(_CSV_NAME_EDGE):
             continue
-        shown = cell if len(cell) <= _MOST_QUOTED else cell[:_MOST_QUOTED] + "..."
+        shown = _quoted(cell)
         if i >= header:
             raise ValueError(f'Row {number} of the sheet has a text beyond its last column: "{shown}". '
                              "A text that holds the separator needs quotes around it.")
@@ -711,6 +754,246 @@ def card_label(card, index):
         if text:
             return text
     return f"card {index + 1}"
+
+
+# ---------- pictures from folders ----------
+# A deck remembers the pictures of its folders: deck["pictures"][<column or "icons">] is {"folder": <its name on the
+# PC>, "subfolder": <where the copies are in ComfyUI's input folder>, "files": [{"name", "size", "modified"}]}.
+def is_picture_name(name):
+    """Whether a value can be the name of a picture in a folder: a plain file name with the ending of a picture.
+
+    ComfyUI shows no file with two dots in a row in its name, so that is none.
+    """
+    return (isinstance(name, str) and 1 <= len(name) <= _MOST_PICTURE_NAME and name.lower().endswith(PICTURE_EXTS)
+            and not name.startswith(".") and ".." not in name and not any(c in "/\\" or c < " " for c in name))
+
+
+def is_picture_subfolder(text):
+    """Whether a value is a place where a deck keeps the copies of a folder: ``itl_cards/<deck>/<folder>``, and nothing else."""
+    return isinstance(text, str) and _SUBFOLDER.fullmatch(text) is not None
+
+
+def stem(name):
+    """A file name without the ending of a picture. Another ending is a part of the name."""
+    ending = next((e for e in PICTURE_EXTS if name.lower().endswith(e)), "")
+    return name[:len(name) - len(ending)]
+
+
+def natural_key(name):
+    """The key that sorts names with ``a.png`` before ``a1.png`` and ``2.png`` before ``10.png``, in any case.
+
+    Names are compared piece by piece, a run of digits or one other character: two runs by their value, everything else by
+    code point, where a run counts as the digit 0. Equal names go in the end by the names as they are. A browser's own order
+    follows its language; this one is the same everywhere.
+    """
+    def key(piece):
+        digits = piece.lstrip("0")
+        return (0x30, len(digits), digits) if piece[0] in "0123456789" else (ord(piece), 0, "")
+    return [key(piece) for piece in _PIECE.findall(name.lower())], name
+
+
+def folder_pictures(paths):
+    """The names of the pictures directly in a picked folder, in natural order. The paths start with that folder's name."""
+    parts = [path.split("/") for path in paths]
+    return sorted((p[1] for p in parts if len(p) == 2 and p[1].lower().endswith(PICTURE_EXTS) and not p[1].startswith(".")),
+                  key=natural_key)
+
+
+def reread(known, found):
+    """What reading a folder again brings: the files that are ``new``, ``changed`` (another size or date) and ``unchanged``.
+
+    ``files`` is the list to keep, the found ones in natural order and then the known ones that are gone from the folder:
+    nothing is dropped. ``text`` says the three numbers.
+    """
+    before = {file["name"]: file for file in known}
+    out = {"new": [], "changed": [], "unchanged": []}
+    for file in found:
+        old = before.pop(file["name"], None)
+        same = old and (old["size"], old["modified"]) == (file["size"], file["modified"])
+        out["unchanged" if same else "changed" if old else "new"].append(file)
+    files = sorted(found, key=lambda file: natural_key(file["name"])) + list(before.values())
+    return {**out, "files": files, "text": ", ".join(f"{len(out[part])} {part}" for part in out)}
+
+
+def find_picture(files, value):
+    """The file a card's value names, or ``None``: case, blanks around it and the ending do not count, the first one wins."""
+    def plain(text):
+        return text.strip(_CSV_NAME_EDGE).lower()
+
+    text = _as_text(value)
+    for wanted in (plain(text), plain(stem(text))):             # "a.png" is first the file "a.png.jpg", then "a.jpg"
+        found = next((file for file in files if plain(stem(file["name"])) == wanted), None) if wanted else None
+        if found:
+            return found
+    return None
+
+
+# Marks that slug takes out: the accents of Latin, Greek and Cyrillic letters, the marks of symbols, and both blocks of
+# variation selectors.
+_SLUG_DROPS = re.compile("[\u0300-\u036f\u20d0-\u20ff\ufe00-\ufe0f\U000e0100-\U000e01ef]+")
+
+
+def slug(text):
+    """A text in lower case with hyphens between its words: the letters, digits and marks of any script, and no others.
+
+    The accents of Latin, Greek and Cyrillic letters go, and so do the marks that only say how a sign looks (the ones in
+    an emoji such as a heart, or around a keycap digit): they cannot be seen, and a name would not be found for them. The
+    marks of other scripts stay: without them two Japanese names can become one, and a Hindi word loses its vowels.
+    """
+    plain = _SLUG_DROPS.sub("", unicodedata.normalize("NFKD", _as_text(text)))
+    plain = unicodedata.normalize("NFC", plain.lower().replace("\u00df", "ss"))
+    kept = [c if unicodedata.category(c)[0] in "LNM" else "-" for c in plain]
+    return re.sub("-+", "-", "".join(kept)).strip("-")
+
+
+def _match_keys(card, name_column):
+    """What a file can be named after, as slugs: the card's id, and ``[its name, its title]``.
+
+    A card with neither name nor title has ``name_column`` in their place. What is empty or there already is left out.
+    """
+    id_key, *names = [slug(card.get(key)) for key in ("id", "name", "title")]
+    if not any(names) and name_column:
+        names = [slug(card.get(name_column))]
+    return id_key, [key for key in dict.fromkeys(names) if key and key != id_key]
+
+
+def _number(text):
+    """A slug of nothing but digits without its leading zeros, or ``None``: "1" and "001" are the same number."""
+    return (text.lstrip("0") or "0") if text and not text.strip("0123456789") else None
+
+
+class _FileNames:
+    """The files of a folder by the parts of their names (a slug cut at "-"), so that no card looks at every file.
+
+    A file is its place in the list. ``owned`` are the keys of all cards: a file with exactly such a name belongs to that
+    card, and no other gets it for less than an equal name.
+    """
+
+    def __init__(self, files, owned):
+        self.names = [slug(stem(file["name"])) for file in files]
+        self.parts = [name.split("-") for name in self.names]
+        self.first, self.numbers, self._by_part, self._by_name = {}, {}, {}, {}
+        self._holding, self._held_by, self._best = {}, {}, {}           # what has been looked up
+        for i, name in enumerate(self.names):
+            if not name:
+                continue
+            self.first.setdefault(name, i)
+            if _number(name):
+                self.numbers.setdefault(_number(name), i)
+            if name in owned:
+                continue
+            for part in set(self.parts[i]):
+                self._by_part.setdefault(part, []).append(i)
+            if len(name) >= 4:
+                self._by_name.setdefault(name, []).append(i)
+        self._counts = {len(self.parts[i]) for files in self._by_name.values() for i in files}      # of the parts of a name
+
+    def holding(self, key):
+        """``{file: the parts of its name that the key covers}`` for the files whose name holds the key as whole parts."""
+        if key not in self._holding:
+            parts, found = key.split("-"), {}
+            rarest = min((self._by_part.get(part, []) for part in parts), key=len)
+            for i in rarest if len(key) >= 2 else []:
+                at = f"-{self.names[i]}-".find(f"-{key}-")
+                if at >= 0:
+                    start = self.names[i].count("-", 0, at)
+                    found[i] = range(start, start + len(parts))
+            self._holding[key] = found
+        return self._holding[key]
+
+    def held_by(self, key):
+        """The files whose name the key holds as whole parts, when both have 4 or more characters."""
+        if key not in self._held_by:
+            parts = key.split("-") if len(key) >= 4 else []
+            self._held_by[key] = {i for count in self._counts for at in range(len(parts) - count + 1)
+                                  for i in self._by_name.get("-".join(parts[at:at + count]), [])}
+        return self._held_by[key]
+
+    def choices(self, id_key, name_keys):
+        """The files that fit a card best, the best one first. Of these a card gets the first that no other card has."""
+        equal = [self.first.get(id_key), min((self.first[key] for key in name_keys if key in self.first), default=None),
+                 self.numbers.get(_number(id_key))]
+        for i in equal:
+            if i is not None:
+                return [i]
+        hits = tuple(key if self.holding(key) else "" for key in (id_key, *name_keys))
+        if any(hits):                                       # many cards of one name ask for the same
+            if hits not in self._best:
+                self._best[hits] = self._best_holding(hits)
+            return self._best[hits]
+        return sorted({i for key in name_keys for i in self.held_by(key)}, key=lambda i: (-len(self.parts[i]), i))
+
+    def _best_holding(self, hits):
+        """Of the files that hold a key: the ones that hold the most of them, better a name than the id (the first of ``hits``)."""
+        held = [self.holding(key) for key in hits if key]
+        fewest = min(held, key=len)
+        found = [i for i in fewest if all(i in files for files in held)] or {i for files in held for i in files}
+
+        def rank(i):
+            return len([1 for files in held if i in files]), any(i in self.holding(key) for key in hits[1:] if key)
+
+        def others(i):
+            return len(self.parts[i]) - len({part for files in held for part in files.get(i, ())})
+
+        most = max(map(rank, found))
+        return sorted((i for i in found if rank(i) == most), key=lambda i: (others(i), i))
+
+
+def match_by_name(cards, column, files, name_column):
+    """Give every card without a picture in ``column`` the file that is named like its id, its name or its title.
+
+    Returns copies of the cards and ``{"matched", "open", "text"}``. A file whose name equals one of these keys comes first,
+    the id before the others, and "001" is the number "1". Then comes a file whose name holds keys as whole words: the more of
+    them the better, better a name than the id alone, better a picture that no card has yet, better with fewer other words.
+    Then one whose name is held by the card's name or title. Of several equally good files the first one wins. A file that is
+    named exactly like another card is left to that card.
+    """
+    keys = [_match_keys(card, name_column) for card in cards]
+    names = _FileNames(files, {key for id_key, others in keys for key in (id_key, *others)})
+    used = {slug(card.get(column)) for card in cards}
+    out, matched, still_open = [], 0, 0
+    for card, (id_key, others) in zip(cards, keys):
+        if _as_text(card.get(column)).strip(_CSV_NAME_EDGE):
+            out.append(card)
+            continue
+        choices = names.choices(id_key, others) if column in card or len(card) < MOST_COLUMNS else []
+        if not choices:
+            out.append(card)
+            still_open += 1
+            continue
+        i = next((i for i in choices if names.names[i] not in used), choices[0])
+        used.add(names.names[i])
+        out.append({**card, column: stem(files[i]["name"])})
+        matched += 1
+    return out, {"matched": matched, "open": still_open,
+                 "text": f"{matched} card{'' if matched == 1 else 's'} got a picture by name, {still_open} still without"}
+
+
+def picture_sources(layout, cards):
+    """The folders a deck needs: the picture columns of the layout, then ``"icons"`` when a cost or a text can show some."""
+    if not layout:
+        return []
+    fields = layout["fields"]
+    names = [f["takes"] for f in fields if f.get("kind") == "picture" and f.get("takes") and _takes_columns(f) == [f["takes"]]]
+    if any(f.get("kind") == "icons" for f in fields) or any(
+            not _NO_ICON.fullmatch(name.strip(_NAME_EDGE))
+            for card in cards for text in card.values() if "{" in _as_text(text) for name in _BRACES.findall(_as_text(text))):
+        names.append("icons")
+    return list(dict.fromkeys(names))
+
+
+def safe_subpath(base, subfolder, name=""):
+    """The path of a picture of a deck below ``base``, ComfyUI's input folder; without a name, the folder it is in."""
+    folder = path = os.path.abspath(os.path.join(base, str(subfolder)))
+    if name:
+        path = os.path.abspath(os.path.join(folder, name))
+    try:
+        is_inside = os.path.commonpath([folder, path]) == folder and (path != folder or not name)
+    except ValueError:                                      # on another drive
+        is_inside = False
+    if not is_inside or not is_picture_subfolder(subfolder) or "/" in name or "\\" in name:
+        raise ValueError(f"A picture path leaves ComfyUI's input folder: {subfolder}/{name}")
+    return path
 
 
 # ---------- text ----------
