@@ -695,4 +695,75 @@ t("the columns with art, and the column a card is named by", () => {
   assert.equal(C.nameColumn({ fields: [{ kind: "text" }] }), null);
 });
 
+// ---------- the placing of a picture ----------
+const near = (got, want, by = 1e-9) => want.forEach((v, i) => assert.ok(Math.abs(got[i] - v) <= by, `${got} is not ${want}`));
+
+t("a placing is read and written as in Python", () => {
+  assert.deepEqual(C.DEFAULT_PLACE, [50, 45, 100]);
+  for (const c of CASES.place) assert.deepEqual(C.parsePlace(c.text), c.place, JSON.stringify(c));
+  assert.equal(C.parsePlace(undefined), null);
+  for (const text of [`5${" ".repeat(100000)}x`, `5 5${" ".repeat(100000)}x`, " ".repeat(100000), "5".repeat(100000), "5,".repeat(50000)]) {
+    const started = performance.now();
+    assert.equal(C.parsePlace(text), null);
+    assert.ok(performance.now() - started < 500);
+  }
+  assert.deepEqual(C.parsePlace(`${"9".repeat(400)} 5`), [100, 5, 100]);
+  assert.deepEqual([[50, 35.4, 115.2], [0.5, 35.5, 100], [-0.2, 0, 100]].map(C.writePlace), ["50 35 115", "1 36 100", "0 0 100"]);
+});
+
+t("the part of the picture that is shown", () => {
+  for (const c of CASES.cover_box) near(C.coverBox(...c.pic, ...c.box, c.place), c.shown);
+});
+
+t("a card's placing wins over the field's, and one that cannot be read has a sentence", () => {
+  const field = { kind: "picture", takes: "art", place: "10 20 150" };
+  assert.deepEqual([{ art_place: "50 35 115" }, { art_place: "" }, {}, { art_place: "nonsense" }].map((card) => C.placeOf(field, card)),
+    [[50, 35, 115], [10, 20, 150], [10, 20, 150], [10, 20, 150]]);
+  assert.deepEqual(C.placeOf({ kind: "picture", takes: "art" }, {}), C.DEFAULT_PLACE);
+  assert.deepEqual(C.placeOf({ kind: "picture", takes: "[art]" }, { art_place: "1 2", "[art]_place": "1 2" }), C.DEFAULT_PLACE);
+  assert.equal(C.placeProblem(field, { art_place: "left top" }), 'the placing in "art_place" cannot be read; the layout\'s placing is used');
+  for (const fine of [{}, { art_place: "" }, { art_place: " \u00a0\r\n" }, { art_place: "50,35" }]) assert.equal(C.placeProblem(field, fine), "");
+  assert.equal(C.placeProblem({ kind: "picture", takes: "[art]" }, { "[art]_place": "x" }), "");
+  assert.deepEqual([C.placeColumn(field), C.placeColumn({ takes: "[art]" }), C.placeColumn({})], ["art_place", null, null]);
+});
+
+t("dragging moves the picture with the mouse", () => {
+  near(C.dragPlace([50, 45, 100], -133.33, 40, 1600, 900, 400, 300), [100, 45, 100], 0.1);
+  near(C.dragPlace([50, 45, 100], 66.67, 0, 1600, 900, 400, 300), [0, 45, 100], 0.1);
+  assert.equal(C.dragPlace([50, 45, 100], 9999, 0, 1600, 900, 400, 300)[0], 0);
+  assert.deepEqual(C.dragPlace([50, 50, 100], 10, 10, 800, 600, 400, 300), [50, 50, 100]);
+});
+
+t("an arrow key moves the picture by percent, on the sides on which it hangs over", () => {
+  assert.deepEqual(C.nudgePlace([50, 45, 100], 1, 1, 1600, 900, 400, 300), [49, 45, 100]);        // to the right: more of its left side
+  assert.deepEqual(C.nudgePlace([50, 45, 100], -10, -10, 900, 1600, 400, 300), [50, 55, 100]);
+  assert.deepEqual(C.nudgePlace([50, 45, 200], -1, 10, 1600, 900, 400, 300), [51, 35, 200]);
+  assert.deepEqual(C.nudgePlace([95, 5, 200], -10, 10, 1600, 900, 400, 300), [100, 0, 200]);
+  assert.deepEqual(C.nudgePlace([50, 45, 100], 10, 10, 800, 600, 400, 300), [50, 45, 100]);
+});
+
+t("the columns of the placings are not listed and go into the sheet", () => {
+  for (const c of CASES.place_columns) {
+    const lay = c.fields && { fields: c.fields };
+    assert.deepEqual(C.allColumns(lay, c.cards), [c.shown, c.unused], JSON.stringify(c));
+    assert.deepEqual(C.placeColumns(lay, c.cards), c.place, JSON.stringify(c));
+  }
+});
+
+t("the placing of a field is read with the layout and written again", () => {
+  for (const place of ["50 45 100", "10,20", "", null]) {
+    const lay = C.readLayout(layoutWith({ kind: "picture", takes: "art", place })).layout;
+    assert.equal(lay.fields[1].place, place);
+    assert.equal(JSON.parse(C.writeLayout(lay)).fields[1].place, place);
+  }
+});
+
+t("the fields whose picture can be placed: the first cover one of each column", () => {
+  const fill = { kind: "picture", takes: "art", fit: "fill" }, first = { kind: "picture", takes: "art", box: [0, 0, 1, 1] };
+  const fields = [fill, { kind: "text", takes: "art" }, first, { kind: "picture", takes: "back" }, { ...first }, { kind: "picture", takes: "[id]" }];
+  assert.deepEqual(C.placeFields({ fields }).map((field) => fields.indexOf(field)), [2, 3]);
+  assert.deepEqual(C.placeFields(layout("creature-duel")).map((field) => field.takes), ["art"]);
+  assert.deepEqual([C.placeFields(layout("party-quiz")), C.placeFields(null)], [[], []]);
+});
+
 console.log(`\n${n} checks passed`);

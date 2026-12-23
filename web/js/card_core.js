@@ -2,8 +2,8 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
- * the cards a run makes, the pictures of a deck's folders, units and the file of own sizes, colours and fills, text runs,
- * and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
+ * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, units and the file of own sizes,
+ * colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
  * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
@@ -26,7 +26,7 @@ const JUMP_TO_PX = 64;                  // fitLine skips no size below this one
 
 // The keys of a field the drawing reads, by the type it needs. Keys that are missing or null use their default.
 const NUMBER_KEYS = ["weight", "scale", "max", "min", "lineW", "borderW", "radius", "rotate"];
-const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border"];
+const TEXT_KEYS = ["name", "takes", "showIf", "font", "align", "color", "label", "fit", "line", "fill", "border", "place"];
 const BY_KEYS = ["colorBy", "fillBy"];
 const COLOUR_KEYS = ["color", "line", "border", "colorBy"];     // read by parseColour
 const FILL_KEYS = ["fill", "fillBy"];                           // read by parseFill
@@ -60,6 +60,10 @@ export const MOST_PICTURES = 2000;      // of one folder of a deck
 const MOST_FOLDERS = 20;                // of a deck: one per picture column, and the icons
 export const MOST_FOLDER_NAME = 200;    // characters
 const MOST_PICTURE_NAME = 200;
+
+export const DEFAULT_PLACE = [50, 45, 100];     // of a picture in its box: across, down and zoom in percent. A little above the middle
+export const MOST_ZOOM = 300;
+const PLACE_END = "_place";             // the column with the placing of a card's picture is the picture's column with this at its end
 
 export const SIZE_LIMITS_MM = [20, 300];        // each side of a size a person types or keeps; a layout file may hold others
 export const MOST_SIZES = 100;          // of the file of own sizes
@@ -98,6 +102,10 @@ const BLANK_EDGE = /^[ \t]+|[ \t]+$/g;                          // a line can be
 const WORD = /[^ \t]+[ \t]*|[ \t]+/g;
 const STAT = /^[ \t]*(-?[0-9]+(?:[.,][0-9]+)?)[ \t]*$/;
 
+// The placing of a picture, as in card_core.py: a run of blanks can be read in one way only.
+const PLACE_NUMBER = String.raw`(-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))`;
+const PLACE_GAP = String.raw`(?:[ \t\u00a0]+(?:[,;][ \t\u00a0]*)?|[,;][ \t\u00a0]*)`;
+const PLACE = new RegExp(String.raw`^[ \t\u00a0]*${PLACE_NUMBER}${PLACE_GAP}${PLACE_NUMBER}(?:${PLACE_GAP}${PLACE_NUMBER})?[ \t\u00a0]*$`);
 const WHOLE_NAME = /^(?:0|[1-9][0-9]*)$/;
 const CSV_NAME_EDGE = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g;    // what is stripped from the name of a column in a sheet
 export const MOST_QUOTED = 60;          // characters of a cell or a name that a sentence shows
@@ -270,6 +278,7 @@ function checkField(field, index) {
       refuse(`"${key}" must be {"col": a column, "map": {value: colour}}.`);
     }
   }
+  if (own(field, "place") && !parsePlace(field.place)) refuse('"place" must be two or three numbers, like "50 45 100".');
   const cols = own(field, "cols");
   if (cols != null && !(Array.isArray(cols) && cols.every(isNumber))) refuse('"cols" must be a list of numbers.');
   if (cols?.some((v) => v < 0)) refuse('every number of "cols" must be 0 or more.');
@@ -610,16 +619,22 @@ export function writeDeck(deck) {
 
 /**
  * [shown, unused]: the columns the layout reads, and the others the cards have. Without a layout all are shown. The others
- * come in the order of their first use, names that are whole numbers first (an object lists such keys first).
+ * come in the order of their first use, names that are whole numbers first (an object lists such keys first). The placings
+ * of pictures are in neither list: placeColumns gives them.
  */
 export function allColumns(layout, cards) {
-  const shown = layout ? layoutColumns(layout) : [];
+  const places = new Set(pictureFields(layout).map(placeColumn));
+  const shown = layout ? layoutColumns(layout).filter((column) => !places.has(column)) : [];
   const found = new Set(cards.flatMap((card) => Object.keys(card)));
-  for (const column of shown) found.delete(column);
+  for (const column of [...shown, ...places]) found.delete(column);
   const numbers = [...found].filter((name) => WHOLE_NAME.test(name)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
   const others = [...numbers, ...[...found].filter((name) => !WHOLE_NAME.test(name))];
   return layout ? [shown, others] : [others, []];
 }
+
+/** The columns of the cards that hold the placing of a picture, in the order of the picture columns of the layout. */
+export const placeColumns = (layout, cards) => [...new Set(pictureFields(layout).map(placeColumn))]
+  .filter((name) => cards.some((card) => Object.hasOwn(card, name)));
 
 /** The cards a run makes, as [[index, card], ...]; { ok: false, error } when there is none. `cardNumber` counts from 1. */
 export function selectCards(cards, make, cardNumber) {
@@ -1039,6 +1054,66 @@ export function pictureSources(layout, cards) {
 // The picture fields that take one column. A pattern puts a name together, and there is no folder for that.
 const pictureFields = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "picture"
   && own(field, "takes") && !field.takes.includes("["));
+
+// ---------- a picture in its box ----------
+// A placing is three numbers in percent, [across, down, zoom]. Across and down are those of `background-position` in CSS: 0
+// puts the left (top) edge of the picture on the one of the box, 100 the right (bottom) edge. At zoom 100 the picture just
+// covers the box. A card keeps it as the text "50 35 115" in the column of its picture with "_place" at the end, a layout in
+// "place" of a field.
+const heldIn = (value, low, high) => Math.min(high, Math.max(low, value));
+
+/** The placing a text holds, as [across, down, zoom] and brought into range, or null. A zoom left out is 100. */
+export function parsePlace(text) {
+  const m = typeof text === "string" ? PLACE.exec(text) : null;
+  if (!m) return null;
+  const [across, down, zoom] = m.slice(1).map((number) => Number(number ?? 100));
+  return [heldIn(across, 0, 100), heldIn(down, 0, 100), heldIn(zoom, 100, MOST_ZOOM)];
+}
+
+/** The text of a placing, in whole percent: "50 35 115". */
+export const writePlace = (place) => place.map(halfUp).join(" ");
+
+/** The column with a card's own placing of the picture of a field, or null when the field does not take one column. */
+export function placeColumn(field) {
+  const takes = own(field, "takes") || "";
+  return takes && !takes.includes("[") ? takes + PLACE_END : null;
+}
+
+// What a card has in that column, as text.
+const placeText = (field, card) => { const column = placeColumn(field); return column === null ? "" : cellText(card, column); };
+
+/** The placing of a field's picture on a card: the card's own, else the field's, else DEFAULT_PLACE. */
+export const placeOf = (field, card) => parsePlace(placeText(field, card)) ?? parsePlace(own(field, "place")) ?? DEFAULT_PLACE;
+
+/** The sentence for a placing of a card that is there and cannot be read, or "". */
+export function placeProblem(field, card) {
+  const text = placeText(field, card);
+  return /[^ \t\r\n\u00a0]/.test(text) && !parsePlace(text)          // more than blanks
+    ? `the placing in "${quoted(placeColumn(field))}" cannot be read; the layout's placing is used` : "";
+}
+
+/** The part of a picture that its box shows, as [left, top, right, bottom] in pixels of the picture. */
+export function coverBox(picW, picH, boxW, boxH, [across, down, zoom]) {
+  const scale = Math.max(boxW / picW, boxH / picH) * (zoom / 100);
+  const width = Math.min(boxW / scale, picW), height = Math.min(boxH / scale, picH);
+  const left = (picW - width) * (across / 100), top = (picH - height) * (down / 100);
+  return [left, top, Math.min(left + width, picW), Math.min(top + height, picH)];
+}
+
+// How far a picture hangs over its box on both sides together: [across, down], in the units of the box.
+function overhang(zoom, picW, picH, boxW, boxH) {
+  const scale = Math.max(boxW / picW, boxH / picH) * (zoom / 100);
+  return [picW * scale - boxW, picH * scale - boxH];
+}
+
+/**
+ * The placing after the picture was dragged by `dx` and `dy`, in the units of the box. It never leaves a part of the box
+ * empty, and a side on which the picture does not hang over the box stays as it is.
+ */
+export function dragPlace([across, down, zoom], dx, dy, picW, picH, boxW, boxH) {
+  const [overX, overY] = overhang(zoom, picW, picH, boxW, boxH);
+  return [overX < 1 ? across : heldIn(across - dx / overX * 100, 0, 100), overY < 1 ? down : heldIn(down - dy / overY * 100, 0, 100), zoom];
+}
 
 // ---------- text ----------
 // measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic".
@@ -1464,6 +1539,19 @@ export function namesTwice(files) {
 
 /** The picture columns whose picture is not stretched over its box: the art of a card, not its frame. */
 export const artColumns = (layout) => [...new Set(pictureFields(layout).filter((field) => own(field, "fit") !== "fill").map((field) => field.takes))];
+
+/** The first field of each of these columns: its box gives the shape in which the pictures of the column are placed. */
+export const placeFields = (layout) => artColumns(layout)
+  .map((column) => pictureFields(layout).find((field) => field.takes === column && own(field, "fit") !== "fill"));
+
+/**
+ * The placing after an arrow key: the picture goes `dx` percent to the right and `dy` down. As with the mouse, a side on which
+ * it does not hang over its box stays as it is.
+ */
+export function nudgePlace([across, down, zoom], dx, dy, ...sizes) {
+  const [overX, overY] = overhang(zoom, ...sizes);
+  return [overX < 1 ? across : heldIn(across - dx, 0, 100), overY < 1 ? down : heldIn(down - dy, 0, 100), zoom];
+}
 
 /** The column of the first text of a layout, which names a card, or null. */
 export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "text").flatMap(takesColumns)[0] ?? null;

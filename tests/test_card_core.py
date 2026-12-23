@@ -1,6 +1,7 @@
 # tests/test_card_core.py
 import json
 import random
+import time
 from pathlib import Path
 
 import pytest
@@ -733,3 +734,96 @@ def test_a_part_lists_at_most_2000_pictures():
     with pytest.raises(ValueError) as e:
         C.read_deck(deck(2001))
     assert str(e.value) == 'The deck has a problem in the pictures of "art": it lists more than 2000 pictures.'
+
+
+# ---------- the placing of a picture ----------
+def test_reading_and_writing_a_placing():
+    assert C.DEFAULT_PLACE == (50.0, 45.0, 100.0)
+    assert C.parse_place("50 35 115") == (50.0, 35.0, 115.0)
+    assert C.parse_place(" 0  100 ") == (0.0, 100.0, 100.0)                  # a zoom left out is 100
+    assert C.parse_place("50,35,115") == (50.0, 35.0, 115.0) and C.parse_place("50; 35; 115") == (50.0, 35.0, 115.0)
+    assert C.parse_place("-20 140 50") == (0.0, 100.0, 100.0)                # held in range
+    assert C.parse_place("50 50 900") == (50.0, 50.0, 300.0)
+    for bad in ("", None, "left top", "50", "1 2 3 4"):
+        assert C.parse_place(bad) is None
+    assert C.write_place((50, 35.4, 115.2)) == "50 35 115"
+    assert C.write_place((0.5, 35.5, 100)) == "1 36 100"                     # exact halves go up, as in the browser
+
+
+@pytest.mark.parametrize("case", CASES["place"], ids=lambda case: json.dumps(case["text"]))
+def test_a_placing_is_read_as_in_the_browser(case):
+    assert C.parse_place(case["text"]) == (None if case["place"] is None else tuple(case["place"]))
+
+
+def test_a_long_text_is_no_placing_and_takes_no_time():
+    for text in ("5" + " " * 100_000 + "x", "5 5" + " " * 100_000 + "x", " " * 100_000, "5" * 100_000, "5," * 50_000):
+        started = time.perf_counter()
+        assert C.parse_place(text) is None
+        assert time.perf_counter() - started < 0.5
+    assert C.parse_place("9" * 400 + " 5") == (100.0, 5.0, 100.0)
+
+
+@pytest.mark.parametrize("case", CASES["cover_box"])
+def test_the_part_of_the_picture_that_is_shown(case):
+    assert C.cover_box(*case["pic"], *case["box"], tuple(case["place"])) == pytest.approx(tuple(case["shown"]))
+
+
+def test_the_shown_part_never_leaves_the_picture():
+    rng = random.Random(11)
+    for _ in range(5000):
+        pic = rng.randint(1, 5000), rng.randint(1, 5000)
+        place = rng.choice((0, 100, rng.uniform(0, 100))), rng.choice((0, 100, rng.uniform(0, 100))), rng.uniform(100, 300)
+        left, top, right, bottom = C.cover_box(*pic, rng.randint(1, 2000), rng.randint(1, 2000), place)
+        assert 0 <= left < right <= pic[0] and 0 <= top < bottom <= pic[1]
+
+
+def test_a_cards_placing_wins_over_the_fields():
+    field = {"kind": "picture", "takes": "art", "place": "10 20 150"}
+    assert C.place_of(field, {"art_place": "50 35 115"}) == (50.0, 35.0, 115.0)
+    assert C.place_of(field, {"art_place": ""}) == (10.0, 20.0, 150.0) and C.place_of(field, {}) == (10.0, 20.0, 150.0)
+    assert C.place_of(field, {"art_place": "nonsense"}) == (10.0, 20.0, 150.0)
+    assert C.place_of({"kind": "picture", "takes": "art"}, {}) == C.DEFAULT_PLACE
+    # a name that a pattern puts together is no column, and has no column for a placing
+    assert C.place_of({"kind": "picture", "takes": "[art]"}, {"art_place": "1 2", "[art]_place": "1 2"}) == C.DEFAULT_PLACE
+
+
+def test_a_placing_that_cannot_be_read_has_a_sentence():
+    field = {"kind": "picture", "takes": "art"}
+    assert C.place_problem(field, {"art_place": "left top"}) == (
+        'the placing in "art_place" cannot be read; the layout\'s placing is used')
+    for fine in ({}, {"art_place": ""}, {"art_place": " \u00a0\r\n"}, {"art_place": "50,35"}):
+        assert C.place_problem(field, fine) == ""
+    assert C.place_problem({"kind": "picture", "takes": "[art]"}, {"[art]_place": "x"}) == ""
+
+
+def test_dragging_moves_the_picture_with_the_mouse():
+    # a 1600 x 900 picture in a 400 x 300 box is shown 533 px wide: 133 px can be moved across, nothing down
+    assert C.drag_place((50, 45, 100), -133.33, 40, 1600, 900, 400, 300) == pytest.approx((100.0, 45.0, 100.0), abs=0.1)
+    assert C.drag_place((50, 45, 100), 66.67, 0, 1600, 900, 400, 300) == pytest.approx((0.0, 45.0, 100.0), abs=0.1)
+    assert C.drag_place((50, 45, 100), 9999, 0, 1600, 900, 400, 300)[0] == 0.0          # never an empty strip
+    assert C.drag_place((50, 50, 100), 10, 10, 800, 600, 400, 300) == (50, 50, 100)     # the same shape: nothing to move
+
+
+def test_place_columns_are_not_listed():
+    lay, cards = _layout("creature-duel"), [{"name": "x", "art_place": "50 35 115", "frame_place": "", "rarity": "rare", "note_place": "x"}]
+    shown, unused = C.all_columns(lay, cards)
+    assert "art_place" not in shown and unused == ["rarity", "note_place"]          # only for picture columns
+    assert C.place_columns(lay, cards) == ["frame_place", "art_place"]              # in the order of the picture columns
+    assert C.place_columns(lay, [{"art": "x"}]) == [] and C.place_columns(None, cards) == []
+
+
+@pytest.mark.parametrize("case", CASES["place_columns"], ids=lambda case: json.dumps(case["cards"])[:60])
+def test_place_columns_as_in_the_browser(case):
+    lay = case["fields"] and _layout_with_fields(case["fields"])
+    assert C.all_columns(lay, case["cards"]) == (case["shown"], case["unused"])
+    assert C.place_columns(lay, case["cards"]) == case["place"]
+
+
+def _layout_with_fields(fields):
+    return C.read_layout({"format": "itl-card-layout", "size": {"width_mm": 63.5, "height_mm": 88.9},
+                          "fields": [{"box": [0, 0, 1, 1], **field} for field in fields]})
+
+
+def test_the_placing_of_a_field_is_read_with_the_layout():
+    for place in ("50 45 100", "10,20", "", None):
+        assert _layout_with_fields([{"kind": "picture", "takes": "art", "place": place}])["fields"][0]["place"] == place
