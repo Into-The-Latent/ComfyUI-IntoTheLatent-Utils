@@ -553,7 +553,7 @@ Start with **Open ▾** and one of the five starters, or with **New** for an emp
 |---|---|---|
 | Text | one line, such as the name | font, align, colour |
 | Text block | many lines, with bold, italic and icons | font, largest and smallest size, align, colour |
-| Picture | the art or the frame | cover (cut to fill the box) or fill (stretched) |
+| Picture | the art or the frame | cover (cut to fill the box) or fill (stretched), and for cover its placing |
 | Icons | a cost, as `{3}{ember}` | align |
 | Stat bar | a number from 0 to 100 as a bar | label, colour |
 | List | lines with up to three cells | font, colour |
@@ -562,6 +562,9 @@ Start with **Open ▾** and one of the five starters, or with **New** for an emp
 - **Every field** also has a name, the column it takes (or a pattern such as `[power] · [guard]`), its box in
   millimetres, a turn, and "Show only if" for a field that appears only when a column has a value. More can be
   written into the file by hand, see [the layout file](#the-layout-file); the editor keeps what it does not know.
+- **Placing** of a picture with cover is the part of it that every card starts with, as
+  [three numbers](#place-a-picture-in-its-box). Empty means `50 45 100`, a little above the middle, where heads usually are. A
+  card that has its own placing keeps it.
 - **The list** has the field in front on top. The arrows, or dragging a line, bring a field forward or send it
   back; the dot hides it.
 - **On the card,** drag a box to move it and its white corner to resize it. With "Snap 0.5 mm" on it lands on half
@@ -632,7 +635,7 @@ line. Wire `deck` into the ITL Card Composer.
   values they choose "(none)". To remove the node, click its title first, or use its menu.
 
 How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column is a picker, see
-[Pictures from folders](#pictures-from-folders).
+[Pictures from folders](#pictures-from-folders), and [Place](#place-a-picture-in-its-box) moves its picture in the box.
 
 | Input | What it does |
 |---|---|
@@ -683,6 +686,38 @@ one for the **Icons** when the layout or a text uses some. Each takes its pictur
 A folder can have up to 2,000 pictures. ComfyUI takes files of up to 100 MB unless it was started with another
 `--max-upload-size`. A picture that cannot be copied is named, and the others are taken. A file with two dots in a row in its
 name (`wait..what.png`) is left out, because ComfyUI does not show it.
+
+#### Place a picture in its box
+
+A picture rarely has the shape of its box: a 16:9 picture in a 4:3 box loses its left and right end. **✥ Place**, under the
+picture of a card and first among its small buttons, lets you choose the part that stays.
+
+![Place a picture in its box](assets/CardMaker-place.jpg)
+
+- **Drag** the picture. A picture wider than the box moves sideways, a taller one up and down; it never leaves a part of the
+  box empty. **Zoom** with the slider or the mouse wheel over the picture, from 100 % (it just fills the box) to 300 %, and it
+  moves both ways. The arrow keys move it by 1 %, with Shift by 10 %.
+- The draft of the card follows, and the finished card shows the same part. The picture file is never changed.
+- **Reset** puts the card back to the placing of the layout. **Same for all cards** gives every card of the deck this one, after
+  a question.
+- A layout with several picture columns has a tab for each. A picture that the layout stretches over its box, such as the frame,
+  has no placing.
+- The page must be able to show the picture: with art that only comes through a wire into the ITL Card Composer there is nothing
+  to drag. The numbers count for such art too.
+
+**In a sheet** you can write the numbers yourself. The placing of `art` is in the column `art_place`, as `across down zoom` in
+percent:
+
+| Value | Means |
+|---|---|
+| `50 45 100` | the middle, a little above it: what a card without a value gets, unless the layout has a placing of its own |
+| `0 50 100` | the left end of a wide picture; `100` is its right end |
+| `50 0 100` | the top of a tall picture; `100` is its bottom |
+| `50 35 150` | half as large again; across and down say which part is seen |
+
+The zoom may be left out, and commas or semicolons may stand between the numbers. Numbers out of range are brought into it: across
+and down from 0 to 100, zoom from 100 to 300. A value that cannot be read counts as empty, and the draft and the report say so.
+The node does not list the column, but the deck file has it, and so has a sheet as soon as one card has a placing.
 
 #### Your decks are files
 
@@ -847,7 +882,7 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
 |---|---|---|
 | `text` | one line | `font`, `weight`, `italic`, `align`, `color` or `colorBy`, `scale` (first size as a part of the box height, 0.62) |
 | `textblock` | many lines, with bold, italic and icons | `font`, `weight`, `align`, `color`, `max` (30), `min` (14) |
-| `picture` | a picture | `fit`: `cover` (cut to fill the box) or `fill` (stretched, for a frame); `line`, `lineW` |
+| `picture` | a picture | `fit`: `cover` (cut to fill the box) or `fill` (stretched, for a frame); `place` (`"50 45 100"`: across, down and zoom in percent, for `cover`); `line`, `lineW` |
 | `icons` | a row of `{name}` and `{3}` | `align` |
 | `statbar` | a number from 0 to 100 as a bar | `label`, `color` or `colorBy` |
 | `list` | lines of `cell \| cell \| cell` | `cols` (three widths as parts), `font`, `color` |
