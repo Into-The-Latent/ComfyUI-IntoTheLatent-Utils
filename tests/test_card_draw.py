@@ -190,6 +190,56 @@ def test_italic_words_without_an_italic_file_are_reported_once():
     assert [w["kind"] for w in draw(lay, {"rules": "*one* two *three*"})[1]] == ["font"]
 
 
+def test_bold_and_italic_words_take_the_italic_file_at_the_weight_of_bold():
+    fonts = D.Fonts(layout("creature-duel"), [FONT_DIR])
+    m = fonts.measure("body")
+    assert m("both", "Swift strike", 40) > m("italic", "Swift strike", 40)
+    assert m("both", "Swift strike", 40) != m("bold", "Swift strike", 40)
+    assert "Italic" in fonts.run_font("body", "both", 40).path
+
+    def width(kind, weight):
+        return fonts.run_font("body", kind, 40, weight).getlength("Swift strike")
+
+    assert width("both", 800) > width("both", 500) == width("both", None)           # never lighter than the field
+
+
+def test_bold_and_italic_words_on_a_card():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body", "color": "#ffffff"}])
+    pictures = {text: draw(lay, {"rules": text}) for text in ("***Swift***", "*Swift*", "**Swift**")}
+    assert [warnings for _, warnings in pictures.values()] == [[], [], []]
+    assert len({img.tobytes() for img, _ in pictures.values()}) == 3
+    words, _ = draw(lay, {"rules": "a **b *c* d** e"})                      # marks inside marked words
+    assert words.tobytes() != draw(lay, {"rules": "a **b c d** e"})[0].tobytes()
+
+
+def test_bold_and_italic_words_without_an_italic_file_are_reported_once():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body"},
+                {"kind": "list", "takes": "moves", "box": [0, 0, 1, 1], "font": "body"}])
+    del lay["fonts"]["body"]["italic"]
+    said = draw(lay, {"rules": "*Swift*"})[1]
+    assert [w["kind"] for w in said] == ["font"]
+    assert draw(lay, {"rules": "***Swift***"})[1] == said
+    assert draw(lay, {"rules": "***Swift*** and *slow* and **now *or* never**"})[1] == said
+    assert [w["kind"] for w in draw(lay, {"moves": "***Bite*** | Fire | 30"})[1]] == ["font"]
+
+
+def test_bold_and_italic_words_take_the_bold_file_of_a_role_without_an_italic_one():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body"}])
+    lay["fonts"]["body"] = {"regular": "EBGaramond[wght].ttf", "bold": "BebasNeue-Regular.ttf"}
+    m = D.Fonts(lay, [FONT_DIR]).measure("body")
+    assert m("both", "Swift strike", 40) == m("bold", "Swift strike", 40) != m("italic", "Swift strike", 40)
+    both, bold = draw(lay, {"rules": "***Swift***"}), draw(lay, {"rules": "**Swift**"})
+    assert [w["kind"] for w in both[1]] == ["font"] and bold[1] == []
+    assert both[0].tobytes() == bold[0].tobytes()
+
+
+def test_an_italic_file_of_one_weight_is_drawn_as_it_is():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body"}])
+    lay["fonts"]["body"]["italic"] = "BebasNeue-Regular.ttf"
+    both, italic = draw(lay, {"rules": "***Swift***"}), draw(lay, {"rules": "*Swift*"})
+    assert both[0].tobytes() == italic[0].tobytes() and both[1] == []
+
+
 def test_a_box_far_bigger_than_the_card_is_a_sentence():
     with pytest.raises(ValueError, match='field 1.*"box"'):             # stopped when the layout is read ...
         tiny([{"kind": "shape", "box": [0, 0, 750, 1050], "fill": "#ff0000"}])

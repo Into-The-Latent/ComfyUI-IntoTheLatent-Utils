@@ -679,17 +679,19 @@ A card's text is written with marks. You do not have to know them: buttons and l
 - **The buttons** stand over the texts in which the card reads marks: the text blocks and the lists of the layout. They come when the
   pointer or the cursor is in the card. A list takes bold, italic and icons only in the first part of a row, before the first `|`. A one-line
   field, such as a name, and a cost have no bold or italic.
-- **B** and **I** make the marked words bold or italic, and plain again when you press once more. With nothing marked they turn bold or
-  italic on for what you type next. Press again where these words end, and you type plain words again. Enter ends them too, and in a list
-  the `|`: no mark reaches over a line or into the next part of a row. Without any of these, a space in front of the closing stars keeps
-  the card from reading them. Right behind bold words, B goes on with them. Backspace in a pair of stars that is still empty takes the
-  pair. **Ctrl+B** and **Ctrl+I** do the same as the buttons.
-- A word is bold or italic, not both. I on marked bold words makes them italic. At the end of bold words it ends them and begins italic
-  ones; in the middle of them it does nothing, and the node says so. Bold and italic words need a space between them.
+- **B** and **I** are two switches, as in Word: B changes bold and leaves italic as it is, I changes italic and leaves bold as it is. So a
+  word can be bold, italic, or both. **Ctrl+B** and **Ctrl+I** do the same as the buttons.
+- With words marked, B makes all of them bold, or takes bold away when all of them have it. With nothing marked, it switches bold for what
+  you type next: press it, type, and press it again where the bold words end. Inside italic words you so type words that are bold and italic.
+  I does the same for italic. Enter ends the marks too, and in a list the `|`: no mark reaches over a line or into the next part of a row.
+  Without any of these, a space in front of the closing stars keeps the card from reading them. Right behind bold words, B goes on with
+  them. Backspace in a pair of stars that is still empty takes the pair.
+- One thing the marks cannot say: bold words right behind italic ones, with no space between them. Then the text stays as it is and the
+  node says so. Type the space first, and then press B.
 - **The icons** beside them write an icon at the cursor, and so do the numbers **1**, **2**, **3** and **X**. They are the pictures of the deck's
   [icons folder](#pictures-from-folders) and the samples of the pack. With more than ten, **more** opens all of them with a search.
-- **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line. In a list it is
-  the first part of the row.
+- **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line. Words that
+  are bold in it stay bold. In a list it is the first part of the row.
 - **A cost** shows beside its name as small icons; an icon that does not exist is a red disc. They show what you typed, not what the layout
   adds: when it puts the braces around the column itself (`"takes": "{[cost]}"`), a name without braces shows no icon here, though the card
   has it. A click into the field opens a palette with every icon, the numbers 0 to 5 and X, and **⌫**, which takes the last one away.
@@ -705,6 +707,8 @@ For those who type the marks:
 |---|---|
 | `**bold**` | bold words |
 | `*italic*` | italic words; a whole line of them is flavour text |
+| `***both***` | words that are bold and italic |
+| `**Deal *3* damage**` | marks inside marked words add theirs: here the 3 is bold and italic |
 | `{ember}` | the icon of that name |
 | `{3}`, `{X}` | a number on a disc; any number works, `{12}` too |
 
@@ -927,12 +931,15 @@ picture that is missing or cannot be read leaves its box empty and is named in t
 |---|---|
 | `**Swift.**` | bold |
 | `*Its light shows only what is gone.*` | italic; a paragraph that is italic as a whole is flavour text and gets a short line above it |
+| `***Swift***` | bold and italic |
+| `**Deal *3* damage**`, `*The **old** sky*` | marks inside marked words add theirs: the 3 and "old" are bold and italic |
 | `{ember}` | the icon of that name: a file of the deck's icons folder, or one of the pack (`dawn`, `dusk`, `ember`, `grove`, `tide`) |
 | `{3}`, `{X}` | a number on a disc, for costs |
 | `\n` in JSON | a new paragraph |
 
 A star only marks words when it stands right next to them: `2 * 3` stays as you typed it, `2*3*4` would set
-the 3 in italics. Bold words inside italic ones (or the other way round) take the outer style.
+the 3 in italics. The same holds inside words that are bold and italic: `***Gain 5 * X.***` keeps its star. A line that is italic as a whole stays flavour text when some of its words are bold as well. Bold and
+italic words are set in the italic font file of the layout, at the weight of bold.
 
 A text that is too long gets smaller until it fits its box. When it does not fit at the smallest size the
 layout allows, it is cut there and the report says so. A line breaks only at a space, so `**Swift**.` and

@@ -73,7 +73,8 @@ ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► I
 ## The issues, in build order
 One issue is one pull request, and each pull request goes into the milestone branch `feature/card-maker`, not into
 `main`. After each one there is something to use and to judge on screen. The rows are in the
-order to build them. Issues 11 and 12 were asked for after the first ten were written, so their numbers are out of line.
+order to build them. Issues 11 and 12 were asked for after the first ten were written, and issue 13 on 2026-12-23, while the
+milestone was built, so their numbers are out of line.
 
 | Step | Issue | Needs | What you can do afterwards |
 |---|---|---|---|
@@ -85,13 +86,14 @@ order to build them. Issues 11 and 12 were asked for after the first ten were wr
 | 6 | 11: [Place a picture in its box](2026-12-22-card-maker-11-place-picture.md) | 5 | Move and zoom a card's art, for a 16:9 picture in a 4:3 box. |
 | 7 | 12: [Writing helpers in the Deckbuilder](2026-12-22-card-maker-12-writing-helpers.md) | 5 | Buttons for bold, italic and icons, a palette for costs, a list of icon names while typing. |
 | 8 | 6: [Deck check and report](2026-12-22-card-maker-6-check-and-report.md) | 5 | See what is still missing, save the cards under their own names. |
-| 9 | 7: [Card Print Sheet](2026-12-22-card-maker-7-print-sheet.md) | 3, 4 | Get a PDF, a picture per page or a picture per card, with your own cut marks. |
-| 10 | 8: [A frame from the layout](2026-12-22-card-maker-8-frame-from-layout.md) | 2 | Let Ideogram or Qwen draw a frame whose panels sit where the layout wants them. |
-| 11 | 9: [Example workflow and README chapter](2026-12-22-card-maker-9-example-and-readme.md) | 1 to 7 | Open one workflow that walks through the steps 1 to 5. |
-| 12 | 10: [Your own fonts in a card layout](2026-12-22-card-maker-10-own-fonts.md) | 2 | Bring in a font file and use it on the cards. |
+| 9 | 13: [Bold and italic together, as in Word](2026-12-23-card-maker-13-bold-italic.md) | 1, 12 | Make a word bold and italic at once; B and I are two switches. |
+| 10 | 7: [Card Print Sheet](2026-12-22-card-maker-7-print-sheet.md) | 3, 4 | Get a PDF, a picture per page or a picture per card, with your own cut marks. |
+| 11 | 8: [A frame from the layout](2026-12-22-card-maker-8-frame-from-layout.md) | 2 | Let Ideogram or Qwen draw a frame whose panels sit where the layout wants them. |
+| 12 | 9: [Example workflow and README chapter](2026-12-22-card-maker-9-example-and-readme.md) | 1 to 7 | Open one workflow that walks through the steps 1 to 5. |
+| 13 | 10: [Your own fonts in a card layout](2026-12-22-card-maker-10-own-fonts.md) | 2 | Bring in a font file and use it on the cards. |
 
-Issue 3 and issue 4 do not need each other, and neither do 7, 8 and 10. Steps 1 to 8 give a deck of finished cards and
-are the owner's wishes in their order; steps 9 to 12 round it off.
+Issue 3 and issue 4 do not need each other, and neither do 7, 8 and 10. Steps 1 to 9 give a deck of finished cards and
+are the owner's wishes in their order; steps 10 to 13 round it off.
 
 ## Rules for every issue of this milestone
 
@@ -141,7 +143,7 @@ are the owner's wishes in their order; steps 9 to 12 round it off.
 - **In the Utils pack, not in a pack of its own.** The card nodes are pure Pillow, with no model and no download, so
   they carry none of the registry risk that moved the speech nodes out.
 - **A milestone branch, `feature/card-maker`.** The owner on 2026-12-22: "make it a milestone branch dont merge to main
-  yet". The pull requests of all twelve issues go into it. Nothing of the milestone goes to `main` before the owner
+  yet". The pull requests of all thirteen issues go into it. Nothing of the milestone goes to `main` before the owner
   says so. The name starts with `feature/` because only `feature/`, `bugfix/` and `hotfix/` are allowed.
 - **Sample wording of our own.** A reviewer found the first sample decks close to the two best-known card games in
   their wording; the owner on 2026-12-22: "reword them". So the samples say `Beast · Drake` for a type line, `5 · 4`
