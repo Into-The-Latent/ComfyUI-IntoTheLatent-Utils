@@ -1499,9 +1499,13 @@ class DeckEditor {
   /** The icons and numbers of a cost, small, beside the name of its column. */
   costRow(card, name) {
     const row = el("span", "itl-card-deck-cost");
+    let of = null, among = null;
     row.itlShow = () => {
+      const { icons } = this, text = C.cellText(card, name);
+      if (text === of && icons === among) return;           // asked of every card after every change
+      [of, among] = [text, icons];
       const { iconUrl } = deckPictures(this.deck);
-      const parts = C.costParts(C.cellText(card, name), (icon) => (iconUrl(icon) === null ? null : icon)).map((part) => ({ ...part, url: part.kind === "icon" ? iconUrl(part.name) : null }));
+      const parts = C.costParts(text, (icon) => (iconUrl(icon) === null ? null : icon)).map((part) => ({ ...part, url: part.kind === "icon" ? iconUrl(part.name) : null }));
       const shows = JSON.stringify(parts);
       if (row.itlShows === shows) return;
       row.itlShows = shows;
@@ -1707,6 +1711,7 @@ class DeckEditor {
     }
     this.grow(boxes);
     this.mark();
+    this.holdLines();
   }
 
   /** The numbers of the cards, and which one is chosen. */
@@ -1745,7 +1750,10 @@ class DeckEditor {
     });
   }
 
-  growAll() { this.grow([...this.list.querySelectorAll("textarea")]); }
+  growAll() {
+    this.grow([...this.list.querySelectorAll("textarea")]);
+    this.holdLines();
+  }
 
   // ----- one card -----
   /** How a cell of a card is built: as its column says, but a text with a line break needs a text box to keep it. */
@@ -1810,14 +1818,50 @@ class DeckEditor {
     return input;
   }
 
-  /** What stands over a cell of a card: the name of its column, with the buttons that write into a text box, or a cost in small icons. */
-  cellHead(card, { name, marks }, input) {
-    const words = el("div", "itl-card-deck-name", name, name);
+  /**
+   * What stands over a cell of a card: the name of its column, with the buttons that write into a text box, or a cost in small icons.
+   * The buttons come later (buildRows); the line has their height from the start.
+   */
+  cellHead(block, card, { name, marks }, input) {
+    const words = el("div", "itl-card-deck-name", name, name), head = el("div", "itl-card-deck-head");
     if (!marks) return words;
-    const head = el("div", "itl-card-deck-head"), beside = marks === "icons" ? this.costRow(card, name) : this.writingRow(() => input);
-    input.itlShow = beside.itlShow;
-    head.append(words, beside);
+    head.append(words);
+    if (marks === "icons") {
+      const cost = this.costRow(card, name);
+      input.itlShow = cost.itlShow;
+      head.append(cost);
+    } else {
+      head.style.minHeight = `var(--itl-card-deck-line-${block.itlHeads.length}, 22px)`;
+      block.itlHeads.push({ head, input, row: null });
+    }
     return head;
+  }
+
+  /**
+   * The buttons over the text boxes of a card. They are made when the pointer or the focus first comes to the card, not with it: some 18
+   * of them over every text box of 2,000 cards would make each change of the deck slow.
+   */
+  buildRows(block) {
+    for (const line of block.itlHeads) {
+      if (line.row) continue;
+      line.row = this.writingRow(() => line.input);
+      line.input.itlShow = line.row.itlShow;
+      line.head.append(line.row);
+    }
+  }
+
+  /**
+   * The lines over the text boxes are as high without their buttons as with them, or the list would jump when they come: in a narrow node
+   * they take two lines. The first card has them always, and all others take the heights of its lines.
+   */
+  holdLines() {
+    const first = this.list.querySelector(".itl-card-deck-card");
+    if (!first) return;
+    this.buildRows(first);
+    first.itlHeads.forEach(({ row }, i) => {
+      const height = `${row.offsetHeight}px`, line = `--itl-card-deck-line-${i}`;
+      if (row.offsetHeight && this.list.style.getPropertyValue(line) !== height) this.list.style.setProperty(line, height);
+    });
   }
 
   acts(card) {
@@ -1863,12 +1907,13 @@ class DeckEditor {
       left.append(block.itlThumb = this.cardThumb(card), ...(this.canPlace ? [this.placeButton(card, "\u2725 Place")] : []));
     }
     left.append(grip);
-    block.itlCells = [];
+    Object.assign(block, { itlCells: [], itlHeads: [] });
+    for (const type of ["pointerenter", "focusin"]) block.addEventListener(type, () => this.buildRows(block));
     cells.append(...this.columns.map((c) => {
       const cell = el("div", "itl-card-deck-cell"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
       const input = this.cellInput(card, column);
-      cell.append(this.cellHead(card, column, input), input);
+      cell.append(this.cellHead(block, card, column, input), input);
       block.itlCells.push({ column: c, kind: column.kind, input });
       return cell;
     }));
