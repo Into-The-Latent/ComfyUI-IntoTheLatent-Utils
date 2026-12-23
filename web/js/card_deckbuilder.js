@@ -442,7 +442,10 @@ class DeckEditor {
       foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
       known: null, lastBox: null, helper: null, spent: "", isPressed: false,
       // Of the check. `turn` counts its starts: a pass that is not the last one ends. `judged` has what is known of a card, `counts` of all.
-      checking: 0, turn: 0, lookAt: 0, typedAt: -Infinity, isOpened: false, judged: new WeakMap(), counts: null, progress: 0, filter: "", chips: new Map(),
+      // `progress` is the number of cards a pass has judged, once it tells how far it is, else null. `isLookNew` says that no pass is over yet
+      // since the layout or the lists of pictures changed: then every card is in doubt, and a pass is on its way.
+      checking: 0, turn: 0, lookAt: 0, typedAt: -Infinity, isOpened: false, judged: new WeakMap(), counts: null, progress: null, isLookNew: false,
+      filter: "", chips: new Map(),
       // What the wired layout and the lists of pictures are now, as texts, and their stamps: what a run says counts only by the same two.
       drawnWith: { layout: undefined, lists: "", stamps: null },
       // What stays when the node is built anew: `look` is what all cards are judged by, as text, `drawn` holds what the drawing said of
@@ -951,6 +954,7 @@ class DeckEditor {
       check.look = look;
       check.drawn.clear();
       this.lookAt = performance.now();
+      this.isLookNew = true;
     }
     const wait = this.isOpened ? 0 : this.lookAt + CHECK_REST - performance.now();
     clearTimeout(this.checking);
@@ -966,11 +970,21 @@ class DeckEditor {
     // The drawing only has to know that there is a picture: with its address the browser would load the pictures of the whole deck.
     const pictures = { url: (...of) => shown.url(...of) && NO_FILE, iconUrl: (name) => shown.iconUrl(name) && NO_FILE };
     let at = 0, told = 0;
+    const tell = () => {
+      this.counts = null;
+      this.progress = at;
+      this.drawCheck();
+      this.drawFoot();
+    };
     this.isOpened = false;
     const slice = () => {
       if (turn !== this.turn || this.isGone) return;
       const start = performance.now(), wait = this.typedAt + TYPING_REST - start;
-      if (wait > 0) { this.checking = setTimeout(slice, wait); return; }
+      if (wait > 0) {                                       // what the chips say of the look before must not stay until the typing is over
+        if (this.isLookNew && (this.counts || this.progress !== at)) tell();
+        this.checking = setTimeout(slice, wait);
+        return;
+      }
       do {
         const card = cards[at];
         if (!card) break;
@@ -985,10 +999,7 @@ class DeckEditor {
       const now = performance.now();
       if ((isNew || now - began > QUIET) && now - told > TELL) {
         told = now;
-        this.counts = null;
-        this.progress = at;
-        this.drawCheck();
-        this.drawFoot();
+        tell();
         this.mark();
       }
       this.checking = setTimeout(slice, 0);
@@ -1000,6 +1011,7 @@ class DeckEditor {
     const reasons = this.cards.map((card) => this.reasonsOf(card));
     this.counts = reasons.every(Boolean) ? C.checkCounts(reasons) : null;
     this.progress = null;
+    this.isLookNew = false;
     const { drawn } = this.check;
     if (drawn.size > 2 * this.cards.length + PIECE) {       // the texts a card had while it was typed
       const used = new Set(this.cards.map((card) => this.judged.get(card)));
@@ -1076,7 +1088,7 @@ class DeckEditor {
     checks.keep(this.node, check);
     this.takeStamps();
     this.drawDraft();
-    if (this.progress === null) this.judgedAll();           // else the pass that runs takes it in at its end
+    if (this.progress === null && !this.isLookNew) this.judgedAll();         // else the pass that runs, or is to come, takes it in at its end
   }
 
   /** The chips over the list. One stays the same element as long as it is there: it may be pressed while the check goes on. */
@@ -1087,17 +1099,17 @@ class DeckEditor {
     if (number) add("layout", `\u2713 Layout: ${shortened(this.layoutFile() || "not saved yet")}, ${counted(number, "field")}`, "good");
     else add("layout", `\u26a0 ${layout ? "The layout has no fields yet" : upstreamLayoutNode(this.node) ? "The wired layout cannot be read" : "No layout is wired in"}`, "warn");
     // While a check runs: what it has found so far. That all is well can only be said at its end.
-    const { progress } = this, seen = progress ? C.checkCounts(cards.slice(0, progress).map((card) => this.reasonsOf(card) ?? [])) : counts;
+    const { progress } = this, isBusy = progress !== null, seen = isBusy ? C.checkCounts(cards.slice(0, progress).map((card) => this.reasonsOf(card) ?? [])) : counts;
     const say = (id, good, bad, end = "") => {
       if (seen[id]) add(id, `\u26a0 ${counted(seen[id], "card")} ${bad}${end}`, "warn", "Click to show only these cards");
-      else if (good && !progress) add(id, `\u2713 ${good}${end}`, "good");
+      else if (good && !isBusy) add(id, `\u2713 ${good}${end}`, "good");
     };
-    if (seen?.cards) {
+    if (seen?.cards || (isBusy && cards.length)) {
       const hasPicture = layout?.fields.some((field) => field.kind === "picture");
-      const isFromRun = !progress && cards.every((card) => this.runOf(this.judged.get(card)?.stamp));
+      const isFromRun = !isBusy && cards.every((card) => this.runOf(this.judged.get(card)?.stamp));
       if (hasPicture || seen.pictures) say("pictures", "every card has its pictures", "without a picture");
-      if (seen.icons || (!progress && C.pictureSources(layout, cards).includes("icons"))) say("icons", "all icons found", "with an unknown icon");
-      if (progress) add("text", `checking \u2026 ${progress} of ${cards.length}`, "busy");
+      if (seen.icons || (!isBusy && C.pictureSources(layout, cards).includes("icons"))) say("icons", "all icons found", "with an unknown icon");
+      if (isBusy) add("text", `checking \u2026 ${progress} of ${cards.length}`, "busy");
       else say("text", "all texts fit", "with text that does not fit", isFromRun ? ", checked by the last run" : "");
       say("other", "", "with another warning");
     }
