@@ -2,12 +2,15 @@
 #
 # The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md,
 # 2026-12-22-card-maker-2-layout-editor.md, 2026-12-22-card-maker-4-deck.md,
-# 2026-12-22-card-maker-5-picture-folders.md and 2026-12-22-card-maker-6-check-and-report.md. The editors themselves are
-# web/js/card_layout.js and web/js/card_deckbuilder.js; web/js/card_composer.js shows the report of a run.
-# The file formats and the text fitting are in nodes/card_core.py, the drawing in nodes/card_draw.py.
+# 2026-12-22-card-maker-5-picture-folders.md, 2026-12-22-card-maker-6-check-and-report.md and
+# 2026-12-22-card-maker-7-print-sheet.md. The editors themselves are web/js/card_layout.js and web/js/card_deckbuilder.js;
+# web/js/card_composer.js shows the report of a run, web/js/card_print.js a sketch of the pages and the files of a run.
+# The file formats, the text fitting and the places on a page are in nodes/card_core.py, the drawing in nodes/card_draw.py,
+# the pages and their files in nodes/card_print.py.
 """ITL Card Layout: a card layout, drawn on the node. ITL Card Deckbuilder: the cards of a deck, typed as a table.
-ITL Card Composer: finished cards from a layout and card data."""
+ITL Card Composer: finished cards from a layout and card data. ITL Card Print Sheet: the cards on pages, as a PDF or as pictures."""
 import hashlib
+import itertools
 import json
 import os
 import random
@@ -22,15 +25,20 @@ import comfy.utils
 import folder_paths
 from comfy_api.latest import io, ui
 
-from .card_core import (DEFAULT_FILE_NAME, MAKE, card_file_names, card_label, card_px, card_stamp, folder_name, pictures_stamp,
-                        read_deck, read_layout, select_cards, write_deck)
+from .card_core import (CUSTOM_PAPER, DEFAULT_FILE_NAME, MAKE, MARK_KINDS, MOST_PATTERN, PAPERS, PRINT_NUMBERS, card_file_names,
+                        card_label, card_px, card_stamp, clean_name, expand_copies, folder_name, grid_note, marks_note, page_count,
+                        paper_size, parse_colour, pictures_stamp, print_grid, print_number, read_deck, read_layout, select_cards,
+                        slug, write_deck)
 from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, report_lines
+from .card_print import PdfWriter, back_name, build_pages, card_kind, page_px, save_picture, save_single_cards
 
 DEFAULT_STARTER = "creature-duel"
 DPI_OF_LAYOUT = "as in the layout"
 SQUARE, ROUND = "square", "round, see-through"
 CUT, BLEED = "cut size", "with bleed"
 DEFAULT_SAVE_TO = "cards/[deck]"
+NO_BACKS, WITH_BACKS = "no back pages", "a back page after each page"
+PREVIEW_HEIGHT = 800                # px of a page of the print sheet, in the preview on the node
 # ComfyUI then sends what a node gave to the page again when nothing has changed since the last run: after a reload of the
 # page, json_in would not reach it otherwise. An older ComfyUI does not know the word.
 RESENT = {"has_intermediate_output": True} if "has_intermediate_output" in io.Schema.__dataclass_fields__ else {}
@@ -116,18 +124,24 @@ def _wired_pictures(name, images, count):
     return pictures * count if len(pictures) == 1 else pictures
 
 
-def _save_previews(pictures):
-    """Save the made cards into ComfyUI's temp folder, see-through corners included, for the node to show."""
+def _preview_saver(width, height):
+    """A function that saves one picture after the other into ComfyUI's temp folder, for the node to show."""
     prefix = "ITL_card_" + "".join(random.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
-    width, height = pictures[0].size
     folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
         prefix, folder_paths.get_temp_directory(), width, height)
-    results = []
-    for i, picture in enumerate(pictures):
-        file = f"{filename}_{counter + i:05}_.png"
+    numbers = itertools.count(counter)
+
+    def save(picture):
+        file = f"{filename}_{next(numbers):05}_.png"
         picture.save(os.path.join(folder, file), compress_level=1)
-        results.append(ui.SavedResult(filename=file, subfolder=subfolder, type=io.FolderType.temp))
-    return results
+        return ui.SavedResult(filename=file, subfolder=subfolder, type=io.FolderType.temp)
+
+    return save
+
+
+def _save_previews(pictures):
+    """Save the made cards for the node to show, see-through corners included."""
+    return list(map(_preview_saver(*pictures[0].size), pictures))
 
 
 def _output_path(folder):
@@ -394,3 +408,211 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
         parts += ["" if p is None else f"{tuple(p.shape)}:{float(p.sum())}" for p in (art, frame)]
         parts += _pictures_on_disk(deck or "")
         return hashlib.sha256("\0".join(map(str, parts)).encode("utf-8")).hexdigest()
+
+
+def _file_place(file_name, deck_name):
+    """``(folder, stem)`` of the files of a print sheet, from a pattern such as ``cards/[deck]/print``. "" is the output folder itself."""
+    text = (file_name or "").strip(" \t").replace("\\", "/")
+    if len(text) > MOST_PATTERN:
+        raise ValueError(f"file_name can have at most {MOST_PATTERN} characters.")
+    folder, slash, stem = text.rpartition("/")
+    if stem.lower().endswith((".pdf", ".png")):
+        stem = stem[:-len(".pdf")]
+    stem = clean_name(stem.replace("[deck]", slug(deck_name) or "untitled"))
+    if not stem:
+        raise ValueError('file_name needs a name behind the last "/", as in cards/[deck]/print.')
+    return folder_name(folder or slash, deck_name, what="The folder in file_name"), stem
+
+
+def _read_wired(read, text, name, what):
+    try:
+        return read(text)
+    except ValueError as e:
+        raise ValueError(f"The text wired into {name} is no {what}: {e}") from e
+
+
+def _sheet_order(count, deck):
+    """Which card of the batch goes where on the sheets, as places in the batch, and notes. Copies count only when the batch is the deck."""
+    if deck is None:
+        return list(range(count)), []
+    in_deck = len(deck["cards"])
+    if count == in_deck:
+        order, notes = expand_copies(deck["cards"])
+        if not order:
+            raise ValueError("There is nothing to print: the column copies of every card says 0.")
+        return order, notes
+    note = (f"The sheet holds {count} of {in_deck} cards." if count < in_deck else
+            f"There are {count} pictures in cards, but the deck has {in_deck} card{'' if in_deck == 1 else 's'}: each picture is "
+            "printed once.")
+    return list(range(count)), [note]
+
+
+def _single_names(pattern, count, deck, has_bleed, has_back):
+    """The file names of the single cards, and notes: named by the deck as ITL Card Composer does it, or numbered."""
+    if deck and len(deck["cards"]) == count:
+        names, notes = card_file_names(pattern, deck["cards"], "_bleed" if has_bleed else "", what="card_file_name")
+    else:
+        names, notes = [f"card-{i + 1:03}.png" for i in range(count)], []
+    if has_back and back_name(names) != "back.png":
+        notes = [*notes, f"A card is saved as back.png, so the back of the cards is saved as {back_name(names)}."]
+    return names, notes
+
+
+class ITLCardPrintSheet(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        def number(name, step, tooltip):
+            standard, low, high = PRINT_NUMBERS[name]
+            return io.Float.Input(name, default=float(standard), min=float(low), max=float(high), step=step, round=0.01, tooltip=tooltip)
+
+        return io.Schema(
+            node_id="ITLCardPrintSheet",
+            display_name="ITL Card Print Sheet",
+            category="Into The Latent/cards",
+            is_output_node=True,
+            search_aliases=["card", "cards", "print", "print sheet", "pdf", "cut marks", "proxy", "trading card", "tcg"],
+            description="""
+Lays finished cards out on pages for a printer, with cut marks and backs, and saves them as a PDF, as a picture per page
+or as a picture per card. It needs nothing after it: a run writes the files into ComfyUI's output folder, over files of
+the same name.
+Print at 100 %, not "fit to page", or the cards come out too small. Backs lie mirrored left to right: turn the paper over
+its long side when the page stands upright, and over its short side when it lies across. A home printer can be off by a
+millimetre between front and back; cards with bleed forgive that.""",
+            inputs=[
+                io.Image.Input("cards", tooltip="The cards from ITL Card Composer, at cut size or with bleed."),
+                io.String.Input(
+                    "layout", force_input=True,
+                    tooltip="From ITL Card Layout, the same as the Composer has. It says how large a card is in millimetres.",
+                ),
+                io.String.Input(
+                    "deck", optional=True, force_input=True,
+                    tooltip="From ITL Card Deckbuilder. A card is then printed as often as its column copies says (empty: once, "
+                            "0: not at all), and single cards are saved under their names.",
+                ),
+                io.Image.Input(
+                    "back", optional=True,
+                    tooltip="The picture for the back of all cards, e.g. from Load Image or from a second ITL Card Composer. It is "
+                            "scaled to cover the card and cut around its middle.",
+                ),
+                io.Combo.Input("paper", options=[*PAPERS, CUSTOM_PAPER], default=next(iter(PAPERS)),
+                               tooltip="The page is turned when it holds more cards that way."),
+                number("paper_width_mm", 1.0, "Used with the paper Custom."),
+                number("paper_height_mm", 1.0, "Used with the paper Custom."),
+                number("margin_mm", 0.5, "The edge of the paper the printer cannot print."),
+                number("gap_mm", 0.5, "The space between two cards. 0 puts them edge to edge. Cards with bleed need at least twice the bleed."),
+                io.Combo.Input("cut_marks", options=list(MARK_KINDS), default=MARK_KINDS[0], tooltip="No mark is ever drawn on a card."),
+                number("mark_length_mm", 0.5, "How long the short marks are, and each arm of a cross."),
+                number("mark_width_mm", 0.05, "How thick the marks are."),
+                io.String.Input("mark_colour", default="#000000", tooltip="The colour of the marks, as #rrggbb."),
+                io.Combo.Input("backs", options=[NO_BACKS, WITH_BACKS], default=NO_BACKS,
+                               tooltip="A page of backs behind every page of cards, for printing on both sides. It needs a picture in back."),
+                io.Boolean.Input("save_pdf", default=True, tooltip="One PDF with all pages, in their true size."),
+                io.Boolean.Input("save_pages", default=False, tooltip="A PNG for every page."),
+                io.Boolean.Input("save_cards", default=False,
+                                 tooltip="A PNG for every card, each once, and the back once: what a print shop or a game simulator asks for."),
+                io.String.Input(
+                    "file_name", default="cards/[deck]/print",
+                    tooltip="Folder and name of the files, inside ComfyUI's output folder. [deck] is the name of the deck. Files of the "
+                            "same name are overwritten.",
+                ),
+                io.String.Input(
+                    "card_file_name", default=DEFAULT_FILE_NAME,
+                    tooltip="The name of a single card with save_cards, from columns of the deck, as in ITL Card Composer. Without a deck "
+                            "the cards are numbered.",
+                ),
+            ],
+            outputs=[
+                io.Image.Output(display_name="pages", tooltip="The pages as pictures, at the DPI of the cards. Nothing has to be wired here."),
+            ],
+        )
+
+    @classmethod
+    def validate_inputs(cls, paper_width_mm=None, paper_height_mm=None, margin_mm=None, gap_mm=None, mark_length_mm=None, mark_width_mm=None):
+        return True             # ComfyUI then refuses no number of a workflow for its range: a run holds it to the range
+
+    @classmethod
+    def execute(cls, cards, layout, deck=None, back=None, paper=next(iter(PAPERS)), paper_width_mm=210.0, paper_height_mm=297.0,
+                margin_mm=5.0, gap_mm=3.0, cut_marks=MARK_KINDS[0], mark_length_mm=3.0, mark_width_mm=0.25, mark_colour="#000000",
+                backs=NO_BACKS, save_pdf=True, save_pages=False, save_cards=False, file_name="cards/[deck]/print",
+                card_file_name=DEFAULT_FILE_NAME) -> io.NodeOutput:
+        # All that can be wrong is looked at before a file is written.
+        lay = _read_wired(read_layout, layout, "layout", "layout")
+        deck = _read_wired(read_deck, deck, "deck", "deck") if (deck or "").strip() else None
+        back = back if back is not None and len(back) else None
+        count, has_backs = len(cards), backs == WITH_BACKS
+        if not count:
+            raise ValueError("There are no cards to print.")
+        if has_backs and back is None:
+            raise ValueError(f'Back pages need a picture: wire one into "back", or choose "{NO_BACKS}".')
+        try:
+            parse_colour(mark_colour)
+        except ValueError as e:
+            raise ValueError("mark_colour is no colour: write it as #rrggbb, for example #000000.") from e
+        card_size = cards.shape[2], cards.shape[1]
+        dpi, has_bleed = card_kind(card_size, lay)
+        order, notes = _sheet_order(count, deck)
+        margin, length = print_number("margin_mm", margin_mm), print_number("mark_length_mm", mark_length_mm)
+        gap, gap_note = grid_note(lay, has_bleed, print_number("gap_mm", gap_mm))
+        page_size = paper_size(paper, paper_width_mm, paper_height_mm)
+        size = lay["size"]
+        grid = print_grid(*page_size, size["width_mm"], size["height_mm"], gap, margin)
+        per_page, (width, height) = len(grid["places"]), page_px(grid["paper"], dpi)
+        fronts = page_count(order, per_page)
+        page_total = 2 * fronts if has_backs else fronts
+        page_gb = width * height * 12 / 1e9
+        if page_gb > MAX_GB:
+            raise ValueError(f"A page of {width} x {height} pixels needs {page_gb:.1f} GB of memory, more than the {MAX_GB} GB one run "
+                             "may use - choose a smaller paper, or make the cards at a lower dpi.")
+        notes += [note for note in (gap_note, marks_note(grid, cut_marks, length, margin, size["bleed_mm"] if has_bleed else 0)) if note]
+
+        folder, start, names, files = "", "", [], []
+        if save_pdf or save_pages or save_cards:
+            folder, stem = _file_place(file_name, deck["name"] if deck else "")
+            start = f"{folder}/{stem}" if folder else stem
+            if save_cards:
+                names, name_notes = _single_names(card_file_name, count, deck, has_bleed, back is not None)
+                notes += name_notes
+            for one in [folder] * (save_pdf or save_pages) + [f"{start}-cards"] * save_cards:
+                _make_folder(_output_path(one) if one else folder_paths.get_output_directory(), one)
+        in_output = lambda name: os.path.join(folder_paths.get_output_directory(), *name.split("/"))
+
+        pictures = _wired_pictures("cards", cards, count)
+        back = _wired_pictures("back", back[:1], 1)[0] if back is not None else None
+        holds_all = page_total * page_gb <= MAX_GB
+        if not holds_all:
+            notes.append('The pages are too large to hand on together; "pages" holds the first page only.'
+                         + (" All files were written." if save_pdf or save_pages or save_cards else ""))
+        batch = torch.empty((page_total if holds_all else 1, height, width, 3), dtype=torch.float32)
+        pdf = PdfWriter(in_output(f"{start}.pdf"), dpi, f"output/{start}.pdf") if save_pdf else None
+        if pdf:
+            files.append(f"{start}.pdf")
+        save_preview, previews = _preview_saver(width, height), []
+        progress = comfy.utils.ProgressBar(page_total + (count if save_cards else 0))
+        pages = build_pages(pictures, lay, paper=page_size, gap=gap, margin=margin, marks=cut_marks, mark_length=length,
+                            mark_width=print_number("mark_width_mm", mark_width_mm), mark_colour=mark_colour,
+                            back=back if has_backs else None, order=order)
+        for i, (page, _) in enumerate(pages):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            if i < len(batch):
+                batch[i] = torch.from_numpy(np.array(page, dtype=np.float32) / 255.0)
+            if pdf:
+                pdf.add(page)
+            if save_pages:
+                files.append(f"{start}-{i + 1:02}.png")
+                save_picture(page, in_output(files[-1]), dpi, f"output/{files[-1]}")
+            page.thumbnail((page.width, PREVIEW_HEIGHT))
+            previews.append(save_preview(page))
+            progress.update(1)
+
+        def before_card():
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            progress.update(1)
+
+        if save_cards:
+            single = f"{start}-cards"
+            written = save_single_cards(pictures, names, in_output(single), dpi, back=back, shown=f"output/{single}", before_card=before_card)
+            files += [f"{single}/{name}" for name in written]
+        report = {"folder": folder, "files": files, "per_page": per_page, "pages": page_total, "back_pages": page_total - fronts,
+                  "landscape": width > height, "cards": count, "deck_cards": len(deck["cards"]) if deck else None,
+                  "on_sheets": len(order), "notes": notes}
+        return io.NodeOutput(batch, ui={"images": previews, "itl_card_print": [json.dumps(report)]})

@@ -118,10 +118,14 @@ def back_name(names):
     return name
 
 
-def save_single_cards(cards, names, folder, dpi, back=None, shown=None):
-    """Write every card under its name, and the back once, in the size of the cards. Gives the names of the files."""
+def save_single_cards(cards, names, folder, dpi, back=None, shown=None, before_card=lambda: None):
+    """Write every card under its name, and the back once, in the size of the cards. Gives the names of the files.
+
+    ``before_card`` is called before each card.
+    """
     where = lambda name: (os.path.join(folder, name), dpi, f"{shown or folder}/{name}")
     for card, name in zip(cards, names):
+        before_card()
         save_picture(card, *where(name))
     if back is None:
         return list(names)

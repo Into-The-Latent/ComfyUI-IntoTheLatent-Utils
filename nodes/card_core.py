@@ -1064,16 +1064,16 @@ def clean_name(text):
     return f"{first}_{dot}{rest}" if _DEVICE.fullmatch(first) else name
 
 
-def card_file_names(pattern, cards, suffix=""):
+def card_file_names(pattern, cards, suffix="", what="file_name"):
     """The file name of every card, with ``suffix`` and ".png" at its end, and notes about the names that occur twice.
 
     A ``[column]`` of the pattern becomes the card's value as ``slug`` writes it, the rest stays as it was typed, without a
     ".png" at its end: that is added. A card whose name comes out empty is called after its number. Two names are the same
-    without regard to case, as on Windows; the later card then gets a number.
+    without regard to case, as on Windows; the later card then gets a number. ``what`` is the input the pattern comes from.
     """
     pattern = pattern or ""
     if len(pattern) > MOST_PATTERN:
-        raise ValueError(f"file_name can have at most {MOST_PATTERN} characters.")
+        raise ValueError(f"{what} can have at most {MOST_PATTERN} characters.")
     pattern = pattern.strip(" \t")
     if pattern.lower().endswith(".png"):
         pattern = pattern[:-len(".png")].strip(" \t")
@@ -1100,17 +1100,20 @@ def card_file_names(pattern, cards, suffix=""):
     return names, notes
 
 
-def folder_name(pattern, deck_name):
-    """The folder the cards are saved to, below ComfyUI's output folder and with "/" between its parts; "" is none."""
+def folder_name(pattern, deck_name, what="save_to"):
+    """The folder the cards are saved to, below ComfyUI's output folder and with "/" between its parts; "" is none.
+
+    ``what`` is the input the pattern comes from, for the sentences.
+    """
     pattern = (pattern or "").strip(" \t")
     if len(pattern) > MOST_PATTERN:
-        raise ValueError(f"save_to can have at most {MOST_PATTERN} characters.")
+        raise ValueError(f"{what} can have at most {MOST_PATTERN} characters.")
     text = pattern.replace("[deck]", slug(deck_name) or "untitled").replace("\\", "/")
     parts = [part.strip(" ") for part in text.rstrip("/").split("/")] if text else []
     cleaned = [clean_name(part) for part in parts]
     is_long = lambda part: len(part) > MOST_FILE_NAME or len(part.encode("utf-8", "surrogatepass")) > MOST_FILE_BYTES
     if len(text) > MOST_SAVE_TO or any(map(is_long, parts)):
-        raise ValueError(f"save_to can have at most {MOST_SAVE_TO} characters, and each folder in it at most {MOST_FILE_NAME} "
+        raise ValueError(f"{what} can have at most {MOST_SAVE_TO} characters, and each folder in it at most {MOST_FILE_NAME} "
                          f"characters and {MOST_FILE_BYTES} bytes. A letter of another script can take 2 to 4 bytes.")
     if text.startswith("/") or re.match(r"[A-Za-z]:", text) or any(part in ("", ".", "..") for part in parts) or "" in cleaned:
         raise ValueError(f"The folder must lie inside ComfyUI's output folder: {text[:_MOST_QUOTED]}")

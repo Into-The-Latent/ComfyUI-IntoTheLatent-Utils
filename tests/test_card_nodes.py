@@ -1,5 +1,6 @@
 # tests/test_card_nodes.py
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -466,3 +467,157 @@ def test_the_folder_and_the_name_count_for_the_fingerprint():
     from nodes.card_nodes import ITLCardComposer as N
     assert N.fingerprint_inputs() == N.fingerprint_inputs(save_to="cards/[deck]", file_name="[id]_[name]")
     assert len({N.fingerprint_inputs(), N.fingerprint_inputs(save_to=""), N.fingerprint_inputs(file_name="[id]")}) == 3
+
+
+# ---------- the print sheet ----------
+SHEET_LAYOUT = {"format": "itl-card-layout", "version": 1, "name": "t", "fields": [],
+                "size": {"width_mm": 63.5, "height_mm": 88.9, "dpi": 100, "bleed_mm": 2.54}}
+
+
+def sheet(n=3, **kw):
+    from nodes.card_nodes import ITLCardPrintSheet
+    args = dict(cards=torch.rand((n, 350, 250, 3)), layout=json.dumps(SHEET_LAYOUT), paper="A4, 210 x 297 mm", paper_width_mm=210.0,
+                paper_height_mm=297.0, margin_mm=5.0, gap_mm=3.0, cut_marks="short marks at the page edge", mark_length_mm=3.0,
+                mark_width_mm=0.25, mark_colour="#000000", backs="no back pages", save_pdf=True, save_pages=False, save_cards=False,
+                file_name="cards/[deck]/print", card_file_name="[id]_[name]")
+    return ITLCardPrintSheet.execute(**{**args, **kw})
+
+
+def printed(out):
+    return json.loads(out.ui["itl_card_print"][0])
+
+
+def my_deck(*cards, name="My Deck"):
+    return json.dumps({"format": "itl-card-deck", "version": 1, "name": name, "cards": cards})
+
+
+THREE = ({"id": "1", "name": "Drake", "copies": "3"}, {"id": "2", "name": "Tide"}, {"id": "3", "name": "Moss"})
+BACK = {"back": torch.zeros((1, 50, 50, 3)), "backs": "a back page after each page"}
+
+
+def files_in(folder):
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+def test_the_print_sheet_is_registered():
+    from nodes.card_nodes import ITLCardPrintSheet
+    schema = ITLCardPrintSheet.define_schema()
+    assert schema.node_id == "ITLCardPrintSheet" and schema.is_output_node and schema.display_name == "ITL Card Print Sheet"
+    assert [i.id for i in schema.inputs] == [
+        "cards", "layout", "deck", "back", "paper", "paper_width_mm", "paper_height_mm", "margin_mm", "gap_mm", "cut_marks", "mark_length_mm",
+        "mark_width_mm", "mark_colour", "backs", "save_pdf", "save_pages", "save_cards", "file_name", "card_file_name"]
+    assert [i.default for i in schema.inputs[4:]] == ["A4, 210 x 297 mm", 210, 297, 5, 3, "short marks at the page edge", 3, 0.25, "#000000",
+                                                      "no back pages", True, False, False, "cards/[deck]/print", "[id]_[name]"]
+    assert [o.display_name for o in schema.outputs] == ["pages"]
+
+
+def test_the_print_sheet_writes_a_pdf(out_dir, temp_dir):
+    out = sheet(10)
+    assert out.result[0].shape == (2, 1169, 827, 3)
+    told = printed(out)
+    assert told["files"] == ["cards/untitled/print.pdf"] and (told["per_page"], told["pages"], told["back_pages"]) == (9, 2, 0)
+    assert (told["folder"], told["landscape"], told["cards"], told["deck_cards"], told["on_sheets"]) == ("cards/untitled", False, 10, None, 10)
+    assert files_in(out_dir) == ["cards/untitled/print.pdf"]
+    assert len(out.ui["images"]) == 2
+    with Image.open(temp_dir / out.ui["images"][0]["subfolder"] / out.ui["images"][0]["filename"]) as im:
+        assert im.height == 800 and out.ui["images"][0]["type"] == "temp"
+
+
+@pytest.mark.parametrize("pdf", [True, False])
+@pytest.mark.parametrize("pages", [True, False])
+@pytest.mark.parametrize("cards", [True, False])
+def test_each_mix_of_the_three_switches(out_dir, pdf, pages, cards):
+    out = sheet(3, deck=my_deck(*THREE), **BACK, save_pdf=pdf, save_pages=pages, save_cards=cards)
+    wanted = (["print.pdf"] * pdf + ["print-01.png", "print-02.png"] * pages
+              + [f"print-cards/{name}.png" for name in ("1_drake", "2_tide", "3_moss", "back")] * cards)
+    told = printed(out)
+    assert sorted(told["files"]) == files_in(out_dir) == sorted(f"cards/my-deck/{name}" for name in wanted)
+    assert (told["pages"], told["back_pages"], told["cards"], told["deck_cards"], told["on_sheets"]) == (2, 1, 3, 3, 5)
+    assert out.result[0].shape[0] == 2 and told["folder"] == ("cards/my-deck" if wanted else "")
+    if pages:
+        with Image.open(out_dir / "cards" / "my-deck" / "print-02.png") as im:
+            assert im.size == (827, 1169) and im.info["dpi"] == pytest.approx((100, 100), abs=0.5)
+
+
+def test_single_cards_with_bleed_with_a_back_and_without_a_deck(out_dir):
+    out = sheet(cards=torch.rand((2, 370, 270, 3)), deck=my_deck({"id": "back"}, {"id": "x"}), **BACK, save_pdf=False, save_cards=True,
+                card_file_name="[id]", file_name="set", gap_mm=1.0)
+    assert files_in(out_dir) == ["set-cards/back.png", "set-cards/back_bleed.png", "set-cards/x_bleed.png"]
+    assert any("twice the bleed" in note for note in printed(out)["notes"])
+    for file in files_in(out_dir):
+        with Image.open(out_dir / file) as im:
+            assert im.size == (270, 370)
+    named = sheet(1, deck=my_deck({"id": "back"}), **BACK, save_pdf=False, save_cards=True, card_file_name="[id].png", file_name="b/s")
+    assert files_in(out_dir / "b") == ["s-cards/back-2.png", "s-cards/back.png"] and "back-2.png" in " ".join(printed(named)["notes"])
+    sheet(2, save_pdf=False, save_cards=True, file_name="n/s")
+    assert files_in(out_dir / "n") == ["s-cards/card-001.png", "s-cards/card-002.png"]
+
+
+def test_a_file_name_without_a_folder_and_ones_that_cannot_be_used(out_dir):
+    assert printed(sheet(1, file_name="print.pdf", save_pages=True))["files"] == ["print.pdf", "print-01.png"]
+    assert files_in(out_dir) == ["print-01.png", "print.pdf"]
+    assert printed(sheet(1, file_name=r"a\[deck]", deck=my_deck({"id": "1"})))["files"] == ["a/my-deck.pdf"]
+    before = files_in(out_dir)
+    for file_name, words in [("../x", "output folder"), ("/x", "output folder"), ("C:/x/y", "output folder"), ("a/../x", "output folder"),
+                             ("//x", "output folder"), ("", "needs a name"), ("a/", "needs a name"), ("a/..", "needs a name"),
+                             ("a/.pdf", "needs a name"), ("a" * 301, "file_name can have at most 300"),
+                             ("a" * 130 + "/x", "The folder in file_name can have at most 200")]:
+        with pytest.raises(ValueError, match=words):
+            sheet(1, file_name=file_name)
+    assert files_in(out_dir) == before
+    sheet(1, file_name="", save_pdf=False)                                                     # nothing is saved, so no name is needed
+
+
+def test_the_sentences_of_the_print_sheet(out_dir):
+    for words, kw in [("another layout", {"cards": torch.rand((1, 360, 260, 3))}), ('wire one into "back"', {"backs": "a back page after each page"}),
+                      ("does not fit", {"paper": "Custom", "paper_width_mm": 10.0, "paper_height_mm": 10.0}),
+                      ("^mark_colour is no colour: write it as #rrggbb", {"mark_colour": "red"}), ("There are no cards", {"cards": torch.rand((0, 350, 250, 3))}),
+                      ("The text wired into deck is no deck: ", {"deck": "{nope"}), ("The text wired into layout is no layout: ", {"layout": "{}"}),
+                      ("nothing to print", {"deck": my_deck(*[{"copies": "0"}] * 3)}), ("29,970 cards on the sheets", {
+                          "cards": torch.rand((30, 350, 250, 3)), "deck": my_deck(*[{"copies": "999"}] * 30)})]:
+        with pytest.raises(ValueError, match=words):
+            sheet(**kw)
+    assert not out_dir.exists()                                                                # all of it before a file is written
+
+
+def test_a_deck_of_another_number_of_cards_is_said(out_dir):
+    deck = my_deck({"id": "1", "copies": "5"}, {"id": "2", "copies": "x"}, {"id": "3"})
+    few = printed(sheet(1, deck=deck))
+    assert "The sheet holds 1 of 3 cards." in few["notes"] and (few["on_sheets"], few["deck_cards"]) == (1, 3)
+    assert "There are 4 pictures in cards, but the deck has 3 cards: each picture is printed once." in printed(sheet(4, deck=deck))["notes"]
+    same = printed(sheet(3, deck=deck))
+    assert same["on_sheets"] == 7 and any(note.startswith('card 2: "x"') for note in same["notes"])
+
+
+def test_numbers_out_of_range_are_held(out_dir):
+    from nodes.card_nodes import ITLCardPrintSheet
+    told = printed(sheet(1, gap_mm=500.0, margin_mm=float("nan"), mark_length_mm=99.0, mark_width_mm=0.0))
+    assert told["per_page"] == 4 and told["landscape"] is False
+    assert ITLCardPrintSheet.validate_inputs(gap_mm=500.0) is True
+
+
+def test_pages_too_big_for_one_batch_are_still_written(out_dir, monkeypatch):
+    import nodes.card_nodes as N
+    monkeypatch.setattr(N, "MAX_GB", 0.02)                                 # two A4 pages at 100 dpi are 23 MB
+    out = sheet(10, save_pages=True)
+    assert out.result[0].shape[0] == 1 and "first page" in " ".join(printed(out)["notes"])
+    data = (out_dir / "cards" / "untitled" / "print.pdf").read_bytes()
+    assert re.findall(rb"/Count\s+(\d+)", data)[-1] == b"2" and len(printed(out)["files"]) == 3
+    monkeypatch.setattr(N, "MAX_GB", 0.01)
+    with pytest.raises(ValueError, match="A page of 827 x 1169 pixels needs 0.0 GB"):
+        sheet(1)
+
+
+def test_a_print_sheet_can_be_stopped(out_dir, monkeypatch):
+    import comfy.model_management
+    asked = []
+
+    def stop_at_the_third():
+        asked.append(1)
+        if len(asked) == 3:
+            raise comfy.model_management.InterruptProcessingException()
+
+    monkeypatch.setattr(comfy.model_management, "throw_exception_if_processing_interrupted", stop_at_the_third)
+    with pytest.raises(comfy.model_management.InterruptProcessingException):
+        sheet(3, save_cards=True)                                          # one page, then the second card
+    assert files_in(out_dir) == ["cards/untitled/print-cards/card-001.png", "cards/untitled/print.pdf"]
