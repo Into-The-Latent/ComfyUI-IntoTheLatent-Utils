@@ -248,6 +248,12 @@ export function deckbuilderOf(composer) {
   return isOfType(source, NODE_ID) ? source : null;
 }
 
+/**
+ * The Deckbuilders that count an ITL Card Composer among those that make their deck (composersBehind): the deck may come through other
+ * nodes than reroutes. They judge their cards by the wires of that Composer, so they hear of its runs.
+ */
+export const deckbuildersOf = (composer) => (composer.graph?.nodes ?? []).filter((n) => isOfType(n, NODE_ID) && composersBehind(n).includes(composer));
+
 /** The Deckbuilders that take their layout from an ITL Card Layout node, nearest first. */
 export const deckbuildersBehind = (layoutNode) => downstreamNodes(layoutNode)
   .filter((n) => isOfType(n, NODE_ID) && upstreamLayoutNode(n) === layoutNode);
@@ -896,10 +902,10 @@ class DeckEditor {
     return [shown, unused, all.length - shown.length];
   }
 
-  /** Another layout, or a change in it: many changes in a row are one drawing. */
+  /** Another layout, a change in it, or a wire that came or went: many changes in a row are one drawing. The cursor stays where it is. */
   redrawSoon() {
     clearTimeout(this.soon);
-    this.soon = setTimeout(() => this.redraw(), 0);
+    this.soon = setTimeout(() => this.keepFocus(() => this.redraw()), 0);
   }
 
   redraw() {
@@ -1059,15 +1065,18 @@ class DeckEditor {
     this.drawFoot();
   }
 
-  refilterSoon() { if (this.filter) setTimeout(() => this.refilter(), 0); }
+  /** Whether a chip or the search leaves cards out of the list. */
+  get isNarrowed() { return Boolean(this.filter || this.search.value.trim()); }
+
+  refilterSoon() { if (this.isNarrowed) setTimeout(() => this.refilter(), 0); }
 
   /**
-   * With a chip on, a card that has been put right leaves the list, but not while someone works on it. The list never moves while the
-   * pointer is pressed or drags a card: the click would land on another card. Nor while a panel or a question is open: it hangs on a
-   * button of the list, and has the focus.
+   * With a chip or a search on, a card that does not belong in the list any more leaves it, but not while someone works on it. The list
+   * never moves while the pointer is pressed or drags a card: the click would land on another card. Nor while a panel or a question is
+   * open: it hangs on a button of the list, and has the focus.
    */
   refilter() {
-    if (!this.filter || this.isPressed || this.dragged || this.isGone || this.panel || isAsking()) return;
+    if (!this.isNarrowed || this.isPressed || this.dragged || this.isGone || this.panel || isAsking()) return;
     if (this.findCards().join() === this.found.join()) return;
     this.keepFocus(() => this.drawList());
     if (this.workedCard()) this.showChosen();

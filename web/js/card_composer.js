@@ -15,7 +15,7 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import { linesAfter } from "./card_core.js";
-import { deckbuilderOf, memory } from "./card_deckbuilder.js";
+import { deckbuilderOf, deckbuildersOf, memory } from "./card_deckbuilder.js";
 import { el, injectStyle } from "./card_ui.js";
 import { flowOf, isRoot } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
@@ -88,7 +88,7 @@ class ReportList {
     this.last = report;
     reports.keep(this.node, { last: this.last, lines: this.lines });
     this.draw();
-    deckbuilderOf(this.node)?._cardTakeReport?.(report, this.node);
+    for (const deckNode of deckbuildersOf(this.node)) deckNode._cardTakeReport?.(report, this.node);
   }
 
   /** The node was built anew by an undo: the report of its last run is still the one that counts. */
