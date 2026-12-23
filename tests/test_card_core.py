@@ -818,6 +818,11 @@ def test_dragging_moves_the_picture_with_the_mouse():
     assert C.drag_place((50, 50, 100), 10, 10, 800, 600, 400, 300) == (50, 50, 100)     # the same shape: nothing to move
 
 
+@pytest.mark.parametrize("case", CASES["drag_place"], ids=lambda case: json.dumps([case["by"], case["sizes"]]))
+def test_dragging_as_in_the_browser(case):
+    assert C.drag_place(tuple(case["place"]), *case["by"], *case["sizes"]) == pytest.approx(tuple(case["to"]))
+
+
 def test_place_columns_are_not_listed():
     lay, cards = _layout("creature-duel"), [{"name": "x", "art_place": "50 35 115", "frame_place": "", "rarity": "rare", "note_place": "x"}]
     shown, unused = C.all_columns(lay, cards)

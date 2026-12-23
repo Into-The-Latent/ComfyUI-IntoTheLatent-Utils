@@ -716,6 +716,14 @@ t("a placing is read and written as in Python", () => {
 
 t("the part of the picture that is shown", () => {
   for (const c of CASES.cover_box) near(C.coverBox(...c.pic, ...c.box, c.place), c.shown);
+  let seed = 11;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;             // the same numbers in every run
+  const upTo = (most) => 1 + Math.floor(random() * most), percent = () => [0, 100, random() * 100][upTo(3) - 1];
+  for (let i = 0; i < 5000; i++) {                                                  // never outside the picture, and never empty
+    const sizes = [upTo(5000), upTo(5000), upTo(2000), upTo(2000)], place = [percent(), percent(), 100 + 2 * percent()];
+    const [left, top, right, bottom] = C.coverBox(...sizes, place);
+    assert.ok(left >= 0 && left < right && right <= sizes[0] && top >= 0 && top < bottom && bottom <= sizes[1], `${sizes} at ${place}: ${[left, top, right, bottom]}`);
+  }
 });
 
 t("a card's placing wins over the field's, and one that cannot be read has a sentence", () => {
@@ -753,6 +761,7 @@ t("dragging moves the picture with the mouse", () => {
   near(C.dragPlace([50, 45, 100], 66.67, 0, 1600, 900, 400, 300), [0, 45, 100], 0.1);
   assert.equal(C.dragPlace([50, 45, 100], 9999, 0, 1600, 900, 400, 300)[0], 0);
   assert.deepEqual(C.dragPlace([50, 50, 100], 10, 10, 800, 600, 400, 300), [50, 50, 100]);
+  for (const c of CASES.drag_place) near(C.dragPlace(c.place, ...c.by, ...c.sizes), c.to, 1e-6);
 });
 
 t("an arrow key moves the picture by percent, on the sides on which it hangs over", () => {

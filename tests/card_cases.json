@@ -92,6 +92,16 @@
     {"pic": [800, 600], "box": [400, 300], "place": [0, 100, 100], "shown": [0, 0, 800, 600]},
     {"pic": [40, 30], "box": [400, 300], "place": [50, 50, 100], "shown": [0, 0, 40, 30]}
   ],
+  "drag_place": [
+    {"place": [50, 45, 100], "by": [0, 41.111111111111], "sizes": [900, 1600, 400, 300], "to": [50, 35, 100]},
+    {"place": [50, 45, 100], "by": [30, -41.111111111111], "sizes": [900, 1600, 400, 300], "to": [50, 55, 100]},
+    {"place": [50, 45, 100], "by": [0, -9999], "sizes": [900, 1600, 400, 300], "to": [50, 100, 100]},
+    {"place": [50, 45, 200], "by": [-66.666666666667, 30], "sizes": [1600, 900, 400, 300], "to": [60, 35, 200]},
+    {"place": [50, 45, 100], "by": [-10, 5], "sizes": [1009, 1000, 100, 100], "to": [50, 45, 100]},
+    {"place": [50, 45, 100], "by": [-0.11, 5], "sizes": [1011, 1000, 100, 100], "to": [60, 45, 100]},
+    {"place": [50, 45, 100], "by": [5, -10], "sizes": [1000, 1009, 100, 100], "to": [50, 45, 100]},
+    {"place": [50, 45, 100], "by": [5, -0.11], "sizes": [1000, 1011, 100, 100], "to": [50, 55, 100]}
+  ],
   "place": [
     {"text": "50 35 115", "place": [50, 35, 115]},
     {"text": " 0  100 ", "place": [0, 100, 100]},
@@ -163,7 +173,9 @@
     {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "picture", "takes": "art_place"}], "card": {"art": "drake", "art_place": "tide"}, "place": [50, 45, 100], "problem": ""},
     {"fields": [{"kind": "picture", "takes": "art_place"}, {"kind": "picture", "takes": "art"}], "card": {"art_place": "tide", "art_place_place": "1 2"}, "place": [1, 2, 100], "problem": ""},
     {"fields": [{"kind": "picture", "takes": "art", "showIf": "art_place"}], "card": {"art_place": "yes"}, "place": [50, 45, 100], "problem": ""},
-    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "text", "takes": "[art_place] of 9"}], "card": {"art_place": "7 8"}, "place": [50, 45, 100], "problem": ""}
+    {"fields": [{"kind": "picture", "takes": "art"}, {"kind": "text", "takes": "[art_place] of 9"}], "card": {"art_place": "7 8"}, "place": [50, 45, 100], "problem": ""},
+    {"fields": [{"kind": "picture", "takes": "a_long_name_of_a_column_a_long_name_of_a_column_a_long_name_of_a_column_"}], "card": {"a_long_name_of_a_column_a_long_name_of_a_column_a_long_name_of_a_column__place": "x"}, "place": [50, 45, 100],
+     "problem": "the placing in \"a_long_name_of_a_column_a_long_name_of_a_column_a_long_name_...\" cannot be read; the layout's placing is used"}
   ],
   "layout_errors": [
     {"field": {"color": "red"}, "words": ["field 2", "\"color\"", "red"]},

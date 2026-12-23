@@ -620,6 +620,23 @@ def test_a_card_places_its_picture():
     assert zoomed.getpixel((95, 95))[0] > 200                                           # the top left quarter of the left square
 
 
+def test_a_picture_is_placed_in_a_box_that_is_not_square():
+    red, green, blue, yellow = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)
+    pic = Image.new("RGB", (400, 400), red)                 # red and green above, blue and yellow below
+    for colour, place in ((green, (200, 0, 400, 200)), (blue, (0, 200, 200, 400)), (yellow, (200, 200, 400, 400))):
+        pic.paste(colour, place)
+    for box, (w, h) in (([0, 0, 1, 0.5], (100, 50)), ([0, 0, 0.5, 1], (50, 100))):
+        lay, wide = tiny([{"kind": "picture", "takes": "art", "box": box}]), w > h
+        for place, corners in {
+            "0 0 100": (red, green, red, green) if wide else (red, red, blue, blue),           # above, or on the left
+            "100 100 100": (blue, yellow, blue, yellow) if wide else (green, green, yellow, yellow),
+            "50 50 100": (red, green, blue, yellow),
+            "100 0 200": (green, green, green, green), "0 100 200": (blue, blue, blue, blue),
+        }.items():
+            img = draw(lay, {"art": "x", "art_place": place}, pictures=D.Pictures(wired={"art": pic}))[0]
+            assert [img.getpixel(at)[:3] for at in ((3, 3), (w - 4, 3), (3, h - 4), (w - 4, h - 4))] == list(corners), (box, place)
+
+
 def test_the_field_gives_the_placing_cards_start_with_and_fill_ignores_it():
     lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "place": "100 50 100"}])
     assert draw(lay, {"art": "x"}, pictures=halves())[0].getpixel((5, 50))[2] > 200
@@ -632,7 +649,8 @@ def test_the_field_gives_the_placing_cards_start_with_and_fill_ignores_it():
 def test_a_placing_that_cannot_be_read_is_reported():
     lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
     _, warnings = draw(lay, {"art": "x", "art_place": "left top"}, pictures=halves())
-    assert [w["kind"] for w in warnings] == ["picture"] and "art_place" in warnings[0]["message"]
+    assert [(w["kind"], w["message"]) for w in warnings] == [
+        ("picture", 'the placing in "art_place" cannot be read; the layout\'s placing is used')]
     fill = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "fit": "fill"}])
     for lay, card in ((fill, {"art": "x", "art_place": "left top"}), (lay, {"art": "x", "art_place": ""}), (lay, {"art": "x", "art_place": "50,35"})):
         assert draw(lay, card, pictures=halves())[1] == []
