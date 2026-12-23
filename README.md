@@ -938,7 +938,7 @@ picture that is missing or cannot be read leaves its box empty and is named in t
 | `\n` in JSON | a new paragraph |
 
 A star only marks words when it stands right next to them: `2 * 3` stays as you typed it, `2*3*4` would set
-the 3 in italics. A line that is italic as a whole stays flavour text when some of its words are bold as well. Bold and
+the 3 in italics. The same holds inside words that are bold and italic: `***Gain 5 * X.***` keeps its star. A line that is italic as a whole stays flavour text when some of its words are bold as well. Bold and
 italic words are set in the italic font file of the layout, at the weight of bold.
 
 A text that is too long gets smaller until it fits its box. When it does not fit at the smallest size the

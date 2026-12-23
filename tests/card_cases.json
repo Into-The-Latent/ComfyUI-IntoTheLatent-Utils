@@ -85,13 +85,15 @@
      "runs": [["bold", "Pay "], ["icon", "3"], ["bold", ":"], ["text", " draw"]]},
     {"text": "*The {ember} never sleeps.*", "flavour": true,
      "runs": [["italic", "The "], ["icon", "ember"], ["italic", " never sleeps."]]},
+    {"text": "***Gain 5 * X.***", "flavour": true, "runs": [["both", "Gain 5 * X."]]},
+    {"text": "***a*** * ***b***", "flavour": false, "runs": [["both", "a"], ["text", " * "], ["both", "b"]]},
     {"text": "{ 3 }{X}", "flavour": false, "runs": [["icon", "3"], ["icon", "X"]]},
     {"text": "a { b {} c { } d", "flavour": false, "runs": [["text", "a { b {} c { } d"]]}
   ],
   "made_up_lines": {
     "bits": ["a", "b c", " ", " ", "*", "*", "**", "**", "***", "{a}", "{*a*}", "{", "}", "2 * 3", "."],
-    "stamps": ["78e2ab51", "d58007b8", "e05f16da", "3e2f9f0e", "3ede8094", "90d69242", "c175bfa7", "cc407d3f", "5e86ca46", "efb1e5d3",
-               "cdd28dd2", "7a792bd9", "920abf17", "c87df11d", "533b4662", "5e7c5561", "17163aa7", "92d78892", "47c8deab", "f5d26abd"]
+    "stamps": ["78e2ab51", "d58007b8", "e05f16da", "3e2f9f0e", "863dc45e", "90d69242", "fe703a41", "cc407d3f", "c254b992", "efb1e5d3",
+               "95ed7881", "7a792bd9", "80fe1430", "c87df11d", "533b4662", "5e7c5561", "ae8cc6b4", "094dc0e8", "160d9b2a", "f5d26abd"]
   },
   "cover_box": [
     {"pic": [1600, 900], "box": [400, 300], "place": [0, 50, 100], "shown": [0, 0, 1200, 900]},

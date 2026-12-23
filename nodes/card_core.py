@@ -95,13 +95,13 @@ _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
 _ANGLE = re.compile(r"(-?\d+(?:\.\d+)?)deg")
 # A mark counts only when a character that is neither a space nor a star stands right inside it, on both sides:
-# "2 * 3 * 4" stays as written. Three stars are bold and italic, with no star between them: else "***a** b **c***"
-# would be one stretch with its inner stars drawn. A mark ends at the first place it can (the "??"), so two marks
+# "2 * 3 * 4" stays as written. Three stars are bold and italic, with no star between them but one that has a blank
+# on each side ("***Gain 5 * X.***"): else "***a** b **c***" would be one stretch with its inner stars drawn. A mark ends at the first place it can (the "??"), so two marks
 # in a paragraph are two marks. Italic words may hold bold ones (it ends at a single star only) and bold words
 # italic ones; what stands in both marks is bold and italic.
 # The classes are written out, with no "\s" and no ".", because those differ between Python and JavaScript.
 _EDGE = r"[^ \t\u00a0*]"
-_BOLD3_SRC = rf"\*\*\*({_EDGE}(?:[^*\n]*?{_EDGE})??)\*\*\*"
+_BOLD3_SRC = rf"\*\*\*({_EDGE}(?:(?:[^*\n]|(?<=[ \t\u00a0])\*(?=[ \t\u00a0]))*?{_EDGE})??)\*\*\*"
 _BOLD_SRC = rf"\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*"
 _ITALIC_SRC = rf"\*({_EDGE}(?:(?:\*\*|[^*\n])*?{_EDGE})??)\*(?!\*)"
 _ICON_SRC = r"\{([^{}]*[^{} \t\u00a0][^{}]*)\}"

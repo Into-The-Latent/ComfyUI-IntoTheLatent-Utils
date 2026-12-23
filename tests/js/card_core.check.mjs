@@ -950,6 +950,13 @@ t("bold and italic go on and come off, as the card draws them", () => {
   ]) assert.deepEqual(C.toggleMarks(text, start, end, mark), { text: after, start: from, end: to }, `${JSON.stringify(text)} ${start} ${end} ${mark}`);
 });
 
+t("marked words that are glued to the chosen ones are written anew with them", () => {
+  // Italic beside italic can be said, so B on "Swift" is not refused: the two share their marks afterwards.
+  assert.deepEqual(C.toggleMarks("***Swift****Haste*", 3, 8, "**"), { text: "*SwiftHaste*", start: 1, end: 6 });
+  assert.deepEqual(C.toggleMarks("***Swift******Haste***", 3, 8, "**"), { text: "*Swift**Haste***", start: 1, end: 6 });
+  assert.deepEqual(C.toggleMarks("**a***b*", 2, 3, "*"), { text: "***a**b*", start: 3, end: 4 });
+});
+
 t("marks that would be read otherwise are not written", () => {
   for (const [text, start, end, mark, why] of [["two* x", 0, 3, "*", "stars"], ["2*3 = 6", 0, 1, "*", "stars"], ["one\n2*3", 0, 5, "*", "stars"],
     ["*The sky.*", 10, 10, "**", "touching"], ["**a**", 0, 0, "*", "touching"], ["*Calm*now", 6, 9, "**", "touching"],       // bold right behind italic
@@ -1002,14 +1009,16 @@ t("a blank typed right behind opening stars goes in front of them", () => {
     ["**Swift**", 2, " **Swift**", 3], ["***two***", 3, " ***two***", 4], ["a*b*", 2, "a *b*", 3], ["**a****", 6, "**a** **", 7],          // words that have a mark
     ["***x***", 3, " ***x***", 4], ["******", 3, " ******", 4], ["******", 4, "** ****", 5], ["*T****he*", 4, "*T ****he*", 5], ["*a*****", 5, "*a *****", 6],
     ["***a* b**", 2, " ***a* b**", 3],                                             // not between the two stars of bold, though one star stands on each side
-    ["****Gain +**2**", 2, " ****Gain +**2**", 3], ["t****odamage.**a**to*b c*", 3, "t ****odamage.**a**to*b c*", 4]]) {      // a pair that is read with marks further on
+    ["****Gain +**2**", 2, " ****Gain +**2**", 3], ["t****odamage.**a**to*b c*", 3, "t ****odamage.**a**to*b c*", 4],        // a pair that is read with marks further on
+    // between the stars of a mark: in front of stars that open, behind stars that close, and between a mark that ends and one that begins
+    ["Deal **3** damage", 6, "Deal  **3** damage", 6], ["Deal **3** damage", 9, "Deal **3**  damage", 11], ["**a**", 1, " **a**", 1], ["**a***b*", 4, "**a** *b*", 6]]) {
     assert.deepEqual(C.typedBlank(text, at, at), { text: after, start: cursor, end: cursor }, `${JSON.stringify(text)} ${at}`);
   }
   assert.deepEqual(C.typedBlank("****", 2, 2, "\u00a0"), { text: "\u00a0****", start: 3, end: 3 });
   assert.deepEqual(C.typedBlank("a**b**", 3, 4), { text: "a ****", start: 4, end: 4 });                // typed over the chosen bold word
   assert.equal(C.typedBlank("a b", 0, 1), null);
   for (const [text, at, blank] of [["*T**he*", 3], ["**Swi****ft**", 7],          // words end there and begin again: a blank is right between them
-    ["a * b", 3], ["2 **", 4], ["**a**", 5], ["**a**", 1], ["*a*", 3], ["***a***", 4], ["**a*", 3], ["{a*", 3], ["", 0], ["*", 1], ["ab", 1],
+    ["a * b", 3], ["2 **", 4], ["**a**", 5], ["*a*", 3], ["***a***", 4], ["**a*", 3], ["{a*", 3], ["", 0], ["*", 1], ["ab", 1], ["**a***b*", 5],
     ["**a****b**", 5], ["**a*** *", 6], ["{****", 3],                              // between two stretches, behind a star of the text, behind an open brace
     ["****", 2, "a"], ["****", 2, ""], ["****", 2, "  "], [`${"a".repeat(C.MOST_SHOWN)}****`, C.MOST_SHOWN + 2]]) {
     assert.equal(C.typedBlank(text, at, at, blank), null, `${JSON.stringify(text.slice(0, 20))} ${at}`);
@@ -1303,6 +1312,14 @@ t("flavour text: the whole line in italic, and back", () => {
   assert.deepEqual(C.toggleFlavour("a\n**\nb", 3), { text: "a\n\nb", start: 2, end: 2 });
   assert.deepEqual(C.toggleFlavour("one\rtwo", 1), { text: "*one*\rtwo", start: 1, end: 4 });
   assert.deepEqual(C.toggleFlavour("*one* *two*", 0), { text: "one two", start: 0, end: 7 });        // italic as a whole: a blank has no style
+  // An icon beside italic words is not in their marks, so the line is no flavour text yet: it becomes one, and a second press takes it back.
+  for (const [line, whole] of [["*The sky remembers.* {ember}", "*The sky remembers. {ember}*"], ["{ember} *Burn* all", "*{ember} Burn all*"], ["*Burn* {ember} *all*", "*Burn {ember} all*"]]) {
+    const once = C.toggleFlavour(line, 3);
+    assert.equal(once.text, whole, line);
+    assert.deepEqual(C.splitParagraphs(once.text).map((p) => p.flavour), [true], line);
+    assert.deepEqual(C.splitParagraphs(C.toggleFlavour(once.text, 3).text).map((p) => p.flavour), [false], line);
+  }
+  assert.deepEqual(C.toggleMarks("{ember} **3**", 0, 13, "**"), { text: "{ember} 3", start: 0, end: 9 });            // for B and I an icon beside the words does not count
 });
 
 t("a list takes marks and icons only in the first part of a row", () => {
@@ -1447,6 +1464,9 @@ t("a long run of blanks inside a text takes no time", () => {
     "toggleMarks, stars, as much as a card shows": () => C.toggleMarks("**a ".repeat(1000), 0, 4000, "**"),
     "toggleFlavour, stars": () => C.toggleFlavour("**a ".repeat(25000), 5),
     "toggleFlavour, blanks, as much as a card shows": () => C.toggleFlavour(run(" ", 3990), 5),
+    // 24 lines of bold words with 3,994 blanks between them, chosen at once: 7.7 s while every blank looked for the words beside it
+    "toggleMarks, rows of blanks inside bold words": () => { const lines = Array(24).fill(`**a${" ".repeat(3994)}b**`).join("\n"); return C.toggleMarks(lines, 0, lines.length, "*"); },
+    "typedBreak, a row of blanks inside bold words": () => C.typedBreak(`**a${" ".repeat(3994)}b**`, 2000, 2000),
     inFirstPart: () => C.inFirstPart(run(" "), 50000, 100001),
     changeFirstPart: () => C.changeFirstPart((text, start, end) => ({ text, start, end }), run(" "), 50000, 50000),
     insertToken: () => C.insertToken(run(" "), 1, 1, "ember"),

@@ -87,7 +87,7 @@ const STOP = new RegExp(`^(#[0-9a-fA-F]+)(?:${SPACE}+(${NUMBER})%)?$`, "u");
 
 // The marks. These patterns are the ones of card_core.py, character for character; the reasons are given there.
 const EDGE = String.raw`[^ \t\u00a0*]`;
-const BOLD3_SRC = String.raw`\*\*\*(${EDGE}(?:[^*\n]*?${EDGE})??)\*\*\*`;
+const BOLD3_SRC = String.raw`\*\*\*(${EDGE}(?:(?:[^*\n]|(?<=[ \t\u00a0])\*(?=[ \t\u00a0]))*?${EDGE})??)\*\*\*`;
 const BOLD_SRC = String.raw`\*\*(${EDGE}(?:[^\n]*?${EDGE})??)\*\*`;
 const ITALIC_SRC = String.raw`\*(${EDGE}(?:(?:\*\*|[^*\n])*?${EDGE})??)\*(?!\*)`;
 const ICON_SRC = String.raw`\{([^{}]*[^{} \t\u00a0][^{}]*)\}`;
@@ -1846,13 +1846,19 @@ function remarked(line, wanted, from, to, isNested) {
   // The run a character is written in: its group, and what is left of its style inside the marks of the group. A blank goes with
   // the words on both of its sides when they are of one run, else it has none.
   const runOf = new Map();
-  groups.forEach(([first, last, shared], g) => {
-    const around = isNested && shared !== FLAG.both ? shared : 0;
-    for (const i of ink) if (i >= first && i <= last) runOf.set(i, `${g} ${STYLES[FLAG[wanted[i]] & ~around]} ${STYLES[around]}`);
-  });
+  let g = 0;
+  for (const i of ink) {
+    while (i > groups[g][1]) g++;
+    const shared = groups[g][2], around = isNested && shared !== FLAG.both ? shared : 0;
+    runOf.set(i, `${g} ${STYLES[FLAG[wanted[i]] & ~around]} ${STYLES[around]}`);
+  }
+  // The ink in front of every drawn character and behind it, found in one pass each: a long row of blanks must not ask again and again.
+  const inFront = [], after = [];
+  for (let n = 0, last; n < drawn.length; n++) { inFront[n] = last; if (isInk(drawn[n])) last = drawn[n]; }
+  for (let n = drawn.length - 1, next; n >= 0; n--) { after[n] = next; if (isInk(drawn[n])) next = drawn[n]; }
   drawn.forEach((i, n) => {
     if (isInk(i)) return;
-    const before = drawn.slice(0, n).findLast(isInk), behind = drawn.slice(n + 1).find(isInk);
+    const before = inFront[n], behind = after[n];
     const [one, two] = [runOf.get(before), runOf.get(behind)];
     runOf.set(i, one !== undefined && one === two ? one : one !== undefined && two !== undefined && one.split(" ")[0] === two.split(" ")[0] ? `${one.split(" ")[0]} plain ${one.split(" ")[2]}` : "");
   });
@@ -1875,12 +1881,12 @@ function remarked(line, wanted, from, to, isNested) {
 
 /**
  * One line with bold or italic switched on or off for its chosen part, or { why } when the reader would draw what is written in
- * another way than it is meant. Every marked stretch that the part touches is written anew with it.
+ * another way than it is meant. Every marked stretch that the part touches is written anew with it, and those that touch these with
+ * nothing between: glued words of one style then share their marks.
  */
 function restyled(line, { styles, stretches }, [start, end], flag, isOn, isAgain = false) {
   const wanted = styles.map((now, i) => (now !== null && i >= start && i < end ? STYLES[isOn ? FLAG[now] | flag : FLAG[now] & ~flag] : now));
-  const touched = stretches.filter(([from, to, , , isInner]) => !isInner && from <= end && to >= start);
-  const from = Math.min(start, ...touched.map(([at]) => at)), to = Math.max(end, ...touched.map(([, at]) => at));
+  const [from, to] = touching(stretches, start, end);
   let isIcon = false;
   for (const isNested of [true, false]) {
     const written = remarked(line, wanted, from, to, isNested), text = line.slice(0, from) + written.text + line.slice(to);
@@ -1921,10 +1927,10 @@ function settled(line, at) {
   return places[0] ?? at;
 }
 
-// What is written anew around a letter at a place: [from, to] of the letter, the marked words that touch it, and those that touch
-// these with nothing between.
-function touching(stretches, at) {
-  let from = at, to = at + 1;
+// What is written anew around a part of a line, or around a letter at a place: [from, to] of the part, the marked words that touch
+// it, and those that touch these with nothing between.
+function touching(stretches, start, end = start + 1) {
+  let from = start, to = end;
   for (let before = -1; before !== to - from;) {
     before = to - from;
     for (const [begin, stop, , , isInner] of stretches) if (!isInner && begin <= to && stop >= from) [from, to] = [Math.min(from, begin), Math.max(to, stop)];
@@ -1964,9 +1970,10 @@ function pressedAt(line, cursor, mark, isAgain = false) {
 
 /**
  * Bold ("**") or italic ("*") for the chosen words, or off when all of them have it; the other one stays as it is, as in Word. A mark
- * never reaches over a line break. With nothing chosen the mark is switched for what is typed next (see pressedAt).
+ * never reaches over a line break. With nothing chosen the mark is switched for what is typed next (see pressedAt). `countsIcons` is
+ * for flavour text: there an icon beside the words must have the mark too, for the line to count as having it.
  */
-export function toggleMarks(text, start, end, mark) {
+export function toggleMarks(text, start, end, mark, countsIcons = false) {
   const refused = (why) => ({ text, start, end, refused: true, why }), chosen = [], flag = flagOf(mark);          // the lines with chosen words
   let from = 0;
   for (const to of [...Array.from(text.matchAll(LINE_BREAK), (m) => m.index), text.length]) {
@@ -1991,7 +1998,8 @@ export function toggleMarks(text, start, end, mark) {
     const ink = Array.from({ length: last - first }, (_, i) => first + i).filter((i) => styled.styles[i] !== null && !isBlank(line[i]));
     return { words: ink.filter((i) => !isIcon(i)).map((i) => styled.styles[i]), all: ink.map((i) => styled.styles[i]) };
   });
-  const hasWords = counted.some(({ words }) => words.length), isThere = counted.every(({ words, all }) => (hasWords ? words : all).every((style) => FLAG[style] & flag));
+  const hasWords = counted.some(({ words }) => words.length) && !countsIcons;
+  const isThere = counted.every(({ words, all }) => (hasWords ? words : all).every((style) => FLAG[style] & flag));
   const pieces = [];                    // of the new text
   let at = 0, length = 0, first = null, last = 0;           // up to where the old text is in them, and how long they are together
   const put = (piece) => { pieces.push(piece); length += piece.length; };
@@ -2009,12 +2017,13 @@ export function toggleMarks(text, start, end, mark) {
 }
 
 /**
- * Flavour text: the line the cursor is in becomes italic as a whole, or loses italic when all of it has it. On a line without words
- * italic is switched for what is typed next, as with the key.
+ * Flavour text: the line the cursor is in becomes italic as a whole, or loses italic when all of it has it, its icons too: an icon
+ * beside italic words is not in their marks, and the line is no flavour text on the card then. On a line without words italic is
+ * switched for what is typed next, as with the key.
  */
 export function toggleFlavour(text, cursor) {
   const [from, to] = lineAt(text, cursor), hasWords = stripChars(text.slice(from, to), NAME_EDGE + "*") !== "";
-  return hasWords ? toggleMarks(text, from, to, MARKS.italic) : toggleMarks(text, cursor, cursor, MARKS.italic);
+  return hasWords ? toggleMarks(text, from, to, MARKS.italic, true) : toggleMarks(text, cursor, cursor, MARKS.italic);
 }
 
 // What is typed into a text box that reads marks. Each of these gives { text, start, end } to write in place of what the browser
@@ -2033,10 +2042,21 @@ export function typedBlank(text, start, end, blank = " ") {
   // The letter that is typed behind the blank must be drawn as a letter typed here now, and all else as it is with that letter.
   // With the blank where it is typed, or else in front of one, two or three of the stars that stand in front of the cursor.
   const now = seen(line, at), inked = (parts) => parts.filter((part) => !isBlank(part)).join("");
-  // A place where a typed letter would put stars on the card that are marks now, as between the two stars that end bold words:
-  // nothing to put right there.
-  const loose = (parts) => parts.filter((part) => part[0] === "*").length;
-  if (loose(now.parts) > loose(drawingParts(line, lineStyles(line).styles))) return null;
+  // Between the stars of a mark a typed letter would put stars on the card that are marks now, and so would the blank. It goes to
+  // the nearest place among those stars where all is drawn as it is: in front of stars that open, behind stars that close.
+  const loose = (parts) => parts.filter((part) => part[0] === "*").length, here = drawingParts(line, lineStyles(line).styles);
+  if (loose(now.parts) > loose(here)) {
+    let left = at, right = at;
+    while (line[left - 1] === "*") left--;
+    while (line[right] === "*") right++;
+    const places = Array.from({ length: right - left + 1 }, (_, i) => left + i).filter((place) => place !== at).sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
+    for (const place of places) {
+      const moved = line.slice(0, place) + blank + line.slice(place);
+      if (inked(drawingParts(moved, lineStyles(moved).styles)) !== inked(here) || iconsOf(moved) !== iconsOf(line)) continue;
+      return { text: text.slice(0, first) + moved + text.slice(last), start: first + place + 1, end: first + place + 1 };
+    }
+    return null;
+  }
   let stars = 0;
   while (stars < MARKS.both.length && line[at - 1 - stars] === "*") stars++;
   for (let over = 0; over <= stars; over++) {

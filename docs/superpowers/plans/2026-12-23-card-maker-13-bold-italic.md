@@ -45,7 +45,7 @@ Copy what you need into your scratch folder; do not change the files there. The 
 All of "Global constraints" in the shared file. For this plan in particular:
 
 - The kinds of a run are `text`, `bold`, `italic`, `both`, `icon`, in these words, in both languages.
-- `***x***` is `both`. Marks inside marked words add theirs. The pattern for three stars takes no star between them.
+- `***x***` is `both`. Marks inside marked words add theirs. The pattern for three stars takes no star between them, but one with a blank on each side (`***Gain 5 * X.***`; Task 6).
 - The patterns of the marks stay the same in both languages, character for character.
 - No font file is added to the pack. No new key in the layout's `fonts`.
 - A card whose text has no three stars and no marks inside marks is drawn exactly as before: every sample card of the pack must come out pixel for pixel the same.
@@ -183,7 +183,7 @@ The rules, as the prototype has them (`block13.js`; its comments say the same):
 - **Nothing chosen (`pressedAt`), one rule:** a letter is typed at the cursor in thought. It gets the style it has there with the key's flag switched. The marked words that touch it, and those that touch these with nothing between (`touching`), are written anew with it by `remarked`. Then the letter is taken out again. Where it stood alone in its marks a pair of stars is left with the cursor in it, and that pair waits for the words; where it shares the marks of the words beside it, the cursor only steps over stars, or the words end in front of it and begin again behind it. A pair that an earlier press left is part of what the letter is read with: so the same key again takes it away, and the other key adds its own. What is written must be read as it is meant (the letter in the new style, all else as it is drawn now with the letter typed), else the press is refused.
 - **The cursor between the stars of a mark (`settled`):** a letter typed there would put stars on the card. The press takes the cursor to stand at the nearest end of those stars where it does not, and of two ends that are equally near at the one inside the marked words. So B at `**a*|*` ends bold behind the word, and does not write stars into the mark.
 - **Why a press is refused** is asked of the line with the letter typed: a pair that waits is read as marks there, so its stars are not taken for stars of the text. `"stars"` only when the text draws stars of its own.
-- **`typedBlank`:** the blank stays where it is typed when a letter behind it is drawn as a letter typed there now; else it goes in front of one, two or three of the stars in front of the cursor. Where a typed letter would put stars on the card that are marks now, the blank is the browser's. (Unchanged.)
+- **`typedBlank`:** the blank stays where it is typed when a letter behind it is drawn as a letter typed there now; else it goes in front of one, two or three of the stars in front of the cursor. Between the stars of a mark, where a typed letter would put stars on the card that are marks now, the blank goes to the nearest place among those stars where all is drawn as it is: in front of stars that open, behind stars that close (Task 6).
 - **`typedBreak`:** worked out with the letter typed in thought, as a press: each side of the break is written anew with `remarked` and keeps its styles; a pair that waits goes. What it would write as the browser does, it leaves to the browser (`null`). With the cursor between the stars of a mark it breaks at the place `settled` gives.
 - **`deletedPair`:** Backspace or Delete with the cursor between stars that a press has written and nothing was typed into is the press that takes them away again: a pair that waits, or the two marks of words that a press has ended in front of the cursor and begun again behind it (`*T*|*he sky*` becomes `*T|he sky*`). Where both keys could, bold goes first. In `*|**` and other rows of stars that no press takes away as a whole, the key is the browser's. (The second half was added after the build, 2026-12-23: the builder found that I in the middle of an italic word and then Backspace left a star on the card, which plan 12 had taken back.)
 - `finishPair` and `MOST_PAIRS` are gone.
@@ -285,6 +285,27 @@ git commit -m "feat(cards): B and I are two switches, a word can be both"
 - [ ] **Step 1: Check without a window,** in both node designs, with typed keys and real clicks, one screenshot per step: the seven steps of the issue. For step 1, 4 and 5 also make the card with a run and look at the picture.
 - [ ] **Step 2: Run everything** (`python -m pytest -q`, the eight `node tests/js/*.check.mjs`, the tests inside ComfyUI).
 - [ ] **Step 3: Push, open the pull request** against `feature/card-maker`: "Card Maker: bold and italic together, as in Word".
+
+---
+
+### Task 6: Fixes from the review
+
+Added on 2026-12-23, after Tasks 1 to 5 were built and reviewed (pull request 40, head `8559387`). The review confirmed the core: the readers of Python and JavaScript agree on 492,242 texts; no text without three stars or marks inside marks changed its style; 64 finished cards are pixel for pixel as before; 750,000 random sequences of keys against a model of Word gave 4 wrong ends, all of one rare kind (below); 660 random sequences typed in the browser gave what the core gives, and Ctrl+Z took every one back. It found two things that were better before this plan, and five small ones. All are in; they were prototyped first (`block13.js` in the prototype folder is the block of the repo again), then put in by the planning session, with their checks.
+
+- [x] **The flavour button counts icons** (`toggleFlavour` calls `toggleMarks` with `countsIcons`). Reason: with `*The sky remembers.* {ember}` the button took the italic away, because for B and I an icon beside words does not count; but that line is no flavour text on the card while the icon stands outside the marks. Now it becomes `*The sky remembers. {ember}*`, and a second press takes it back.
+- [x] **A blank between the stars of a mark** (`typedBlank`, see the rules above). Reason: `Deal *|*3** damage` and a blank gave `Deal * *3** damage`, with stars on the card and the bold lost.
+- [x] **Three stars may hold a star with a blank on each side** (`BOLD3_SRC` in both languages: `(?:[^*\n]|(?<=[ \t\u00a0])\*(?=[ \t\u00a0]))*?` in place of `[^*\n]*?`). Reason: `***Gain 5 * X.***` drew its outer stars, though `**Gain 5 * X.**` is bold with its star. `***2*3***` and `***Deal *3* damage***` stay as they are read now: a star that touches a letter is a mark. The pinned stamps of the made-up lines changed for 8 of 20; both languages give the new ones, and they agree on 100,000 more random lines.
+- [x] **Chosen words: the marked words glued to them are written anew too** (`restyled` uses `touching`, as a press does). Reason: B on "Swift" in `***Swift****Haste*` was refused with the sentence about the space, though the result, italic beside italic, can be said: `*SwiftHaste*`.
+- [x] **A long row of blanks inside marked words** (`remarked` finds the ink beside every blank in one pass). Reason: `**a`, 3,994 blanks, `b**`: a press took 245 to 440 ms, 24 such lines chosen 7.7 s; now 8 ms and 92 ms.
+- [x] **The sentence about a missing italic file** is `the font "<role>" has no italic file, so nothing in it is drawn italic`, in both drawings. Reason: "its regular file is used" was untrue for bold and italic words of a role with a bold file.
+- [x] **Backspace takes back a press that ended marked words at the cursor** (`deletedPair`; it was put in before the review, `8559387`).
+- [x] Checks: the rows of the review's findings in `tests/js/card_core.check.mjs` (flavour with icons, blanks between stars, glued words, the rows of blanks), two cases in `tests/card_cases.json`. In the browser, without a window, in both node designs: the reviewer's `proof.py`, the seven steps of the issue, the steps of issue 12, `extra.py`, `mine1.py` to `mine3.py`: no bad line.
+
+**Known and left, from the review:**
+- I, a word, a blank, I, Backspace right behind an icon can leave stars (`{ember}***J*F***x*`): the blank last inside a pair, and the Backspace that takes that blank away. 4 of 750,000 random sequences.
+- `***2*3***` and `***Deal *3* damage***`, typed by hand, are read with loose stars; the keys never write them.
+- A line that is `***Boss***` alone is flavour text now, with its short line above: it is bold and italic as a whole.
+- Of the 45 rules the reviewer broke, the 5 that no test notices and a person would feel are page code (the draft's font for `both`, the I button, Delete in an empty pair).
 
 ## Out of scope
 

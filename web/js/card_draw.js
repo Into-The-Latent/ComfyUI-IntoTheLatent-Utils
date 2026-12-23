@@ -184,7 +184,7 @@ class Draft {
     node.style.fontFamily = family;
     node.style.fontWeight = w;
     if ((kind === "italic" || kind === "both") && !this.layout.fonts[role]?.italic) {
-      this.warn("font", `the font "${role}" has no italic file, its regular file is used`);
+      this.warn("font", `the font "${role}" has no italic file, so nothing in it is drawn italic`);
     }
     return node;
   }

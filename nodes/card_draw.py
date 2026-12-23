@@ -350,7 +350,7 @@ class _Card:
 
     def check_italic(self, role):
         if not self.fonts.has_italic(role):
-            self.warn("font", f'the font "{role}" has no italic file, its regular file is used')
+            self.warn("font", f'the font "{role}" has no italic file, so nothing in it is drawn italic')
 
     # ----- icons -----
     def number_disc(self, label, d):
