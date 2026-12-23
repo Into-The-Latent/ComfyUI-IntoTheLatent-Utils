@@ -63,6 +63,8 @@ const NAME_KEYS = ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"];         //
 const REFUSED = {
   stars: "The stars in this text would be read as marks, so nothing was changed.",
   touching: "Bold and italic words need a space between them, so nothing was changed.",
+  inside: "A word is bold or italic, never both. Mark the words to change them.",
+  icon: "There is no bold or italic inside the braces of an icon, so nothing was changed.",
   long: "This line has more than 4,000 characters. A card does not show that much, so nothing was changed.",
   list: "A list shows bold, italic and icons only in the first part of a row.",
 };
@@ -1490,6 +1492,20 @@ class DeckEditor {
     this.help(box);
   }
 
+  /**
+   * A blank that is typed right behind the stars which open marked words goes in front of them (typedBlank of the core): inside them
+   * the card would read no mark. "Deal", Ctrl+B and " 3 damage" is typed like that. All other typing is the browser's.
+   */
+  typeBlank(e, box) {
+    if (this.isTyping || e.inputType !== "insertText" || e.isComposing || typeof e.data !== "string" || box.selectionStart !== box.selectionEnd) return;
+    const blank = (text, start) => C.typedBlank(text, start, e.data) ?? { text, start, end: start, refused: true };
+    const at = box.selectionStart, result = box.itlCell.marks === "list" ? C.changeFirstPart(blank, box.value, at, at) : blank(box.value, at);
+    if (result.refused || result.text.length > C.MOST_VALUE) return;
+    e.preventDefault();
+    this.isTyping = true;                                   // what applyToBox writes is typing too, and is not looked at again
+    try { applyToBox(box, result); } finally { this.isTyping = false; }
+  }
+
   /** The same for bold, italic and flavour text, which a cost does not have: it is a row of icons. */
   writeMark(box, change) {
     if (box.itlCell.marks === "icons") this.status.say(NO_MARKS, "warn");
@@ -1810,6 +1826,7 @@ class DeckEditor {
     input.addEventListener("change", keepStep);
     if (marks) {                          // a text box that is one only for its line break has none, and no helpers
       input.itlCell = { card, name, marks };
+      if (marks !== "icons") input.addEventListener("beforeinput", (e) => this.typeBlank(e, input));
       input.addEventListener("focus", () => { this.lastBox = input; this.help(input); });
       input.addEventListener("click", () => this.help(input));
       input.addEventListener("keyup", () => { if (this.helper?.names) this.help(input); });

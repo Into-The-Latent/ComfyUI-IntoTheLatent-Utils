@@ -1530,9 +1530,15 @@ export function cellKind(layout, column) {
 
 /**
  * Where marks and icons are read in the text of a column: in all of it ("text"), in the first part of each row ("list"), icons alone
- * ("icons", a cost), or nowhere (null). It follows the same field as cellKind.
+ * ("icons", a cost), or nowhere (null). It follows the same field as cellKind. A list that puts its rows together by a pattern,
+ * `[attack] | [kind] | [damage]`, reads them only in the columns that stand in the first part.
  */
-export const cellMarks = (layout, column) => ({ textblock: "text", list: "list", icons: "icons" })[fieldOf(layout, column)?.kind] ?? null;
+export function cellMarks(layout, column) {
+  const field = fieldOf(layout, column), marks = { textblock: "text", list: "list", icons: "icons" }[field?.kind] ?? null;
+  if (marks !== "list") return marks;
+  const takes = own(field, "takes") || "", at = takes.indexOf(`[${column}]`);
+  return at >= 0 && takes.slice(0, at).split(LINE_BREAK).at(-1).includes("|") ? null : "list";
+}
 
 /** The values a column has a colour for in the layout. */
 export const choices = (layout, column) => [...new Set(mapsOf(layout, column).flatMap((map) => Object.keys(map)))];
@@ -1647,7 +1653,8 @@ export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => o
 // ---------- writing marks into a text ----------
 // What the buttons and the list of the Deckbuilder do to a text. Those that change one give { text, start, end }: the new text
 // and what is selected in it afterwards. One that cannot do what was meant changes nothing and gives `refused: true`,
-// and `why`: "stars", "touching" (bold right beside italic), "long" or "list".
+// and `why`: "stars", "touching" (bold right beside italic), "inside" (the cursor in words of the other style), "icon" (in the
+// braces of one), "long" or "list".
 export const OFFERED_NUMBERS = ["0", "1", "2", "3", "4", "5", "X"];       // any other number can be typed
 const MARKS = { plain: "", bold: "**", italic: "*" };
 const LINE_BREAK = /\r\n|\r|\n/g;
@@ -1733,32 +1740,84 @@ function restyled(line, { styles, stretches }, [start, end], style) {
   }
   text += line.slice(to);
   if (drawing(text, lineStyles(text).styles) !== drawing(line, wanted)) return { why: whyNot(line) };
-  return iconsOf(text) === iconsOf(line) ? { text, start: first, end: last } : { why: "stars" };          // letters must not become an icon
+  return iconsOf(text) === iconsOf(line) ? { text, start: first, end: last } : { why: "icon" };           // letters must not become an icon
 }
 
+const TYPED_NEXT = "x";                 // stands for a word that is typed next: a letter that no mark and no icon is made of
+const MOST_PAIRS = 4;                   // places in front of the cursor that are tried as the beginning of a pair
+
 /**
- * One line after a press with nothing chosen, as { text, at } with the new place of the cursor, or { why }. An empty pair of marks
- * around the cursor goes; at the inner end of words that have the mark the cursor steps out behind its stars, or in front of them;
- * else the pair is written and the cursor stands between.
+ * One line after a press with nothing chosen, as { text, at } with the new place of the cursor, or { why }. The press turns the mark
+ * on for what is typed next, or off, as in every editor. What it writes is read again with a letter typed at the cursor: that letter
+ * must be drawn as meant and every other character as before. Blanks stay outside the marks, where the reader wants them.
+ *
+ * 1. A pair that an earlier press has written ends behind the cursor: it is finished, with the blanks at its ends put outside; an
+ *    empty one goes.
+ * 2. The cursor stands at an end of words that have the mark: it steps over their stars, out of them or into them, and nothing is
+ *    written. Between two such stretches they become one again.
+ * 3. Inside words that have the mark, they end in front of the cursor and begin again behind it.
+ * 4. Inside words of the other style nothing is done: a word is bold or italic, never both.
+ * 5. Else the pair is written, and the cursor stands between.
  */
 function pressedAt(line, at, mark) {
-  const { styles, stretches } = lineStyles(line), size = mark.length, isStar = (i) => line[i] === "*";
-  const isKept = (text, wanted) => drawing(text, lineStyles(text).styles) === drawing(text, wanted) && iconsOf(text) === iconsOf(line);
-  let first = at, last = at;            // of the stars around the cursor
-  while (isStar(first - 1)) first--;
-  while (isStar(last)) last++;
-  if (at - first === size && last - at === size && !styles.slice(first, last).includes(null)) {
-    const text = line.slice(0, first) + line.slice(last);
-    return isKept(text, styles.toSpliced(first, 2 * size)) ? { text, at: first } : { why: whyNot(line) };
+  if (openBrace(line, at) >= 0) return { why: "icon" };
+  const { styles, stretches } = lineStyles(line), size = mark.length, style = mark === MARKS.bold ? "bold" : "italic";
+  const isStar = (i) => line[i] === "*", isDrawn = (from, to) => !styles.slice(from, to).includes(null);
+  const isDrawnAs = (text, wanted) => drawing(text, lineStyles(text).styles) === drawing(text, wanted) && iconsOf(text) === iconsOf(line);
+  const refused = () => ({ why: whyNot(line) });
+  // `stars` written in at two places of the line, with the cursor between them and `typed` as the style of what is typed there.
+  // Until a letter is typed, such stars can be read in another way (`****Costs (**Swift**)`): what counts is the line with the letter.
+  const write = (first, second, stars, typed) => {
+    const n = stars.length, to = at + n, none = Array(n).fill(null);
+    const text = line.slice(0, first) + stars + line.slice(first, second) + stars + line.slice(second);
+    const wanted = [...styles.slice(0, first), ...none, ...styles.slice(first, second), ...none, ...styles.slice(second)].toSpliced(to, 0, typed);
+    return isDrawnAs(text.slice(0, to) + TYPED_NEXT + text.slice(to), wanted) ? { text, at: to } : refused();
+  };
+
+  // 1. The stars that close the pair stand right behind the cursor, and the ones that open it are the nearest that fit. Until the
+  // pair is finished, its stars can be read together with marks further on (`**Costs **(**Swift**)`, `**Costs **(*or more*)`), so
+  // what is compared with is the line without the pair: all of that must be drawn as it would be then, the words in the pair with the
+  // mark, and no star that is a mark now may be drawn afterwards.
+  const end = at + size, isLoose = (i) => isStar(i) && styles[i] !== null, behind = line.slice(end), blanks = (count) => Array(count).fill("plain");
+  for (let open = at - size, tried = 0; line.slice(at, end) === mark && open >= 0 && tried < MOST_PAIRS; open--) {
+    if (line.slice(open, open + size) !== mark || styles[open] === null) continue;         // the first star of a pair is never read as a mark
+    tried++;
+    const inner = line.slice(open + size, at), words = stripChars(inner, NAME_EDGE), lead = words ? inner.indexOf(words[0]) : inner.length;
+    if (isLoose(open - 1) || isLoose(end)) continue;        // a star more on an outer side: these are other stars than a pair (`***two ***`)
+    const before = line.slice(0, open), stars = words ? mark : "", from = open + size + lead, none = Array(stars.length).fill(null);
+    const text = before + inner.slice(0, lead) + stars + words + stars + inner.slice(lead + words.length) + behind, read = lineStyles(text).styles;
+    const around = (first, inside, then) => [...first, ...blanks(lead), ...none, ...inside, ...none, ...blanks(inner.length - lead - words.length), ...then];
+    const outer = lineStyles(before + behind).styles, wanted = around(outer.slice(0, open), lineStyles(words).styles.map((now) => now && style), outer.slice(open));
+    const was = around(styles.slice(0, open), styles.slice(from, from + words.length), styles.slice(end));
+    const keepsMarks = read.every((now, i) => now === null || text[i] !== "*" || was[i] !== null);
+    // An empty pair whose stars are all drawn is read as it stands: then nothing else may be drawn in another way without it.
+    if (!words && isDrawn(at, end) && drawing(text, read) !== drawing(text, was)) continue;
+    if (drawing(text, read) === drawing(text, wanted) && keepsMarks && iconsOf(text) === iconsOf(line)) return { text, at: text.length - behind.length };
   }
-  for (const [from, to, kind, stars] of stretches) {
-    if (MARKS[kind] !== mark) continue;
+
+  const mine = stretches.filter(([, , kind]) => MARKS[kind] === mark);       // 2
+  const ended = mine.find(([, to]) => to === at), begun = mine.find(([from]) => from === at);
+  if (ended && begun) {
+    const from = at - ended[3], to = at + begun[3], text = line.slice(0, from) + line.slice(to);
+    if (isDrawnAs(text, [...styles.slice(0, from), ...styles.slice(to)])) return { text, at: from };
+  }
+  for (const [from, to, , stars] of mine) {
     if (at >= to - stars && at < to) return { text: line, at: to };
     if (at > from && at <= from + stars) return { text: line, at: from };
+    if (at === to) return { text: line, at: to - stars };
+    if (at === from) return { text: line, at: from + stars };
   }
-  const text = line.slice(0, at) + mark + mark + line.slice(at), pair = lineStyles(text).styles.slice(at, at + 2 * size);
-  // The new stars are drawn as stars, or, inside words that have the mark, they end these and begin them again. All else is as before.
-  return isKept(text, styles.toSpliced(at, 0, ...pair)) ? { text, at: at + size } : { why: whyNot(line) };
+
+  const typed = lineStyles(line.slice(0, at) + TYPED_NEXT + line.slice(at)).styles[at];
+  if (!isDrawnAs(line.slice(0, at) + TYPED_NEXT + line.slice(at), styles.toSpliced(at, 0, typed))) return refused();          // the cursor stands in stars
+  if (typed === "plain") return write(at, at, mark, style);                   // 5
+  if (typed !== style) return { why: "inside" };                              // 4
+  const [, , , stars] = mine.find(([from, to]) => from < at && at < to) ?? [];                                              // 3
+  if (!stars) return refused();
+  let first = at, second = at;          // the blanks around the cursor stay between the two halves
+  while (isBlank(line[first - 1])) first--;
+  while (isBlank(line[second])) second++;
+  return write(first, second, "*".repeat(stars), "plain");
 }
 
 /**
@@ -1805,8 +1864,40 @@ export function toggleMarks(text, start, end, mark) {
   return { text: pieces.join(""), start: first, end: last };
 }
 
-/** Flavour text: the line the cursor is in becomes italic as a whole, or plain when it is. */
-export const toggleFlavour = (text, cursor) => toggleMarks(text, ...lineAt(text, cursor), MARKS.italic);
+/**
+ * Flavour text: the line the cursor is in becomes italic as a whole, or plain when it is. On a line without words italic is on for
+ * what is typed next, and off with the next press, as with the key.
+ */
+export function toggleFlavour(text, cursor) {
+  const [from, to] = lineAt(text, cursor), hasWords = stripChars(text.slice(from, to), NAME_EDGE + "*") !== "";
+  return hasWords ? toggleMarks(text, from, to, MARKS.italic) : toggleMarks(text, cursor, cursor, MARKS.italic);
+}
+
+/**
+ * A blank that is typed right behind the stars that open marked words would stand inside the marks, and the reader takes no mark
+ * that a blank follows: it belongs in front of the stars. Gives the text with the blank there and the cursor where it was, behind
+ * the stars, as { text, start, end }; or null when the blank can be typed as it is. The stars are those of words that have a mark,
+ * or of a pair that a press has written and that is still empty.
+ */
+export function typedBlank(text, cursor, blank = " ") {
+  const [first, last] = lineAt(text, cursor), line = text.slice(first, last), at = cursor - first;
+  if (blank.length !== 1 || !isBlank(blank) || line[at - 1] !== "*" || isTooLong(line) || openBrace(line, at) >= 0) return null;
+  const { styles, stretches } = lineStyles(line), run = (from, step) => { let count = 0; while (line[from + count * step] === "*") count++; return count; };
+  // An empty pair: one or two stars, and as many behind the cursor, however they are read just now. Beside it there can be the marks
+  // of other words, but no star that is drawn. Stars that end italic words and begin them again look the same and are drawn in italic
+  // until a word stands between them: there a blank is right as it is typed.
+  const front = run(at - 1, -1), back = run(at, 1), pair = Math.min(front, back, MARKS.bold.length);
+  const isPair = [...styles.slice(at - front, at - pair), ...styles.slice(at + pair, at + back)].every((now) => now === null)
+    && styles.slice(at - pair, at).every((now) => now === "plain" || now === null);
+  for (const stars of [isPair ? pair : 0, stretches.find(([from, , , size]) => from + size === at)?.[3] ?? 0]) {
+    const from = at - stars, moved = line.slice(0, from) + blank + line.slice(from);
+    // Nothing else may be drawn in another way by it.
+    if (stars && drawing(moved, lineStyles(moved).styles) === drawing(moved, styles.toSpliced(from, 0, "plain")) && iconsOf(moved) === iconsOf(line)) {
+      return { text: text.slice(0, first) + moved + text.slice(last), start: cursor + 1, end: cursor + 1 };
+    }
+  }
+  return null;
+}
 
 /** Whether a chosen stretch stays in the first part of each row it touches, up to the row's first `|`: a list reads marks and icons only there. */
 export function inFirstPart(text, start, end) {
@@ -1826,11 +1917,13 @@ export function changeFirstPart(change, text, start, end) {
 
 /**
  * Write an icon or a number, `{name}`, over the selection. An icon that is there is one thing: a selection takes all of it, a cursor goes
- * behind it. A cursor behind an open brace finishes that one, as the list of names does.
+ * behind it. A cursor behind an open brace finishes that one, as the list of names does, when what was typed since the brace is a
+ * part of the name: no other typed letter is taken away.
  */
 export function insertToken(text, start, end, name) {
   const touched = tokensIn(text).filter((icon) => icon.from < end && icon.to > start);
-  if (start === end && !touched.length && openBrace(text, start) >= 0) return applySuggestion(text, start, name);
+  const open = start === end && !touched.length ? openBrace(text, start) : -1;
+  if (open >= 0 && name.toLowerCase().includes(stripChars(text.slice(open + 1, start), NAME_EDGE).toLowerCase())) return applySuggestion(text, start, name);
   let from = start, to = end;
   for (const icon of touched) {
     [from, to] = start === end ? [icon.to, icon.to] : [Math.min(from, icon.from), Math.max(to, icon.to)];

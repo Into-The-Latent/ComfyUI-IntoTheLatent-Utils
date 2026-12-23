@@ -657,8 +657,10 @@ A card's text is written with marks. You do not have to know them: buttons and l
   pointer or the cursor is in the card. A list takes bold, italic and icons only in the first part of a row, before the first `|`. A one-line
   field, such as a name, and a cost have no bold or italic.
 - **B** and **I** make the marked words bold or italic, and plain again when you press once more. With nothing marked they turn bold or
-  italic on for what you type next, and off again. **Ctrl+B** and **Ctrl+I** do the same. A word is bold or italic, not both: I on
-  bold words makes them italic. Bold and italic words need a space between them.
+  italic on for what you type next. Press again where these words end, and you type plain words again; without that press, a space in front of
+  the closing stars keeps the card from reading them. At an end of bold words, B goes on with them. **Ctrl+B** and **Ctrl+I** do the same.
+  A word is bold or italic, not both: I on marked bold words makes them italic, and with the cursor inside bold words it does nothing. Bold
+  and italic words need a space between them.
 - **The icons** beside them write an icon at the cursor, and so do the numbers **1**, **2**, **3** and **X**. They are the pictures of the deck's
   [icons folder](#pictures-from-folders) and the samples of the pack. With more than ten, **more** opens all of them with a search.
 - **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line. In a list it is
