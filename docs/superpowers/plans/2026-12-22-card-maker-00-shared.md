@@ -446,15 +446,68 @@ def reread(known: list[dict], found: list[dict]) -> dict    # {"new": [...], "ch
 def find_picture(files: list[dict], value: str) -> dict | None
 def match_by_name(cards, column: str, files: list[dict], name_column: str) -> tuple[list[dict], dict]
 def picture_sources(layout: dict, cards: list[dict]) -> list[str]  # the picture columns, then "icons" when needed
-def safe_subpath(base: str, subfolder: str, name: str) -> str      # raises when it leaves base
+def safe_subpath(base: str, subfolder: str, name: str = "") -> str # raises when it leaves base or the place has another form
 MOST_PICTURES = 2000                                               # of one folder of a deck
 def is_picture_subfolder(text) -> bool                             # exactly itl_cards/<a>/<b>, each of A-Z a-z 0-9 _ -
-def slug(text) -> str                                              # public from plan 05 on, with the rules of plan 06
-# read_deck checks deck["pictures"] from plan 05 on (see that plan, "Brought in line", decision 1)
-# nodes/card_draw.py: def folders_of(deck: dict, input_dir: str) -> dict     # for Pictures(folders=...)
-# web/js/card_pictures.js: pickFolder() -> { folder, files, handle } | null, rememberFolder(key, handle),
-#   rereadFolder(key) -> { folder, files } | "ask", pickFiles, uploadPictures, pictureUrl, deckPictures, pictureSubfolder
+def is_picture_name(name) -> bool                                  # a file name the pack copies and shows
+def stem(name: str) -> str                                         # without its ending
+def slug(text) -> str                                              # public; see "what plan 05 settled" for its rule
+# read_deck checks deck["pictures"] (plan 05, "Brought in line", decision 1); a part's "folder" may be "" (single pictures)
+# nodes/card_draw.py: folders_of(deck, input_dir) -> dict for Pictures(folders=...); class PictureProblem(ValueError):
+#   Pictures.get and Pictures.icon raise it for a listed file that is missing or cannot be read. Every caller catches it.
+# nodes/card_nodes.py: _pictures_on_disk(deck), used by the fingerprints of the Deckbuilder and the Composer
 ```
+```js
+// web/js/card_core.js, beside the twins: naturalCompare(a, b) (the order as a compare function), quoted(text),
+//   pictureSubfolder(deckName, part, folderName, salt = ""), artColumns(layout), nameColumn(layout), namesTwice(files),
+//   addSingles(files, entries), withMissing(read, missing), afterUploads(files, read, entries, failed)
+// web/js/card_pictures.js: pickFolder() -> { folder, files, handle } | null, pickFiles(), rememberFolder(key, handle),
+//   rereadFolder(key) -> { folder, files } | "ask", isSameFolder(key, handle), missingCopies(files, subfolder),
+//   uploadPictures(files, subfolder, onProgress), partOf(deck, column), fileUrl(part, file) -> address | null,
+//   pictureUrl(part, name), deckPictures(deck) -> { url(column, name), iconUrl(name) }
+// DeckEditor (web/js/card_deckbuilder.js): isReading and reading(run) (one read at a time), chooseFolder, readAgain, addPictures,
+//   pictureOf(card, column) -> address | null, copyOf(part, file) -> "asked" | "there" | "missing" | "gone", pictureCell, cardThumb,
+//   openPicker(card, name, anchor), openPanel(anchor, content, width), noteMissing(img), showAgain(); a cell that shows more
+//   than its value sets input.itlShow
+// web/js/card_ui.js: an importer's and an exporter's said is a function, called after the import or export
+```
+
+**What the build and the two reviews of plan 05 settled** (merged 2026-12-23):
+
+- **Where the copies go.** A picked folder is copied into `input/itl_cards/<a>/<b>`, each part 1 to 80 of `A-Z a-z 0-9 _ -`.
+  `<a>` is the deck's name, cleaned; `<b>` is the column and the folder's name, cleaned, and always ends in a hash of
+  both, so no two folders of a deck share a place. Another folder that takes the place of one before gets a salt, so it
+  never writes over the old copies. Every place and every file name is checked before a request is sent or a file is
+  opened, in the page and in Python. Two reviews could not get a file read or written anywhere else.
+- **A deck's `pictures` is checked by `read_deck`** in both languages: at most 20 parts, 2,000 files a part, file names
+  without `/`, `\`, `..` or control characters. A deck that fails is refused with a sentence.
+- **The order of names is the one a file manager shows,** the same in both languages: lower case, runs of digits by their
+  value, everything else by code point, a digit run counting as `0`. Never `localeCompare`.
+- **`slug`:** NFKD; the accents U+0300 to U+036F go, and so do the marks of symbols and the variation selectors
+  (U+20D0 to U+20FF, U+FE00 to U+FE0F, U+E0100 to U+E01EF); lower case; `ß` becomes `ss`; NFC; every run of characters
+  that are not letters, digits or marks becomes `-`. The marks of other scripts stay. Plan 06 uses it for file names.
+- **Match by name** gives each card a rank for each file and takes the highest: the same name first (the id before the
+  name), then a file that holds the card's keys as whole words (more keys, a name key, a picture not used yet, fewer
+  other words), then a name that holds the file's name. A file that is another card's exact name is left to that card.
+  The rule was run as a prototype against 38 cases before it was built; the cases are the shared list `match`.
+  **A rule that decides between candidates is written as a prototype with hostile cases before it goes into a plan.**
+- **A re-read never deletes a file.** A list keeps a picture that is gone from the folder; another folder starts the list
+  anew and leaves the old copies on disk.
+- **Missing copies** (a deck opened on another PC) are found by a `HEAD` question to `/view`, one per file and read, and
+  made again by ⟳ or "Choose folder…". What is in neither the folder nor `input` is named.
+- **An import that brings only cards keeps the folders** (a sheet, a plain list, "Read from JSON").
+- **No file of a deck's folder stops a run.** Any error while it is opened is a warning in the report, and the card is
+  made without it. A sample of the pack that cannot be read still raises.
+- **A changed picture file makes its cards again:** both nodes add the state on disk of the deck's files to their
+  fingerprint, because ComfyUI does not hand a wired deck to the Composer's.
+- **The picker:** at most 60 pictures at a time, lazy `<img>` elements, Enter takes the first picture shown and nothing
+  when none is, a held key does nothing.
+- **Known and left:** two decks of one name in two nodes share a place. Without the browser's folder dialog another
+  folder of the same name cannot be told from the same folder. `x.png` and `X.png` become one file on Windows. A card
+  whose title equals another card's name gets that card's picture. No automated test covers the page code that reads,
+  copies and asks (`chooseFolder`, `bringIn`, `missingCopies`, `isSameFolder`, `noteMissing`); it is checked in the
+  browser. ⟳ with 2,000 listed files takes about 6 s. The system's real folder dialog, a real Firefox and the ComfyUI
+  desktop app were never driven.
 
 ### Plan 11
 ```python

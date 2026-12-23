@@ -699,3 +699,23 @@ Reason: the set of missing copies was only cleared for files that were uploaded.
 - [ ] **G3: A comment on pull request 36** with what this task changed, the test output, the speed of matching, and what was left. No new pull request, no merge.
 
 **Known and left:** without the browser's folder dialog, another folder of the same name cannot be told from the same folder. A card whose title equals another card's name gets that card's picture. `1`, `01` and `001` are the same number only for a file whose whole name is a number. No automated test covers `missingCopies`, `isSameFolder`, `noteMissing`, `chooseFolder` and `bringIn`; they are checked in the browser. ⟳ with 2,000 listed files asks 2,000 questions and takes about 6 s.
+
+---
+
+### Task 8: Where plan 05 ended (done)
+
+Written on 2026-12-23, for the record. Nothing here is left to do.
+
+- **Tasks 1 to 5** were built in four commits (`7f03f88` to `46aeddc`), **Task 6** in eight (`bbc1c52` to `86a4549`), **Task 7** in seven (`537ca7f` to `c55aa94`).
+- **Two reviews.** Neither could make the page or Python read or write outside `itl_cards/<a>/<b>`. The first found the matching by name and the places of the copies wrong; the second found the matching still wrong for file names with numbers or other words. Both times the rule in this plan was wrong, not the build.
+- **The third rule for matching** (Task 7, Part A) was run as a prototype against 38 cases before it was written down. After the build, the repo's `match_by_name` and the prototype gave the same cells on 40,000 random decks and folders (my run) and on 80,000 (the builder's); Python and JavaScript agreed on the same 80,000.
+- **Changed by me after the builder's rounds,** in `ed6c9bc` and `ae1bea8`:
+  - The folder's part of a place always ends in a hash of the column and the folder's name, and another folder of the same name for the same column gets a place of its own.
+  - Enter in the picker's search does nothing when no picture is found. (E3 of Task 6 let it empty the cell.)
+  - `slug` also takes out the marks that only say how a sign looks (variation selectors, the marks of symbols): a card called "❤️ Ace" found `ace.png` no more.
+  - For single pictures the line about missing copies names "Add single pictures…", not ⟳.
+- **Checked at the end:** `python -m pytest -q` 753 passed, 8 skipped; all eight `tests/js/*.check.mjs` pass (card_core 63); 25 passed inside ComfyUI. The `slug` twins agree on 30,000 random texts with marks, selectors and emoji.
+- **Speed:** matching 5,000 cards with 2,000 files takes under half a second in the browser (2.4 s before Task 7, 7.3 s before Task 6).
+- **In the browser:** every check ran without a window, with the folder dialog replaced by real folders of the browser's own file system.
+- **Not checked by anyone:** the system's real folder dialog, a real Firefox, the ComfyUI desktop app.
+- What the later plans need from this one is in the shared file, under "Plan 05".
