@@ -601,3 +601,62 @@ def test_no_kind_of_damaged_file_stops_the_run(tmp_path, monkeypatch):
     (tmp_path / "samples" / "art" / "bad.png").write_bytes(b"")
     with pytest.raises(MemoryError):
         draw(lay, {"art": "bad"}, pictures=D.Pictures(samples_dir=str(tmp_path / "samples")))
+
+
+# ---------- the placing of a picture ----------
+def halves():
+    pic = Image.new("RGB", (200, 100), (255, 0, 0))
+    pic.paste((0, 0, 255), (100, 0, 200, 100))                      # left half red, right half blue
+    return D.Pictures(wired={"art": pic})
+
+
+def test_a_card_places_its_picture():
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
+    left = draw(lay, {"art": "x", "art_place": "0 50 100"}, pictures=halves())[0]
+    assert left.getpixel((5, 50))[0] > 200 and left.getpixel((95, 50))[0] > 200          # the left square: all red
+    right = draw(lay, {"art": "x", "art_place": "100 50 100"}, pictures=halves())[0]
+    assert right.getpixel((5, 50))[2] > 200 and right.getpixel((95, 50))[2] > 200
+    zoomed = draw(lay, {"art": "x", "art_place": "0 0 200"}, pictures=halves())[0]
+    assert zoomed.getpixel((95, 95))[0] > 200                                           # the top left quarter of the left square
+
+
+def test_the_field_gives_the_placing_cards_start_with_and_fill_ignores_it():
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "place": "100 50 100"}])
+    assert draw(lay, {"art": "x"}, pictures=halves())[0].getpixel((5, 50))[2] > 200
+    assert draw(lay, {"art": "x", "art_place": "0 50 100"}, pictures=halves())[0].getpixel((5, 50))[0] > 200
+    fill = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "fit": "fill", "place": "100 50 300"}])
+    img = draw(fill, {"art": "x", "art_place": "100 50 300"}, pictures=halves())[0]
+    assert img.getpixel((5, 50))[0] > 200 and img.getpixel((95, 50))[2] > 200
+
+
+def test_a_placing_that_cannot_be_read_is_reported():
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
+    _, warnings = draw(lay, {"art": "x", "art_place": "left top"}, pictures=halves())
+    assert [w["kind"] for w in warnings] == ["picture"] and "art_place" in warnings[0]["message"]
+    fill = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1], "fit": "fill"}])
+    for lay, card in ((fill, {"art": "x", "art_place": "left top"}), (lay, {"art": "x", "art_place": ""}), (lay, {"art": "x", "art_place": "50,35"})):
+        assert draw(lay, card, pictures=halves())[1] == []
+
+
+def test_without_a_placing_a_picture_is_cut_where_it_always_was():
+    grey = Image.linear_gradient("L").resize((90, 230))
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 1]}])
+    wanted = grey.convert("RGBA").resize((100, 100), Image.LANCZOS, box=(0, 140 * 0.45, 90, 140 * 0.45 + 90))
+    img = draw(lay, {"art": "x"}, pictures=D.Pictures(wired={"art": grey}))[0]
+    assert img.tobytes() == wanted.tobytes()
+    assert draw(lay, {"art": "x", "art_place": "50 45 100"}, pictures=D.Pictures(wired={"art": grey}))[0].tobytes() == wanted.tobytes()
+
+
+def test_a_picture_of_one_pixel_can_be_zoomed_into_a_corner():
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 1, 0.3]}])
+    for size in ((1, 1), (1, 500), (500, 1), (333, 77)):
+        for place in ("0 0 300", "100 100 300", "33 67 173"):
+            img, warnings = draw(lay, {"art": "x", "art_place": place}, pictures=D.Pictures(wired={"art": Image.new("RGB", size, "#ff0000")}))
+            assert warnings == [] and img.getpixel((0, 0)) == img.getpixel((99, 29)) == (255, 0, 0, 255)            # no empty strip
+
+
+def test_two_fields_and_a_turned_one_use_the_cards_placing():
+    lay = tiny([{"kind": "picture", "takes": "art", "box": [0, 0, 0.5, 0.5]},
+                {"kind": "picture", "takes": "art", "box": [0.5, 0.5, 0.5, 0.5], "rotate": 90, "place": "0 0 100"}])
+    img = draw(lay, {"art": "x", "art_place": "100 50 100"}, pictures=halves())[0]
+    assert img.getpixel((3, 25))[2] > 200 and img.getpixel((75, 53))[2] > 200 and img.getpixel((75, 96))[2] > 200
