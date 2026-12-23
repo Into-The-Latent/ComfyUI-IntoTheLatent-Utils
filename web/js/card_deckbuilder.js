@@ -225,7 +225,7 @@ function sourceOf(node, inputName) {
   return (found && graph.getNodeById(found.origin_id)) ?? null;
 }
 
-export const isOfType = (node, id) => node?.type === id || node?.comfyClass === id;
+const isOfType = (node, id) => node?.type === id || node?.comfyClass === id;
 
 /** The ITL Card Layout node wired into `layout`, or null. */
 export function upstreamLayoutNode(node) {
@@ -257,9 +257,8 @@ function sourceOfType(node, inputName, id) {
 /** The Deckbuilder wired into "deck" of an ITL Card Composer or an ITL Card Print Sheet, also through reroutes, or null. */
 export const deckbuilderOf = (node) => sourceOfType(node, "deck", NODE_ID);
 
-/** The nodes wired into an ITL Card Print Sheet, also through reroutes: { layoutNode, deckNode, composer }, each of them or null. */
-export const sheetSources = (node) => ({ layoutNode: sourceOfType(node, "layout", LAYOUT_ID), deckNode: deckbuilderOf(node),
-  composer: sourceOfType(node, "cards", COMPOSER_ID) });
+/** The Layout and the Composer wired into an ITL Card Print Sheet, also through reroutes: { layoutNode, composer }, each of them or null. */
+export const sheetSources = (node) => ({ layoutNode: sourceOfType(node, "layout", LAYOUT_ID), composer: sourceOfType(node, "cards", COMPOSER_ID) });
 
 /**
  * The Deckbuilders that count an ITL Card Composer among those that make their deck (composersBehind): the deck may come through other
