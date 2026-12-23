@@ -9,6 +9,8 @@
  * Above the list stand the folders the deck takes its pictures from (web/js/card_pictures.js); a picture column is a picker
  * of the pictures in its folder. "Place" on a card moves and zooms its picture in the box of the layout; the placing is kept in
  * a column of the card that the list does not show (placeColumn in web/js/card_core.js).
+ * Buttons over a text box write the marks for bold, italic, icons and numbers into it; what they make of a text is worked out in
+ * web/js/card_core.js ("writing marks into a text").
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -53,6 +55,9 @@ const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], Arrow
 const SLIDER_KEYS = ["PageUp", "PageDown", "Home", "End"];      // the arrows move the picture
 const NO_PICTURE = "This card has no picture the page can show. Choose one first.";
 const MOST_TILES = 60;                  // pictures shown at a time to choose from: each is the whole file, there is no small one
+const ROW_ICONS = 10;                   // of the buttons over a text box; "more" has the others
+const ROW_NUMBERS = ["1", "2", "3", "X"];
+const REFUSED = "The stars in this text would be read as marks, so nothing was changed.";
 
 const FONT = `-apple-system,"Segoe UI",Roboto,sans-serif`;
 injectStyle("itl-card-deck-style", `
@@ -100,6 +105,16 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-cell[data-kind=long]{flex:1 1 100%}
   .itl-card-deck-name{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:#9a9;margin:0 0 3px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
+  .itl-card-deck-head{display:flex;align-items:center;gap:3px 8px;margin:0 0 3px}
+  .itl-card-deck-head .itl-card-deck-name{margin:0;min-width:0}
+  .itl-card-deck-write{display:flex;flex-wrap:wrap;align-items:center;gap:3px;min-width:0}
+  .itl-card-deck-write .itl-card-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:24px;height:22px;padding:0 4px;
+    border-radius:5px;font-size:12px;line-height:1}
+  .itl-card-deck-write .itl-card-btn:hover{border-color:#e0a030}
+  .itl-card-deck-write .line{width:1px;height:16px;margin:0 3px;background:#555}
+  .itl-card-deck-write .itl-card-deck-thumb{width:16px;height:16px;background:none;pointer-events:none}
+  .itl-card-deck-disc{flex:none;box-sizing:border-box;min-width:16px;max-width:60px;height:16px;padding:0 3px;border-radius:8px;overflow:hidden;background:#d9ccb0;
+    color:#2a1d10;font:700 10.5px/16px ${FONT};text-align:center;pointer-events:none}
   .itl-card-deck-acts{flex:none;display:flex;gap:4px;align-items:flex-start}
   .itl-card-deck-acts .itl-card-btn{padding:3px 6px}
   .itl-card-deck table{border-collapse:separate;border-spacing:0;min-width:100%}
@@ -290,6 +305,29 @@ function thumb(url, title = "", cls = "") {
   return box;
 }
 
+// ---------- writing into a text box ----------
+/**
+ * Write the result of a text function into the text box that has the focus, as if it had been typed: its `input` event goes out, and
+ * its own undo takes the change back. Only document.execCommand does that; a value that is set is not in that undo.
+ */
+function applyToBox(box, { text, start, end }) {
+  if (box.value !== text) {
+    const { from, to, text: piece } = C.changedPart(box.value, text);
+    box.setSelectionRange(from, to);
+    try { document.execCommand(piece ? "insertText" : "delete", false, piece); } catch { /* a browser that has it no more */ }
+    if (box.value !== text) {
+      box.setRangeText?.(text, 0, box.value.length, "end");
+      if (box.value !== text) box.value = text;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+  box.setSelectionRange(start, end);
+}
+
+/** `{name}` in a tooltip or a list. */
+const inBraces = (name) => `{${C.quoted(name)}}`;
+const disc = (words) => el("span", "itl-card-deck-disc", words);
+
 // "a.png, b.png, c.png and 4 more"
 const firstThree = (texts) => texts.slice(0, 3).join(", ") + (texts.length > 3 ? ` and ${texts.length - 3} more` : "");
 
@@ -325,7 +363,8 @@ function readSheet(text) {
 class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
-      foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false });
+      foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
+      known: null, lastBox: null });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -490,6 +529,10 @@ class DeckEditor {
     this.fromJson = this.button("Read from JSON", "Take the cards of the node wired into json_in", () => this.readJson());
     this.tools.append(views, this.search, this.fromJson, el("span", "itl-card-hint itl-card-deck-help", "{ember} icon   {3} number   **bold**   *italic*"));
 
+    this.shared = el("div", "itl-card-deck-tools");         // in table view: one row of buttons for all text boxes
+    this.sharedRow = this.writingRow(() => (this.lastBox && this.list.contains(this.lastBox) ? this.lastBox : null));
+    this.shared.append(this.sharedRow, el("span", "itl-card-hint", "acts on the text box you clicked last"));
+
     this.main = el("div", "itl-card-deck-main");
     this.side = el("div", "itl-card-deck-side");
     this.pic = el("div");
@@ -514,7 +557,7 @@ class DeckEditor {
     this.add.style.flex = "2";
     this.make = this.button("\u25b6 Make this card", "Runs only the ITL Card Composer, for the chosen card", () => this.makeChosen());
     this.actions.append(this.add, this.make);
-    this.inner.append(this.folders, this.tools, this.main, this.foot, this.actions);
+    this.inner.append(this.folders, this.tools, this.shared, this.main, this.foot, this.actions);
   }
 
   button(text, title, run) {
@@ -534,9 +577,10 @@ class DeckEditor {
     if ((box && box.style.overflowY === "auto" && canScroll(box)) || canScroll(this.list)) e.stopPropagation();
   }
 
-  // Delete and Backspace: a text field keeps them. Anywhere else in the node ComfyUI would remove it, with all its cards.
+  // The keys of the writing helpers come first. Delete and Backspace: a text field keeps them. Anywhere else in the node ComfyUI would remove it, with all its cards.
   key(e) {
     const at = document.activeElement;
+    if (this.writingKey(e, at)) { claimKey(e); return; }
     if (!["Delete", "Backspace"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || isTextField(at)) return;
     if (!isAsking() && !this.panel && !this.root.contains(at) && !this.root.matches(":hover")) return;
     claimKey(e);
@@ -727,6 +771,8 @@ class DeckEditor {
     this.look = look;
     for (const [view, button] of Object.entries(this.viewButtons)) button.classList.toggle("on", view === this.view);
     this.main.classList.toggle("table", this.view === "table");
+    this.shared.style.display = this.view === "table" && this.cards.length ? "" : "none";
+    this.sharedRow.itlShow();
     this.drawMadeWith();
     const jsonLink = this.node.inputs?.find((i) => i.name === "json_in")?.link ?? null;
     if (jsonLink !== this.jsonLink) [this.jsonLink, this.jsonIn] = [jsonLink, ""];             // what came through another wire
@@ -860,6 +906,8 @@ class DeckEditor {
   showAgain() {
     for (const block of this.blocks.values()) for (const box of block.querySelectorAll(".itl-card-deck-thumb")) box.itlShows = null;
     this.foldersLook = "";
+    this.known = null;                                      // the icons in the buttons too
+    this.sharedRow.itlShow();
     this.showCells();
     this.drawDraft();
     this.showSample();
@@ -1099,35 +1147,47 @@ class DeckEditor {
   }
 
   openPicker(card, name, anchor) {
-    const all = this.choicesOf(name), now = deckPictures(this.deck).url(name, C.strip(C.cellText(card, name)));
+    const now = deckPictures(this.deck).url(name, C.strip(C.cellText(card, name)));
+    this.openTiles(anchor, this.choicesOf(name), {
+      placeholder: "Search the pictures", noMatch: "No picture has these words in its name.", empty: "There are no pictures yet. Choose a folder above.",
+      none: "(no picture)", isOn: (value, url) => (value ? url === now : !C.strip(C.cellText(card, name))),
+      take: (value) => {
+        if (value !== C.cellText(card, name) && this.cards.includes(card) && this.hasRoomFor(card, name)) this.edit(() => C.setCell(card, name, value));
+        if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      },
+    });
+  }
+
+  /**
+   * A pop-over with pictures to choose from, [{ value, url }], and a search over their names. With `none` the first tile stands for no
+   * picture and has these words. `take(value)` is called when the pop-over is closed.
+   */
+  openTiles(anchor, all, { placeholder, noMatch, empty = "", none = null, isOn = () => false, cls = "", take }) {
     const box = el("div"), search = el("input"), tiles = el("div", "itl-card-deck-tiles"), count = el("div", "itl-card-hint");
     const tile = (value, url, words) => {
       const b = el("button", "itl-card-deck-tile", null, value);
-      b.classList.toggle("on", value ? url === now : !C.strip(C.cellText(card, name)));
-      b.append(thumb(url), el("span", "words", words));
-      b.addEventListener("click", () => {
-        this.panel?.close();
-        if (value !== C.cellText(card, name) && this.cards.includes(card) && this.hasRoomFor(card, name)) this.edit(() => C.setCell(card, name, value));
-        if (anchor.isConnected) anchor.focus({ preventScroll: true });
-      });
+      b.classList.toggle("on", isOn(value, url));
+      b.append(thumb(url, "", cls), el("span", "words", words));
+      b.addEventListener("click", () => { this.panel?.close(); take(value); });
       return b;
     };
+    const first = none === null ? [] : [tile("", null, none)];
     const show = () => {
       const wanted = C.strip(search.value).toLowerCase(), found = all.filter(({ value }) => value.toLowerCase().includes(wanted));
       const shown = found.slice(0, MOST_TILES);
-      tiles.replaceChildren(tile("", null, "(no picture)"), ...shown.map(({ value, url }) => tile(value, url, C.quoted(value))));
+      tiles.replaceChildren(...first, ...shown.map(({ value, url }) => tile(value, url, C.quoted(value))));
       tiles.scrollTop = 0;
       count.textContent = found.length > shown.length ? `${shown.length} of ${found.length} shown. Type to find the others.`
-        : found.length ? "" : all.length ? "No picture has these words in its name." : "There are no pictures yet. Choose a folder above.";
+        : found.length ? "" : all.length ? noMatch : empty;
     };
-    search.placeholder = "Search the pictures";
+    search.placeholder = placeholder;
     search.style.marginTop = 0;
     search.addEventListener("input", show);
     search.addEventListener("keydown", (e) => {             // the first picture that is shown; with none, nothing happens
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();                                   // the cell gets the focus, and the same key would press it
       if (e.repeat) return;                                 // the key that opened the picker is still held
-      tiles.children[1]?.click();                           // never "(no picture)": a typing mistake must not empty the cell
+      tiles.children[first.length]?.click();                // never "(no picture)": a typing mistake must not empty the cell
     });
     box.dataset.captureWheel = "true";  // see the list of the cards
     tiles.tabIndex = -1;
@@ -1308,6 +1368,115 @@ class DeckEditor {
     else this.status.say(`All ${taking.length} cards now place their picture like this one.`, "ok");
   }
 
+  // ----- writing helpers -----
+  /** The icons a text can name, [{ name, url }]. It is the same list until the deck's folder has changed. */
+  get icons() {
+    const files = partOf(this.deck, "icons")?.files ?? null;
+    if (this.known?.files !== files) {
+      const { iconUrl } = deckPictures(this.deck);
+      this.known = { files, icons: C.iconNames(files).map((name) => ({ name, url: iconUrl(name) })) };
+    }
+    return this.known.icons;
+  }
+
+  /** A button that writes. It is for the mouse alone: the Tab key goes from text box to text box, and there are keys for the same. */
+  writeButton(content, title, run) {
+    const b = el("button", "itl-card-btn", null, title);
+    b.tabIndex = -1;
+    b.append(content);
+    b.itlRun = run;
+    return b;
+  }
+
+  markButton(content, title, mark) {
+    return this.writeButton(content, title, (box) => this.write(box, (text, start, end) => C.toggleMarks(text, start, end, mark)));
+  }
+
+  tokenButton(name, content) {
+    return this.writeButton(content, inBraces(name), (box) => this.write(box, (text, start, end) => C.insertToken(text, start, end, name)));
+  }
+
+  iconButton({ name, url }) { return this.tokenButton(name, thumb(url, "", "icon")); }
+
+  /** Let the buttons in `root` act on the text box that `boxNow` gives. They never take the focus from it, so they act when they are pressed. */
+  runButtons(root, boxNow) {
+    root.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const b = e.button === 0 ? e.target.closest("button") : null;
+      if (!b) return;
+      const box = boxNow();
+      if (box) b.itlRun(box, b);
+      else this.status.say("Click into a text box first; the buttons act on that one.", "warn");
+    });
+  }
+
+  /** The buttons over a text box. `itlShow` puts other icons into them when the deck has others. */
+  writingRow(boxNow) {
+    const row = el("div", "itl-card-deck-write"), line = () => el("span", "line");
+    let shown = null;
+    row.itlShow = () => {
+      const { icons } = this;
+      if (icons === shown) return;
+      shown = icons;
+      row.replaceChildren(
+        this.markButton(el("b", "", "B"), "Bold (Ctrl+B). Mark the words first, or click and type between the stars.", "**"),
+        this.markButton(el("i", "", "I"), "Italic (Ctrl+I). Mark the words first, or click and type between the stars.", "*"), line(),
+        ...icons.slice(0, ROW_ICONS).map((icon) => this.iconButton(icon)),
+        ...(icons.length > ROW_ICONS ? [this.writeButton("more", `All ${icons.length} icons`, (box, b) => this.openIcons(box, b))] : []),
+        ...ROW_NUMBERS.map((name) => this.tokenButton(name, disc(name))), line(),
+        this.writeButton(el("i", "", "\"\u2026\""), "Flavour text: the whole line in italic", (box) => this.write(box, C.toggleFlavour)));
+    };
+    row.itlShow();
+    this.runButtons(row, boxNow);
+    return row;
+  }
+
+  /** All icons, with a search. The search has the focus while it is open; the text box gets it back with its cursor. */
+  openIcons(box, anchor) {
+    const chosen = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
+    this.openTiles(anchor, this.icons.map(({ name, url }) => ({ value: name, url })), {
+      placeholder: "Search the icons", noMatch: "No icon has these words in its name.", cls: "icon",
+      take: (name) => {
+        if (!this.list.contains(box)) return;
+        if (chosen) {
+          box.focus({ preventScroll: true });
+          box.setSelectionRange(...chosen);
+        }
+        this.write(box, (text, start, end) => C.insertToken(text, start, end, name));
+      },
+    });
+  }
+
+  /**
+   * Change the text of a box by a text function, `change(text, start, end)`. In the box that has the focus it is typing. Any other box
+   * gets it at the end of its text as one change of the deck, and then the focus.
+   */
+  write(box, change) {
+    const { card, name } = box.itlCell, { value } = box, isTyping = document.activeElement === box;
+    const result = isTyping ? change(value, box.selectionStart, box.selectionEnd) : change(value, value.length, value.length);
+    if (result.refused) { this.status.say(REFUSED, "warn"); return; }
+    if (result.text.length > C.MOST_VALUE) { this.status.say(`A text can have at most ${C.MOST_VALUE} characters.`, "warn"); return; }
+    if (result.text !== value && !this.hasRoomFor(card, name)) return;
+    this.status.say("");
+    if (!isTyping) {
+      if (result.text !== value) {
+        this.node._cardChosen = this.cards.indexOf(card);
+        this.edit(() => C.setCell(card, name, result.text));
+      }
+      box.focus({ preventScroll: true });
+    }
+    applyToBox(box, result);
+  }
+
+  /** Whether a key press is one of the writing helpers: Ctrl+B and Ctrl+I in a text box. A held key is taken too, and does nothing. */
+  writingKey(e, box) {
+    if (!box?.itlCell || !this.list.contains(box) || e.isComposing) return false;
+    const mark = { b: "**", i: "*" }[e.key.toLowerCase()];
+    if (!mark || box.itlCell.kind !== "long" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+    if (!e.repeat) this.write(box, (text, start, end) => C.toggleMarks(text, start, end, mark));
+    return true;
+  }
+
   // ----- the list -----
   drawFoot() {
     const [, unused, noRoom] = this.columnsOf(this.cards), lines = [];
@@ -1483,7 +1652,21 @@ class DeckEditor {
     });
     // The cell is left after a change: a step of undo of its own, or ComfyUI puts it into one with what is clicked next.
     input.addEventListener("change", keepStep);
+    if (kind === "long" || kind === "icons") {
+      input.itlCell = { card, name, kind };
+      input.addEventListener("focus", () => { this.lastBox = input; });
+    }
     return input;
+  }
+
+  /** What stands over a cell of a card: the name of its column, and over a text box the buttons that write into it. */
+  cellHead({ name, kind }, input) {
+    const words = el("div", "itl-card-deck-name", name, name);
+    if (kind !== "long") return words;
+    const head = el("div", "itl-card-deck-head"), row = this.writingRow(() => input);
+    input.itlShow = row.itlShow;
+    head.append(words, row);
+    return head;
   }
 
   acts(card) {
@@ -1534,7 +1717,7 @@ class DeckEditor {
       const cell = el("div", "itl-card-deck-cell"), column = this.cellColumn(card, c);
       cell.dataset.kind = column.kind;
       const input = this.cellInput(card, column);
-      cell.append(el("div", "itl-card-deck-name", column.name, column.name), input);
+      cell.append(this.cellHead(column, input), input);
       block.itlCells.push({ column: c, kind: column.kind, input });
       return cell;
     }));
