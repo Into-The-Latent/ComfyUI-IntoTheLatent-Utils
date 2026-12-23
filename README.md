@@ -988,6 +988,73 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
 `colorBy` and `fillBy` pick a colour by a column: `{"col": "team", "map": {"Fire": "#9b2c1f", "Sea": "#1c3f6e"}}`.
 A fill is a colour or `linear-gradient(160deg, #f3b26a, #a8341c 80%)`.
 
+### ITL Card Print Sheet
+
+It puts finished cards on pages for your printer, with cut marks and backs, and saves them as a PDF or as pictures. It needs nothing
+after it: a run writes the files.
+
+```
+ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► ITL Card Composer ──cards──► ITL Card Print Sheet
+       │                             │                             ▲                          ▲   ▲   ▲
+       ├───────────layout────────────┼─────────────────────────────┘                          │   │   │
+       └───────────layout────────────┼────────────────────────────────────────────────────────┘   │   │
+                                     └────────────────deck (optional, for copies)─────────────────┘   │
+                                                       Load Image ──back (optional)───────────────────┘
+```
+
+`layout` is needed because a picture has only pixels: the layout says how large a card is in millimetres. The node shows a sketch of
+every page, with the cards as numbered boxes, and what a run will write. "Make the print sheet" runs only this node and what it needs; ComfyUI's
+own Run makes it together with the rest of the workflow. Afterwards the node lists the files, and a click opens one.
+
+**Print at 100 %.** Printer dialogs like to choose "fit to page"; the cards then come out too small. At 100 % a poker card measures
+63.5 x 88.9 mm.
+
+| Input | What it does |
+|---|---|
+| `cards` | The cards from the Composer, at cut size or with bleed. |
+| `layout` | The same layout the Composer has. |
+| `deck` (optional) | From the Deckbuilder. Gives the copies and the names of single cards. |
+| `back` (optional) | One picture for the back of all cards: from Load Image, or from a second Composer with a layout for the back. It is scaled to cover the card and cut around its middle. |
+| `paper` | `A4, 210 x 297 mm`, `US Letter, 8.5 x 11 in`, `A3, 297 x 420 mm`, or `Custom` with `paper_width_mm` and `paper_height_mm`. The page is turned when it holds more cards that way. |
+| `margin_mm` | The edge your printer cannot print. |
+| `gap_mm` | The space between two cards; `0` puts them edge to edge. Cards with bleed need twice the bleed, so a smaller gap is raised to that. |
+| `cut_marks` | See below. `mark_length_mm`, `mark_width_mm` and `mark_colour` hold for all of them. |
+| `backs` | `no back pages`, or `a back page after each page`. |
+| `save_pdf`, `save_pages`, `save_cards` | What is saved, in any mix. |
+| `file_name` | Folder and name of the files inside ComfyUI's `output` folder. `[deck]` is the name of the deck. |
+| `card_file_name` | The name of a single card, as `file_name` of the Composer. Used with `save_cards`. |
+
+The output `pages` has the pages as pictures, for whoever wants to do more with them. Nothing has to be wired to it. When the pages
+together are too large for the memory, it holds only the first; the files are complete all the same.
+
+**Cut marks.** No mark is ever drawn on a card.
+
+| Kind | For |
+|---|---|
+| `short marks at the page edge` | Scissors or a cutter: a short line outside the cards for every cut. They end where the printer cannot print any more; when there is little room they come out shorter, and the node says so. |
+| `a cross at every card corner` | Cutting card by card. |
+| `lines across the page` | A ruler and a knife: thin lines from edge to edge, seen in the gaps and the margins. |
+| `none` | |
+
+**Backs.** Every page of cards is followed by a page with the backs, mirrored left to right, so that front and back meet. Print on both
+sides and turn the paper over its **long** side when the page stands upright, and over its **short** side when it lies across; the node
+says which one it is. A home printer can be off by a millimetre between front and back. Make the cards `with bleed` in the
+Composer, and that does not show.
+
+**What is saved,** by default into `output/cards/<name of the deck>`:
+
+- `save_pdf`: `print.pdf`, every page in its true size.
+- `save_pages`: `print-01.png`, `print-02.png` and so on, at the DPI of the cards.
+- `save_cards`: the folder `print-cards` with every card as its own picture, each once, and `back.png` once when a back is wired. That
+  is what a print shop or a game simulator asks for. For a print shop, make the cards `with bleed`.
+
+Files of the same name are overwritten, other files in the folders are left alone. A PDF that is open in another program may not let itself be
+overwritten; the run then stops and says so. Very long PDFs take long to write: up to 100 pages it hardly shows, several hundred
+pages take many minutes. Print such a deck in parts, or save a picture per page.
+
+**Copies.** Give the deck a column `copies` (the Deckbuilder takes it in with a sheet or a JSON file) and wire `deck`: a card with `3` is
+on the pages three times, one with `0` not at all, and an empty cell is one. Copies multiply cards on pages, not files.
+
 ## Credits & License
 
 Licensed under **GPL-3.0** — see [LICENSE](LICENSE).
