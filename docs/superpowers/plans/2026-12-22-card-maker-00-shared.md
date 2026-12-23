@@ -561,14 +561,56 @@ def place_columns(layout: dict, cards: list[dict]) -> list[str]    # the "<pictu
 
 ### Plan 12
 ```js
-export function toggleMarks(text, start, end, mark)   // -> { text, start, end }
-export function insertToken(text, start, end, name)   // -> { text, start, end }
+// web/js/card_core.js. Those that change a text give { text, start, end }. One that cannot do what was meant changes nothing and
+// gives refused: true with why: "stars" | "touching" | "inside" | "icon" | "long" | "list".
+export function toggleMarks(text, start, end, mark)   // "**" or "*"; with nothing chosen: on or off for what is typed next
+export function toggleFlavour(text, cursor)
+export function insertToken(text, start, end, name)
 export function removeLastToken(text)                 // -> text
 export function suggestTokens(text, cursor, names)    // -> { from, names } or null
-export function applySuggestion(text, cursor, name)   // -> { text, start, end }
-export function costParts(text, names)                // -> [{ kind: "icon" | "number" | "unknown", name }]
-export function toggleFlavour(text, cursor)           // -> { text, start, end }
+export function applySuggestion(text, cursor, name)
+export function costParts(text, find)                 // -> [{ kind: "icon" | "number" | "unknown", name }]; find(name) -> the name as kept, or null
+export function lineStyles(line)                      // -> { styles, stretches }: the reader with places
+export function cellMarks(layout, column)             // -> "text" | "list" | "icons" | null: where the card reads marks in a column
+export function inFirstPart(text, start, end)         // of a list
+export function changeFirstPart(change, text, start, end)   // one of these functions, held to the first part of a row
+// While typing. Each gives { text, start, end } to write in place of the key, or null when the key is the browser's:
+export function typedBlank(text, start, end, blank = " ")
+export function typedBreak(text, start, end, typed = "\n")  // "\n", or "|" in a list
+export function deletedPair(text, start, end)
+// DeckEditor (web/js/card_deckbuilder.js): an entry of this.columns has `marks` beside `kind`; a text box whose text is read for
+//   marks has box.itlCell = { card, name, marks }; write(box, change) writes into a box as typing does and gives it the focus;
+//   writeMark(box, change) is the same for bold, italic and flavour text; typing(e, box) is the `beforeinput` listener;
+//   cellHead(block, card, column, input); block.itlHeads = [{ head, input, row }], with row null until buildRows(block);
+//   fill() and growAll() end in holdLines().
 ```
+
+**What the build and the three reviews of plan 12 settled** (merged 2026-12-23):
+
+- **The helpers act only where the card reads marks.** `cellMarks` says where: a text block everywhere, a list in the first part of
+  a row (and, with a pattern, only for the columns in front of its first `|`), a cost for icons alone, every other box nowhere.
+- **Everything a helper writes is read again by the card's reader** (`lineStyles`, which reads as `parseRuns` does). A press that
+  would be drawn in another way than it is meant changes nothing and says why. A word is plain, bold or italic, never two of them.
+- **With nothing chosen, B and I are on and off for what is typed next,** judged with a letter typed at the cursor. The rules are in
+  plan 12, Tasks 6 to 8: a pair that waits for its words is finished (`finishPair`); at an end of marked words the cursor steps over
+  their stars; inside them they end and begin again; the other key ends them and begins its own.
+- **Blanks stay outside the marks,** because the reader takes no mark with a blank on its inner side. That is why the page asks the
+  core before the browser types a blank, a line break, a `|` in a list, or deletes in an empty pair (`beforeinput`).
+- **No mark reaches over a line break, or behind the first `|` of a row of a list.**
+- **One way to write into a text box:** `applyToBox` with `document.execCommand`, so that the box's own undo takes the change back; a
+  box without the focus gets it first. One press is one step of undo.
+- **Ctrl+B and Ctrl+I never leave a text field of the node.**
+- **A line of more than 4,000 characters is not touched** by a helper: the pattern for marks is slow there.
+- **What is built for every card costs time at every change.** The rows of buttons are built when the pointer or the focus first
+  comes to a card. With 2,000 built cards a change that is not typing took 1.8 s before the helpers and takes 2.1 s with them.
+- **A rule about what is typed is run before it is built:** as sequences of keys (a press, words, a press, words, with a blank
+  first and last, with Enter), at every place of the cursor of realistic texts, judged by `parseRuns`. The rule of this plan was
+  wrong three times in ways that only such a run showed. The check "a press, typed words, a press, typed words" in
+  `tests/js/card_core.check.mjs` is that run; a new key that is typed goes into its `type`.
+- **Known and left:** the lists at the ends of Tasks 6, 7 and 8 of plan 12. In short: a pair that nothing is typed into stays as
+  stars until the key is pressed again; a blank typed last inside a pair needs a key after it; a keyboard that composes and a
+  pasted text are the browser's; texts with three stars or with marks inside marks, which the buttons never write, are served
+  less well; no check in the repo runs the page code; a real Firefox was not driven.
 
 ### Plan 06
 ```python

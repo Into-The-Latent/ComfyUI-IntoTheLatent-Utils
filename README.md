@@ -634,7 +634,7 @@ line. Wire `deck` into the ITL Card Composer.
 - **Delete and Backspace** never remove the node while you work in it: in a text they delete letters, and on a list of
   values they choose "(none)". To remove the node, click its title first, or use its menu.
 
-How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-is-written). A picture column is a picker, see
+[Buttons](#bold-italic-icons-and-costs) write bold, italic and icons into a text, and a cost is clicked together. A picture column is a picker, see
 [Pictures from folders](#pictures-from-folders), and [Place](#place-a-picture-in-its-box) moves its picture in the box.
 
 | Input | What it does |
@@ -646,6 +646,47 @@ How `{ember}`, `{3}`, `**bold**` and `*italic*` work is told [below](#how-text-i
 |---|---|
 | `deck` | The deck as JSON, for the ITL Card Composer. |
 | `count` | The number of cards. |
+
+#### Bold, italic, icons and costs
+
+A card's text is written with marks. You do not have to know them: buttons and lists write them for you.
+
+![The buttons over a text box, and the palette of a cost](assets/CardMaker-writing.jpg)
+
+- **The buttons** stand over the texts in which the card reads marks: the text blocks and the lists of the layout. They come when the
+  pointer or the cursor is in the card. A list takes bold, italic and icons only in the first part of a row, before the first `|`. A one-line
+  field, such as a name, and a cost have no bold or italic.
+- **B** and **I** make the marked words bold or italic, and plain again when you press once more. With nothing marked they turn bold or
+  italic on for what you type next. Press again where these words end, and you type plain words again. Enter ends them too, and in a list
+  the `|`: no mark reaches over a line or into the next part of a row. Without any of these, a space in front of the closing stars keeps
+  the card from reading them. Right behind bold words, B goes on with them. Backspace in a pair of stars that is still empty takes the
+  pair. **Ctrl+B** and **Ctrl+I** do the same as the buttons.
+- A word is bold or italic, not both. I on marked bold words makes them italic. At the end of bold words it ends them and begins italic
+  ones; in the middle of them it does nothing, and the node says so. Bold and italic words need a space between them.
+- **The icons** beside them write an icon at the cursor, and so do the numbers **1**, **2**, **3** and **X**. They are the pictures of the deck's
+  [icons folder](#pictures-from-folders) and the samples of the pack. With more than ten, **more** opens all of them with a search.
+- **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line. In a list it is
+  the first part of the row.
+- **A cost** shows beside its name as small icons; an icon that does not exist is a red disc. They show what you typed, not what the layout
+  adds: when it puts the braces around the column itself (`"takes": "{[cost]}"`), a name without braces shows no icon here, though the card
+  has it. A click into the field opens a palette with every icon, the numbers 0 to 5 and X, and **⌫**, which takes the last one away.
+- **Type `{`** in a text box or a cost, and a list of the names opens. It narrows as you type, also by a part of a name. Enter or Tab takes
+  the marked one, the arrow keys mark another, a click takes that one, and Escape closes the list.
+- In **Table** the buttons stand once above the table and act on the text box you clicked last.
+- Ctrl+Z in the text box takes back what a button wrote, also when you pressed it while you were in another box: the box it writes into gets the
+  cursor.
+
+For those who type the marks:
+
+| You type | You get |
+|---|---|
+| `**bold**` | bold words |
+| `*italic*` | italic words; a whole line of them is flavour text |
+| `{ember}` | the icon of that name |
+| `{3}`, `{X}` | a number on a disc; any number works, `{12}` too |
+
+Stars that are not meant as marks (`2*3`) can stand in the way of the buttons. Then the text stays as it is and the node says so, as it does for
+a line of more than 4,000 characters. More about the marks is told [below](#how-text-is-written).
 
 #### Pictures from folders
 
