@@ -87,7 +87,7 @@ const STOP = new RegExp(`^(#[0-9a-fA-F]+)(?:${SPACE}+(${NUMBER})%)?$`, "u");
 
 // The marks. These patterns are the ones of card_core.py, character for character; the reasons are given there.
 const EDGE = String.raw`[^ \t\u00a0*]`;
-const BOLD3_SRC = String.raw`\*\*\*(${EDGE}(?:[^\n]*?${EDGE})??)\*\*\*`;
+const BOLD3_SRC = String.raw`\*\*\*(${EDGE}(?:[^*\n]*?${EDGE})??)\*\*\*`;
 const BOLD_SRC = String.raw`\*\*(${EDGE}(?:[^\n]*?${EDGE})??)\*\*`;
 const ITALIC_SRC = String.raw`\*(${EDGE}(?:(?:\*\*|[^*\n])*?${EDGE})??)\*(?!\*)`;
 const ICON_SRC = String.raw`\{([^{}]*[^{} \t\u00a0][^{}]*)\}`;
@@ -1237,19 +1237,28 @@ export function dragPlace([across, down, zoom], dx, dy, picW, picH, boxW, boxH) 
 }
 
 // ---------- text ----------
-// measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic".
+// measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold", "italic" and "both".
 
-// The outer parts of a paragraph: [[kind, text], ...] with the kinds text, bold, italic, icon.
+// The outer parts of a paragraph: [[kind, text], ...] with the kinds text, bold, italic, both, icon.
 function markedParts(paragraph) {
   const parts = [];
   let at = 0;
+  // Marks inside marked words add theirs: both.
+  const inside = (text, outer, pattern) => {
+    let from = 0;
+    for (const k of text.matchAll(pattern)) {
+      if (k.index > from) parts.push([outer, text.slice(from, k.index)]);
+      parts.push(["both", k[1] ?? k[2]]);
+      from = k.index + k[0].length;
+    }
+    if (from < text.length) parts.push([outer, text.slice(from)]);
+  };
   for (const m of paragraph.matchAll(MARK)) {               // groups: three stars, italic, bold, icon
     if (m.index > at) parts.push(["text", paragraph.slice(at, m.index)]);
-    if (m[1] !== undefined || m[3] !== undefined) {
-      parts.push(["bold", (m[1] ?? m[3]).replace(ITALIC_IN, (_, inner) => inner)]);
-    } else if (m[2] !== undefined) {
-      parts.push(["italic", m[2].replace(BOLD_IN, (_, three, two) => three ?? two)]);
-    } else parts.push(["icon", stripChars(m[4], NAME_EDGE)]);
+    if (m[1] !== undefined) parts.push(["both", m[1].replace(ITALIC_IN, (_, inner) => inner)]);
+    else if (m[3] !== undefined) inside(m[3], "bold", ITALIC_IN);
+    else if (m[2] !== undefined) inside(m[2], "italic", BOLD_IN);
+    else parts.push(["icon", stripChars(m[4], NAME_EDGE)]);
     at = m.index + m[0].length;
   }
   if (at < paragraph.length) parts.push(["text", paragraph.slice(at)]);
@@ -1258,12 +1267,13 @@ function markedParts(paragraph) {
 
 /**
  * `Deal **2** damage {ember}` -> [["text", "Deal "], ["bold", "2"], ["text", " damage "], ["icon", "ember"]].
- * An icon inside bold or italic words is an icon too. Empty braces and a brace without its partner stay text.
+ * What is bold and italic has the kind "both": `***two***`, and marks inside marked words, `**Pay *one* now**`.
+ * An icon inside marked words is an icon too. Empty braces and a brace without its partner stay text.
  */
 export function parseRuns(paragraph) {
   const runs = [];
   for (const [kind, text] of markedParts(paragraph)) {
-    if (kind !== "bold" && kind !== "italic") { runs.push([kind, text]); continue; }
+    if (kind === "text" || kind === "icon") { runs.push([kind, text]); continue; }
     let at = 0;
     for (const m of text.matchAll(ICON)) {
       if (m.index > at) runs.push([kind, text.slice(at, m.index)]);
@@ -1275,10 +1285,10 @@ export function parseRuns(paragraph) {
   return runs;
 }
 
-/** [{ runs, flavour }, ...]: one per line that is not empty. A paragraph that is italic as a whole is flavour text. */
+/** [{ runs, flavour }, ...]: one per line that is not empty. One that is italic as a whole, with or without bold words, is flavour text. */
 export function splitParagraphs(text) {
   return (text || "").split(/\r\n|\r|\n/).map((line) => stripChars(line, BLANK)).filter(Boolean)
-    .map((line) => ({ runs: parseRuns(line), flavour: markedParts(line).every(([kind]) => kind === "italic") }));
+    .map((line) => ({ runs: parseRuns(line), flavour: markedParts(line).every(([kind]) => kind === "italic" || kind === "both") }));
 }
 
 /** [px, shrunk a lot]: the size at which one line fits `width`, at most `startPx`. */

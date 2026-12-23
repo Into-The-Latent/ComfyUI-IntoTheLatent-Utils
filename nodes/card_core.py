@@ -95,19 +95,20 @@ _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _GRADIENT = re.compile(r"linear-gradient\((.*)\)", re.S)
 _ANGLE = re.compile(r"(-?\d+(?:\.\d+)?)deg")
 # A mark counts only when a character that is neither a space nor a star stands right inside it, on both sides:
-# "2 * 3 * 4" stays as written. Three stars are bold, there is no bold italic font. A mark ends at the first
-# place it can (the "??"), so two marks in a paragraph are two marks. Italic words may hold bold ones (it ends
-# at a single star only) and bold words italic ones; the outer mark wins and the inner marks are dropped.
+# "2 * 3 * 4" stays as written. Three stars are bold and italic, with no star between them: else "***a** b **c***"
+# would be one stretch with its inner stars drawn. A mark ends at the first place it can (the "??"), so two marks
+# in a paragraph are two marks. Italic words may hold bold ones (it ends at a single star only) and bold words
+# italic ones; what stands in both marks is bold and italic.
 # The classes are written out, with no "\s" and no ".", because those differ between Python and JavaScript.
 _EDGE = r"[^ \t\u00a0*]"
-_BOLD3_SRC = rf"\*\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*\*"
+_BOLD3_SRC = rf"\*\*\*({_EDGE}(?:[^*\n]*?{_EDGE})??)\*\*\*"
 _BOLD_SRC = rf"\*\*({_EDGE}(?:[^\n]*?{_EDGE})??)\*\*"
 _ITALIC_SRC = rf"\*({_EDGE}(?:(?:\*\*|[^*\n])*?{_EDGE})??)\*(?!\*)"
 _ICON_SRC = r"\{([^{}]*[^{} \t\u00a0][^{}]*)\}"
 # The outer marks of a paragraph. A mark of the other kind inside may touch their edge ("**Pay *one***",
 # "*She said **no***"), and bold words do not run over another pair of stars ("**Swift. **Deals **2**" has one
-# bold word, the 2). Italic is tried before bold, so "***No**, she said.*" is italic. The three patterns above
-# take the inner marks away afterwards (_BOLD_IN, _ITALIC_IN).
+# bold word, the 2). Italic is tried before bold, so "***No**, she said.*" is italic with a bold word in it. The
+# three patterns above find the inner marks afterwards (_BOLD_IN, _ITALIC_IN).
 _OUTER_BOLD_SRC = (rf"\*\*((?:\*(?=[^*\n]*{_EDGE}\*(?!\*)))?{_EDGE}"
                    rf"(?:(?:\*(?!\*)|[^*\n])*?(?:\*{_EDGE}(?:[^*\n]*?{_EDGE})??\*|{_EDGE}))??)\*\*")
 _OUTER_ITALIC_SRC = (rf"\*((?:\*\*(?=[^*\n]*{_EDGE}\*\*))?{_EDGE}"
@@ -1212,18 +1213,26 @@ def drag_place(place, dx, dy, pic_w, pic_h, box_w, box_h):
 
 
 # ---------- text ----------
-# measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold" and "italic". The
-# drawing passes one made from real fonts, the tests pass a simple rule.
+# measure(kind, text, px) gives a width in pixels; its kinds are "text", "bold", "italic" and "both".
+# The drawing passes one made from real fonts, the tests pass a simple rule.
 def _marked_parts(paragraph):
-    """The outer parts of a paragraph: ``[(kind, text), ...]`` with the kinds text, bold, italic, icon."""
+    """The outer parts of a paragraph: ``[(kind, text), ...]`` with the kinds text, bold, italic, both, icon."""
     parts, at = [], 0
     for m in _MARK.finditer(paragraph):
         if m.start() > at:
             parts.append(("text", paragraph[at:m.start()]))
-        if m.group(1) is not None or m.group(3) is not None:        # groups: three stars, italic, bold, icon
-            parts.append(("bold", _ITALIC_IN.sub(lambda inner: inner.group(1), m.group(1) or m.group(3))))
-        elif m.group(2) is not None:
-            parts.append(("italic", _BOLD_IN.sub(lambda inner: inner.group(1) or inner.group(2), m.group(2))))
+        if m.group(1) is not None:                                  # groups: three stars, italic, bold, icon
+            parts.append(("both", _ITALIC_IN.sub(lambda inner: inner.group(1), m.group(1))))
+        elif m.group(3) is not None or m.group(2) is not None:      # marks inside marked words add theirs: both
+            outer, text, inside = ("bold", m.group(3), _ITALIC_IN) if m.group(3) is not None else ("italic", m.group(2), _BOLD_IN)
+            begin = 0
+            for inner in inside.finditer(text):
+                if inner.start() > begin:
+                    parts.append((outer, text[begin:inner.start()]))
+                parts.append(("both", inner.group(1) if inner.group(1) is not None else inner.group(2)))
+                begin = inner.end()
+            if begin < len(text):
+                parts.append((outer, text[begin:]))
         else:
             parts.append(("icon", m.group(4).strip(_NAME_EDGE)))
         at = m.end()
@@ -1235,11 +1244,12 @@ def _marked_parts(paragraph):
 def parse_runs(paragraph):
     """``Deal **2** damage {ember}`` -> ``[("text", "Deal "), ("bold", "2"), ("text", " damage "), ("icon", "ember")]``.
 
-    An icon inside bold or italic words is an icon too. Empty braces and a brace without its partner stay text.
+    What is bold and italic has the kind "both": ``***two***``, and marks inside marked words, ``**Pay *one* now**``.
+    An icon inside marked words is an icon too. Empty braces and a brace without its partner stay text.
     """
     runs = []
     for kind, text in _marked_parts(paragraph):
-        if kind not in ("bold", "italic"):
+        if kind in ("text", "icon"):
             runs.append((kind, text))
             continue
         at = 0
@@ -1256,13 +1266,13 @@ def parse_runs(paragraph):
 def split_paragraphs(text):
     """``[{"runs": [...], "flavour": bool}, ...]``: one per line that is not empty.
 
-    A paragraph that is italic as a whole is flavour text.
+    A paragraph that is italic as a whole, with or without bold words in it, is flavour text.
     """
     paragraphs = []
     for line in re.split(r"\r\n|\r|\n", text or ""):
         line = line.strip(_BLANK)
         if line:
-            flavour = all(kind == "italic" for kind, _ in _marked_parts(line))
+            flavour = all(kind in ("italic", "both") for kind, _ in _marked_parts(line))
             paragraphs.append({"runs": parse_runs(line), "flavour": flavour})
     return paragraphs
 

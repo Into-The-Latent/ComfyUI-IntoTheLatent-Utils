@@ -99,6 +99,14 @@ t("marks in a paragraph give what Python gives", () => {
   }
 });
 
+t("made-up lines are read as in Python", () => {
+  const { bits, stamps } = CASES.made_up_lines, next = randomNumbers(7);
+  assert.deepEqual(stamps.map(() => C.cardStamp({ lines: Array.from({ length: 100 }, () => {
+    const line = Array.from({ length: 1 + next(9) }, () => bits[next(bits.length)]).join("");
+    return C.splitParagraphs(line).map(({ runs, flavour }) => `${line} -> ${Number(flavour)} ${runs.map(([kind, text]) => `${kind}:${text}`).join("|")}`);
+  }).flat().join("\n") })), stamps);
+});
+
 const layoutWith = (field) => ({ format: "itl-card-layout", size: { width_mm: 63.5, height_mm: 88.9 },
   fields: [{ kind: "shape", box: [0, 0, 1, 1] }, { kind: "text", takes: "name", box: [0, 0, 1, 0.1], ...field }] });
 
@@ -1281,6 +1289,7 @@ t("a long run of blanks inside a text takes no time", () => {
     fieldShown: () => C.fieldShown({ showIf: "a" }, { a: run(EM) }),
     isSheetColumn: () => C.isSheetColumn(run("\t")),
     "splitParagraphs, stars": () => C.splitParagraphs("5" + "**a ".repeat(1000)),                // as much as a field shows
+    "splitParagraphs, three stars": () => C.splitParagraphs("5" + "***a ".repeat(800)),
     "splitParagraphs, blanks": () => C.splitParagraphs(run(" ", 4000)),
     unitWidth: () => C.unitWidth(["text", run(" ", 4000)], 10, half, true),
     "splitParagraphs, more than is shown": () => C.splitParagraphs(run(" ")),                   // 4,000 were quick enough before too

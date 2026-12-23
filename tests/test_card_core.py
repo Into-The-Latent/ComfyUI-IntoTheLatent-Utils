@@ -204,6 +204,7 @@ def test_block_height():
 
 def test_an_icon_inside_bold_or_italic_words_is_an_icon():
     assert C.parse_runs("**Pay {3}:** draw") == [("bold", "Pay "), ("icon", "3"), ("bold", ":"), ("text", " draw")]
+    assert C.parse_runs("***Pay {3}:*** draw") == [("both", "Pay "), ("icon", "3"), ("both", ":"), ("text", " draw")]
     p = C.split_paragraphs("*The {ember} never sleeps.*\n{ember} *burns*")
     assert [x["flavour"] for x in p] == [True, False]
 
@@ -219,15 +220,33 @@ def test_the_last_line_rule_moves_a_whole_word():
 def test_marks_need_a_letter_right_inside_them():
     assert C.parse_runs("2 * 3 * 4") == [("text", "2 * 3 * 4")]
     assert C.parse_runs("** not bold **") == [("text", "** not bold **")]
-    assert C.parse_runs("***Swift***") == [("bold", "Swift")]
+    assert C.parse_runs("***Swift***") == [("both", "Swift")]
     assert C.parse_runs("**Swift.** Deals *2*.") == [("bold", "Swift."), ("text", " Deals "), ("italic", "2"), ("text", ".")]
 
 
 @pytest.mark.parametrize("case", CASES["parse_runs"], ids=lambda case: case["text"])
 def test_marks_in_a_paragraph(case):
-    # several marks in one paragraph, and a mark inside another: the outer one wins, the inner marks are dropped
+    # several marks in one paragraph, and a mark inside another: what stands in both is bold and italic
     assert C.parse_runs(case["text"]) == [tuple(run) for run in case["runs"]]
     assert [p["flavour"] for p in C.split_paragraphs(case["text"])] == [case["flavour"]]
+
+
+def test_made_up_lines_are_read_as_in_the_page():
+    # full of stars and braces, the same lines in both languages; a stamp for every hundred of them
+    case, seed, stamps = CASES["made_up_lines"], 7, []
+
+    def below(most):
+        nonlocal seed
+        seed = seed * 16807 % 2147483647
+        return seed % most
+
+    for _ in case["stamps"]:
+        told = []
+        for _ in range(100):
+            line = "".join([case["bits"][below(len(case["bits"]))] for _ in range(1 + below(9))])
+            told += [f"{line} -> {p['flavour']:d} {'|'.join(f'{kind}:{text}' for kind, text in p['runs'])}" for p in C.split_paragraphs(line)]
+        stamps.append(C.card_stamp({"lines": "\n".join(told)}))
+    assert stamps == case["stamps"]
 
 
 def test_a_torn_group_is_only_the_second_choice():
@@ -972,11 +991,12 @@ def _run(char, count=100_000):
     lambda: C.read_sizes(json.dumps({"format": "itl-card-sizes", "sizes": [{"name": _run("\u2003"), "width_mm": 50, "height_mm": 50}]})),
     lambda: C.field_shown({"showIf": "a"}, {"a": _run("\u2003")}),
     lambda: C.split_paragraphs(_run(" ")),
+    lambda: C.split_paragraphs("5" + "***a " * 800),        # as much as a field shows
     lambda: C.unit_width(("text", _run(" ")), 10, lambda kind, text, px: len(text), ink=True),
     lambda: C.card_file_names("[a]", [{"a": _run(" ")}]),
     lambda: C.card_stamp({"a": _run(" ")}),
 ], ids=["read_deck value", "read_deck raw", "read_csv name", "read_csv no name", "find_picture", "match_by_name", "picture_sources", "parse_colour",
-        "parse_fill", "read_sizes", "field_shown", "split_paragraphs", "unit_width", "card_file_names", "card_stamp"])
+        "parse_fill", "read_sizes", "field_shown", "split_paragraphs", "split_paragraphs stars", "unit_width", "card_file_names", "card_stamp"])
 def test_a_long_run_of_blanks_inside_a_text_takes_no_time(call):
     started = time.perf_counter()
     try:
