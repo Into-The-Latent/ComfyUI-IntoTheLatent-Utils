@@ -882,39 +882,91 @@ t("bold and italic go on and come off, as the card draws them", () => {
     ["deal two damage", 0, 15, "*", "*deal two damage*", 1, 16],
     ["pay {ember} now", 7, 7, "**", "pay **{ember}** now", 6, 13],                  // an icon is one thing, also for a cursor inside it
     ["one two\r\nthree", 4, 14, "**", "one **two**\r\n**three**", 6, 20],
+    ["**a** **b**", 0, 11, "**", "a b", 0, 3],                                      // the blank between them has no style
+    ["*a* *b* c", 0, 7, "*", "a b c", 0, 3], ["**a** *b*", 0, 9, "**", "**a b**", 2, 5],
+    // Nothing chosen: on for what is typed next, and off again.
+    ["", 0, 0, "**", "****", 2, 2], ["****", 2, 2, "**", "", 0, 0], ["**", 1, 1, "*", "", 0, 0],          // an empty pair goes
+    ["**Swift.**", 8, 8, "**", "**Swift.**", 10, 10], ["**Swift.**", 2, 2, "**", "**Swift.**", 0, 0],     // the cursor steps out
+    ["*The sky.*", 9, 9, "*", "*The sky.*", 10, 10], ["***two***", 6, 6, "**", "***two***", 9, 9],
+    ["one\n*two* three", 8, 8, "*", "one\n*two* three", 9, 9], ["one\n*two* three", 5, 5, "*", "one\n*two* three", 4, 4],
+    ["deal  damage", 5, 5, "**", "deal **** damage", 7, 7], ["ab", 1, 1, "**", "a****b", 3, 3],
+    ["**Swift**", 5, 5, "**", "**Swi****ft**", 7, 7],                               // still bold "Swi" and bold "ft"
   ]) assert.deepEqual(C.toggleMarks(text, start, end, mark), { text: after, start: from, end: to }, `${JSON.stringify(text)} ${start} ${end} ${mark}`);
 });
 
 t("marks that would be read otherwise are not written", () => {
-  for (const [text, start, end, mark] of [["two* x", 0, 3, "*"], ["2*3 = 6", 0, 1, "*"], ["one\n2*3", 0, 5, "*"]]) {
-    assert.deepEqual(C.toggleMarks(text, start, end, mark), { text, start, end, refused: true }, text);
+  for (const [text, start, end, mark, why] of [["two* x", 0, 3, "*", "stars"], ["2*3 = 6", 0, 1, "*", "stars"], ["one\n2*3", 0, 5, "*", "stars"],
+    ["*The sky.*", 10, 10, "**", "touching"], ["**a**", 3, 3, "*", "touching"], ["**Swift.** When", 2, 7, "*", "touching"],       // italic right beside bold
+    ["2*3\n**a**", 7, 7, "*", "touching"],                                          // the star of another line has no part in it
+    ["\u00e9*}{a*}", 1, 4, "**", "stars"], ["{}", 1, 1, "*", "touching"]]) {        // letters would become an icon
+    assert.deepEqual(C.toggleMarks(text, start, end, mark), { text, start, end, refused: true, why }, `${text} ${start} ${end} ${mark}`);
   }
+  // Without its two stars, "**a  b**" would be bold.
+  assert.deepEqual(C.toggleMarks("**a ** b**", 5, 5, "*"), { text: "**a ** b**", start: 5, end: 5, refused: true, why: "stars" });
 });
 
-t("50,000 presses of B and I change no letter", () => {
-  const words = ["deal", "two", "damage.", "x", "to", "{ember}", "{3}", "{Blue Moon}", "each", "enemy,", "3", "\u{1F409}", "**a**", "*b c*", "***d***", "*e **f** g*", "**h *i* j**"];
-  const loose = ["2 * 3", "a*b", "**", "*"], next = randomNumbers(12), marks = ["*", "**"];
-  const read = (text) => text.split("\n").map((line) => [line, C.lineStyles(line).styles]);
-  const letters = (text) => read(text).map(([line, styles]) => line.split("").filter((_, i) => styles[i] !== null).join("")).join("\n");
-  const drawing = (text) => read(text).map(([line, styles]) => line.split("").map((char, i) => (styles[i] === null ? "" : " \u00a0".includes(char) ? char : char + styles[i])).join("")).join("\n");
-  let presses = 0, refused = 0;
-  while (presses < 50000) {
-    const isLoose = next(4) === 0, pool = isLoose ? [...words, ...loose] : words;
-    const text = Array.from({ length: 1 + next(6) }, () => pool[next(pool.length)]).join(next(6) ? " " : "\n");
-    const a = next(text.length + 1), b = Math.min(text.length, a + next(12)), mark = marks[next(2)], about = JSON.stringify([text, a, b, mark]);
-    const first = C.toggleMarks(text, a, b, mark);
-    presses++;
-    if (first.refused) { refused++; assert.ok(isLoose, `refused: ${about}`); assert.equal(first.text, text); continue; }
-    if (first.start === first.end) { assert.equal(first.text.length, text.length + 2 * mark.length, about); continue; }          // only blanks were chosen
-    assert.equal(letters(first.text), letters(text), about);
-    const second = C.toggleMarks(first.text, first.start, first.end, mark);
-    if (second.refused) { assert.ok(isLoose, about); continue; }
-    const third = C.toggleMarks(second.text, second.start, second.end, mark);
-    if (third.refused) { assert.ok(isLoose, about); continue; }
-    assert.equal(drawing(third.text), drawing(first.text), about);
-    assert.equal(C.toggleMarks(third.text, third.start, third.end, mark).text, second.text, about);
+t("bold on, a word, bold off, and on with plain words", () => {
+  const type = ({ text, start }, words) => ({ text: text.slice(0, start) + words + text.slice(start), start: start + words.length });
+  const press = ({ text, start }, mark) => C.toggleMarks(text, start, start, mark);
+  for (const mark of ["**", "*"]) {
+    const typed = type(press(type(press({ text: "", start: 0 }, mark), "Swift."), mark), " When");
+    assert.deepEqual(typed, { text: `${mark}Swift.${mark} When`, start: 11 + 2 * mark.length });
   }
-  assert.ok(refused < presses / 4, `${refused} refused`);                           // all of them with loose stars
+  assert.equal(press(press({ text: "", start: 0 }, "**"), "**").text, "");
+});
+
+t("a line longer than a card shows is not touched", () => {
+  const most = "a".repeat(C.MOST_SHOWN), long = `${most}b`;
+  for (const [text, start, end] of [[long, 0, 1], [long, 7, 7], [`${long}\nc`, 5, 4003], [`c\n${long}`, 0, 3]]) {
+    assert.deepEqual(C.toggleMarks(text, start, end, "**"), { text, start, end, refused: true, why: "long" });
+  }
+  assert.equal(C.toggleFlavour(`c\n${long}`, 3).why, "long");
+  assert.equal(C.toggleMarks(most, 0, C.MOST_SHOWN, "**").text, `**${most}**`);
+  assert.equal(C.toggleMarks("\u{1F409}".repeat(C.MOST_SHOWN), 0, 2, "**").refused, undefined);                 // characters, as Python counts them
+  assert.equal(C.toggleMarks(`${long}\nc`, 4001, 4003, "**").text, `${long}\n**c**`);         // only its line break was chosen
+});
+
+t("50,000 presses of B and I: no letter changes, and the card draws what was meant", () => {
+  const words = ["deal", "two", "damage.", "x", "to", "{ember}", "{3}", "{Blue Moon}", "each", "enemy,", "\u{1F409}", "**Swift.**", "**a**", "*b c*", "***d***", "*e **f** g*",
+    "**h *i* j**"], loose = ["2 * 3", "a*b", "**", "*"], next = randomNumbers(12), marks = ["*", "**"], refused = { stars: 0, touching: 0 };
+  // What the reader makes of a text: { all, kinds, look }, the drawn letters and icons in order, the kind of each, and both as one text.
+  // Every letter of a text is another one here, so it is known again; a blank has no kind.
+  const drawn = (text) => {
+    const parts = text.split("\n").map((line) => C.parseRuns(line).flatMap(([kind, run]) => (kind === "icon" ? [[`{${run}}`, kind]] : run.split("").map((char) => [char, kind]))));
+    const all = parts.map((line) => line.map(([part]) => part).join("")).join("\n"), kinds = new Map(parts.flat().filter(([part]) => !" *".includes(part)));
+    return { all, kinds, look: `${all}\n${[...kinds]}` };
+  };
+  let changed = 0;
+  for (let i = 0; i < 50000; i++) {
+    const pool = next(4) ? words : [...words, ...loose], between = [" ", " ", "", "\n"][next(4)];                // "": "**Swift.**When", a mark right at a word
+    const plain = Array.from({ length: 1 + next(6) }, () => pool[next(pool.length)]).join(between);
+    const text = plain.replace(/[^*{} \n]/g, (_, at) => String.fromCharCode(0xe000 + at));
+    const a = next(text.length + 1), b = Math.min(text.length, a + next(12)), mark = marks[next(2)], wanted = mark === "*" ? "italic" : "bold", about = JSON.stringify([plain, a, b, mark]);
+    const press = C.toggleMarks(text, a, b, mark), before = drawn(text), after = drawn(press.text);
+    if (press.refused) {
+      const lines = plain.slice(plain.lastIndexOf("\n", a - 1) + 1, plain.indexOf("\n", b) < 0 ? plain.length : plain.indexOf("\n", b)).split("\n");
+      const hasStar = lines.some((line) => C.parseRuns(line).some(([kind, run]) => kind !== "icon" && run.includes("*")));
+      assert.ok(press.why === "touching" || (press.why === "stars" && hasStar), `${press.why}: ${about}`);
+      assert.deepEqual([press.text, press.start, press.end], [text, a, b], about);
+      refused[press.why]++;
+      continue;
+    }
+    changed++;
+    assert.equal(press.text.replaceAll("*", ""), text.replaceAll("*", ""), about);
+    if (press.start === press.end) { assert.equal(String([...after.kinds]), String([...before.kinds]), about); continue; }    // nothing was chosen
+    assert.equal(after.all, before.all, about);
+    const chosen = [...before.kinds.keys()].filter((part) => { const at = text.indexOf(part); return at < b && at + part.length > a; });
+    const kinds = new Set(chosen.map((part) => after.kinds.get(part)).filter((kind) => kind !== "icon")), had = chosen.every((part) => ["icon", wanted].includes(before.kinds.get(part)));
+    assert.ok(kinds.size === 0 || (kinds.size === 1 && (kinds.has(wanted) || (had && kinds.has("text")))), about);
+    for (const [part, kind] of before.kinds) if (!chosen.includes(part)) assert.equal(after.kinds.get(part), kind, about);
+    const second = C.toggleMarks(press.text, press.start, press.end, mark);
+    if (second.refused) continue;
+    const third = C.toggleMarks(second.text, second.start, second.end, mark);
+    if (third.refused) continue;
+    assert.equal(drawn(third.text).look, after.look, about);
+    assert.equal(drawn(C.toggleMarks(third.text, third.start, third.end, mark).text).look, drawn(second.text).look, about);
+  }
+  assert.ok(changed > 35000 && refused.stars > 500 && refused.touching > 500, JSON.stringify({ changed, refused }));
 });
 
 t("flavour text: the whole line in italic, and back", () => {
@@ -1041,6 +1093,11 @@ t("a long run of blanks inside a text takes no time", () => {
     "toggleMarks, an open brace": () => C.toggleMarks(`{${"a".repeat(100000)}`, 5, 9, "*"),
     "toggleMarks, many lines": () => C.toggleMarks("a\n".repeat(50000), 0, 100000, "*"),
     toggleFlavour: () => C.toggleFlavour(run(" "), 1),
+    "toggleMarks, stars": () => C.toggleMarks("**a ".repeat(25000), 0, 100000, "**"),            // 14 s without its limit
+    "toggleMarks, stars at a cursor": () => C.toggleMarks("**a ".repeat(25000), 50000, 50000, "*"),
+    "toggleMarks, stars, as much as a card shows": () => C.toggleMarks("**a ".repeat(1000), 0, 4000, "**"),
+    "toggleFlavour, stars": () => C.toggleFlavour("**a ".repeat(25000), 5),
+    "toggleFlavour, blanks, as much as a card shows": () => C.toggleFlavour(run(" ", 3990), 5),
     inFirstPart: () => C.inFirstPart(run(" "), 50000, 100001),
     changeFirstPart: () => C.changeFirstPart((text, start, end) => ({ text, start, end }), run(" "), 50000, 50000),
     insertToken: () => C.insertToken(run(" "), 1, 1, "ember"),

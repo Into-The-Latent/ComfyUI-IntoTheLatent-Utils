@@ -62,6 +62,8 @@ const NAME_KEYS = ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"];         //
 // Why a press of the writing helpers changed nothing: the `why` of web/js/card_core.js.
 const REFUSED = {
   stars: "The stars in this text would be read as marks, so nothing was changed.",
+  touching: "Bold and italic words need a space between them, so nothing was changed.",
+  long: "This line has more than 4,000 characters. A card does not show that much, so nothing was changed.",
   list: "A list shows bold, italic and icons only in the first part of a row.",
 };
 const NO_MARKS = "A cost has no bold or italic.";
@@ -1435,8 +1437,8 @@ class DeckEditor {
       if (icons === shown) return;
       shown = icons;
       row.replaceChildren(
-        this.markButton(el("b", "", "B"), "Bold (Ctrl+B). Mark the words first, or click and type between the stars.", "**"),
-        this.markButton(el("i", "", "I"), "Italic (Ctrl+I). Mark the words first, or click and type between the stars.", "*"), line(),
+        this.markButton(el("b", "", "B"), "Bold (Ctrl+B): for the marked words, or for what you type next until you press it again.", "**"),
+        this.markButton(el("i", "", "I"), "Italic (Ctrl+I): for the marked words, or for what you type next until you press it again.", "*"), line(),
         ...icons.slice(0, ROW_ICONS).map((icon) => this.iconButton(icon)),
         ...(icons.length > ROW_ICONS ? [this.writeButton("more", `All ${icons.length} icons`, (box, b) => this.openIcons(box, b))] : []),
         ...ROW_NUMBERS.map((name) => this.tokenButton(name, disc(name))), line(),

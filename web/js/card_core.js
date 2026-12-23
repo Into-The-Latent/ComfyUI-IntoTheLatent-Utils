@@ -1646,12 +1646,14 @@ export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => o
 
 // ---------- writing marks into a text ----------
 // What the buttons and the list of the Deckbuilder do to a text. Those that change one give { text, start, end }: the new text
-// and what is selected in it afterwards. One that cannot do what was meant changes nothing and gives `refused: true`, and `why`: "list".
+// and what is selected in it afterwards. One that cannot do what was meant changes nothing and gives `refused: true`,
+// and `why`: "stars", "touching" (bold right beside italic), "long" or "list".
 export const OFFERED_NUMBERS = ["0", "1", "2", "3", "4", "5", "X"];       // any other number can be typed
 const MARKS = { plain: "", bold: "**", italic: "*" };
 const LINE_BREAK = /\r\n|\r|\n/g;
 const isBreak = (char) => char === "\r" || char === "\n";
 const isBlank = (char) => NAME_EDGE.includes(char);
+const isTooLong = (line) => cutText(line, MOST_SHOWN)[1];           // to be read for its marks: a card does not show that much
 
 // The line that a cursor stands in, as [from, to].
 function lineAt(text, cursor) {
@@ -1668,7 +1670,8 @@ const tokensIn = (text) => [...text.matchAll(BRACES)].map((m) => ({ from: m.inde
 /**
  * What the reader makes of one line, with places: { styles, stretches }. `styles` has "plain", "bold" or "italic" for every
  * character, and null for a star that is a mark and is not drawn. An icon has the style of the words around it. `stretches` are
- * the marked parts as [from, to], their stars included. It reads the patterns of markedParts in the same way.
+ * the marked parts as [from, to, kind, stars]: their places with the stars, and how many there are at each end. It reads the patterns
+ * of markedParts in the same way.
  */
 export function lineStyles(line) {
   const styles = Array(line.length).fill("plain"), stretches = [];
@@ -1682,7 +1685,7 @@ export function lineStyles(line) {
       const at = from + stars + k.index, end = at + k[0].length, less = kind === "bold" ? 1 : k[1] !== undefined ? 3 : 2;
       styles.fill(null, at, at + less).fill(null, end - less, end);
     }
-    stretches.push([from, to]);
+    stretches.push([from, to, kind, stars]);
   }
   return { styles, stretches };
 }
@@ -1697,8 +1700,15 @@ function chosenPart(line, styles, start, end) {
   return [from, to];
 }
 
+// What is written is read again: the drawn characters of a line with their styles. How a blank is marked cannot be seen.
+const drawing = (line, styles) => styles.map((style, i) => (style === null ? "" : isBlank(line[i]) ? line[i] : line[i] + style)).join("");
+
+const iconsOf = (line) => (line.includes("{") ? JSON.stringify(parseRuns(line).filter(([kind]) => kind === "icon")) : "");
+// Why a press is refused: stars that are drawn as stars, or else marks that stand against each other.
+const whyNot = (line) => (parseRuns(line).some(([kind, text]) => kind !== "icon" && text.includes("*")) ? "stars" : "touching");
+
 /**
- * One line with a style for its chosen part, or null when the reader would draw what is written in another way than it is meant.
+ * One line with a style for its chosen part, or { why } when the reader would draw what is written in another way than it is meant.
  * Every marked stretch that the part touches is written anew with it: its old marks would stand against the new ones.
  */
 function restyled(line, { styles, stretches }, [start, end], style) {
@@ -1721,35 +1731,70 @@ function restyled(line, { styles, stretches }, [start, end], style) {
     }
   }
   text += line.slice(to);
-  // How a blank is marked cannot be seen.
-  const seen = (chars, kinds) => kinds.map((kind, i) => (kind === null ? "" : isBlank(chars[i]) ? chars[i] : chars[i] + kind)).join("");
-  return seen(text, lineStyles(text).styles) === seen(line, wanted) ? { text, start: first, end: last } : null;
+  if (drawing(text, lineStyles(text).styles) !== drawing(line, wanted)) return { why: whyNot(line) };
+  return iconsOf(text) === iconsOf(line) ? { text, start: first, end: last } : { why: "stars" };          // letters must not become an icon
+}
+
+/**
+ * One line after a press with nothing chosen, as { text, at } with the new place of the cursor, or { why }. An empty pair of marks
+ * around the cursor goes; at the inner end of words that have the mark the cursor steps out behind its stars, or in front of them;
+ * else the pair is written and the cursor stands between.
+ */
+function pressedAt(line, at, mark) {
+  const { styles, stretches } = lineStyles(line), size = mark.length, isStar = (i) => line[i] === "*";
+  const isKept = (text, wanted) => drawing(text, lineStyles(text).styles) === drawing(text, wanted) && iconsOf(text) === iconsOf(line);
+  let first = at, last = at;            // of the stars around the cursor
+  while (isStar(first - 1)) first--;
+  while (isStar(last)) last++;
+  if (at - first === size && last - at === size && !styles.slice(first, last).includes(null)) {
+    const text = line.slice(0, first) + line.slice(last);
+    return isKept(text, styles.toSpliced(first, 2 * size)) ? { text, at: first } : { why: whyNot(line) };
+  }
+  for (const [from, to, kind, stars] of stretches) {
+    if (MARKS[kind] !== mark) continue;
+    if (at >= to - stars && at < to) return { text: line, at: to };
+    if (at > from && at <= from + stars) return { text: line, at: from };
+  }
+  const text = line.slice(0, at) + mark + mark + line.slice(at), pair = lineStyles(text).styles.slice(at, at + 2 * size);
+  // Inside words that have the mark already, the pair ends them and begins them again.
+  const isWhole = !pair.includes(null) || pair.every((style) => style === null);
+  return isWhole && isKept(text, styles.toSpliced(at, 0, ...pair)) ? { text, at: at + size } : { why: whyNot(line) };
 }
 
 /**
  * Bold ("**") or italic ("*") for the chosen words, or off when all of them have it. A word is plain, bold or italic, never two of
- * them, because that is what a card can show; a mark never reaches over a line break. With nothing chosen the marks are written at
- * the cursor. Stars that are no marks can stand in the way: then the text stays as it is, and `refused` is true.
+ * them, because that is what a card can show; a mark never reaches over a line break. With nothing chosen it is as in every editor:
+ * the mark is on for what is typed next, and off with the next press (see pressedAt).
  */
 export function toggleMarks(text, start, end, mark) {
-  const chosen = [];                    // the lines with chosen words
+  const refused = (why) => ({ text, start, end, refused: true, why }), chosen = [];          // the lines with chosen words
   let from = 0;
   for (const to of [...Array.from(text.matchAll(LINE_BREAK), (m) => m.index), text.length]) {
-    if (from <= end && to >= start) {
-      const line = text.slice(from, to), read = lineStyles(line), part = chosenPart(line, read.styles, Math.max(start - from, 0), Math.min(end, to) - from);
+    const isCursor = start === end && from <= start && start <= to, isIn = Math.max(start, from) < Math.min(end, to);
+    if (isCursor || isIn) {
+      const line = text.slice(from, to);
+      if (isTooLong(line)) return refused("long");
+      const read = lineStyles(line), part = chosenPart(line, read.styles, Math.max(start - from, 0), Math.min(end, to) - from);
       if (part[0] < part[1]) chosen.push({ from, to, line, read, part });
     }
     from = to + (text.startsWith("\r\n", to) ? 2 : 1);
   }
-  if (!chosen.length) return { text: text.slice(0, start) + mark + mark + text.slice(start), start: start + mark.length, end: start + mark.length };
+  if (!chosen.length) {
+    const [first, last] = lineAt(text, start), line = text.slice(first, last);
+    if (isTooLong(line)) return refused("long");
+    const { text: written, at, why } = pressedAt(line, start - first, mark);
+    return why ? refused(why) : { text: text.slice(0, first) + written + text.slice(last), start: first + at, end: first + at };
+  }
   const wanted = mark === MARKS.bold ? "bold" : "italic";
-  const isThere = chosen.every(({ read, part }) => read.styles.slice(...part).every((style) => style === null || style === wanted));
+  // A blank has no style of its own.
+  const isThere = chosen.every(({ line, read, part: [first, last] }) => read.styles.slice(first, last)
+    .every((style, i) => style === null || style === wanted || isBlank(line[first + i])));
   const pieces = [];                    // of the new text
   let at = 0, length = 0, first = null, last = 0;           // up to where the old text is in them, and how long they are together
   const put = (piece) => { pieces.push(piece); length += piece.length; };
   for (const { from: lineStart, to: lineEnd, line, read, part } of chosen) {
     const written = restyled(line, read, part, isThere ? "plain" : wanted);
-    if (!written) return { text, start, end, refused: true };
+    if (written.why) return refused(written.why);
     put(text.slice(at, lineStart));
     first ??= length + written.start;
     last = length + written.end;
