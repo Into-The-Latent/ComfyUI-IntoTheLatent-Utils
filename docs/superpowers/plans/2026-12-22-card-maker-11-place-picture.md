@@ -24,6 +24,48 @@ All of "Global constraints" in the shared file. For this plan in particular:
 - A picture with `fit: fill` ignores placing. The picture file is never changed.
 - Texts as in the issue: the button `✥ Place`, `Reset`, `Same for all cards`.
 
+## Brought in line with plans 01 to 05 as built (2026-12-23)
+
+Written after plan 05 was merged (`feature/card-maker` at `e892ca9`). **Where this section and a task below differ, this section counts.** Read "Plan 04", "Plan 05" and their lists "What the build and the reviews settled" in the shared file first.
+
+The numbers of this plan were run as a prototype before the handoff: all eight `cover_box` cases, every expected value of the tests for `parse_place`, `write_place` and `drag_place`, and the CSS of decision 2 against `cover_box` on 20,000 random pictures and boxes (the largest difference was a millionth of a millionth of a picture pixel). If your code disagrees with an expected value of Task 1, your code is wrong, or you report the value; do not change it on your own.
+
+### What is there already and is used
+
+- **A cover picture is drawn in Python** by `_Card.draw_picture` in `nodes/card_draw.py`: `COVER_POINT = (0.5, 0.45)`, and the shown part is held inside the picture with `min(w / scale, picture.width)`. It returns early on `PictureProblem` (a listed file that is missing or cannot be read); every caller of `Pictures.get` and `Pictures.icon` catches that.
+- **In the page** it is `picture()` in `web/js/card_draw.js`: an `<img>` made by `this.image(url, "cover")`, placed with `this.place(...)`, with `objectPosition = COVER_POINT` (`"50% 45%"`).
+- **The Deckbuilder** (`DeckEditor` in `web/js/card_deckbuilder.js`): `cardThumb(card)` is the thumbnail at the start of a card's line, in `.itl-card-deck-left`; `this.artColumn`; `C.artColumns(layout)` gives the picture columns that are not `fit: fill`; `pictureOf(card, column)` gives the address of a card's picture or `null`; `openPanel(anchor, content, width)` is a pop-over that its own button closes again; `noteMissing(img)` notices a picture that fails to load and must be told by every new place that shows a deck picture (a capturing `error` listener, as the picker's box has it).
+- **Changing the deck:** `editor.edit(change, reason)`. With any reason but `"typing"` the built cards show the deck afterwards and ComfyUI is told that one change is complete (`keepStep`). A cell is read with `C.cellText` and set with `C.setCell`.
+- **`editor.isReading`** is true while a folder is read or copied; `editor.reading(run)` starts such work.
+- **Typed numbers** go through `numberField` of `web/js/card_ui.js`: a refused text changes nothing, and leaving the field makes one step of the Layout editor's undo.
+- **The CSV export** writes `C.allColumns(layout, cards).flat()` (`sheet()` in `makeFileBar`).
+- **`read_layout`** takes the texts of a field from `_TEXT_KEYS`; a key it does not know stays in the layout untouched.
+
+### Decisions added
+
+1. **`cover_box` gives what is drawn today at the default.** It holds the shown part inside the picture with the same `min` on both axes as `draw_picture` has now. `COVER_POINT` goes in both files; `DEFAULT_PLACE` takes its place. Check: the sample cards of the five starters before and after Task 2, pixel for pixel; 0 may differ.
+2. **The draft shows the same part through CSS** on the `<img>` it has: `object-fit: cover`, `object-position: <across>% <down>%`, `transform: scale(<zoom / 100>)`, `transform-origin: <across>% <down>%`. The element the picture sits in must cut off what the zoom pushes out (`overflow: hidden`); look whether the field's box does that already. Nothing of this for `fit: fill`.
+3. **One limit for the zoom: 100 to 300,** as the issue says for the slider. `parse_place` holds a larger number at 300; the wheel and the slider end there. The test line `C.parse_place("50 50 900") == (50.0, 50.0, 400.0)` of Task 1 changes to `300.0`, and "zoom between 100 and 400" in Step 4 and in Global Constraints to 300.
+4. **`parse_place`, written out** (no `\s`): the text is two or three numbers; a number is digits with an optional `.` and more digits, or `.` and digits, with an optional `-` in front; between two numbers stands one comma, one semicolon or blanks, with blanks around it allowed; blanks are space, tab and U+00A0. Anything else is `None`: no exponent (`1e2`), no decimal comma (the comma separates), not a single number, not four. `write_place` rounds with `half_up` (`35.5` gives `36`). Shared cases in a new list `place` of `tests/card_cases.json` for both languages, with the lines of the test and `"50.5 35"`, `"1e2 5"`, `"50 , 35"`.
+5. **A field's `place` is read by `read_layout`,** in both languages: a text; when it is there and not empty it must be what `parse_place` takes, else the layout is refused with `The card layout has a problem in field <n>: "place" must be two or three numbers, like "50 45 100".` A shared case in `layout_errors`. `writeLayout` keeps the key.
+6. **The `_place` columns and the sheet.** `all_columns` leaves them out of both lists, as Task 1 says. A new function `place_columns(layout, cards)` (twins) gives them, in the order of the picture columns; the CSV export writes shown, unused and place columns, in that order. The limit of 200 columns counts them, because a card holds them. A `_place` column whose start is no picture column of the layout is an ordinary column.
+7. **One drag is one step of undo.** While the picture is dragged, every move writes the value with the reason `"typing"` (the list is left alone, the draft follows); when the pointer is released, ComfyUI is told once (`keepStep`). The same for the wheel (after a rest of 300 ms without a notch) and for a held arrow key (when it is released). `Reset` and `Same for all cards` are one `edit` each.
+8. **Keys and the wheel in the panel.** It is a pop-over and keeps its keys; the arrow keys work while the focus is inside it, so the panel takes the focus when it opens. The wheel listener must not be passive, or the page scrolls. A held key or a wheel notch that changes nothing (the value is at its limit) writes nothing.
+9. **Which picture the panel shows:** the one the page can see, `pictureOf(card, column)`. When that is `null` (no picture, a missing copy, or art that only comes through a wire into the Composer) the panel does not open and the button says `This card has no picture the page can show. Choose one first.` (This replaces the plan's sentence: a wired picture is a case of its own.) The panel's `<img>` has the capturing `error` listener of `noteMissing`.
+10. **The panel's frame has the shape of the field's box before it is turned.** With two fields for one column, the first one's.
+11. **The layout's "Placing" line** uses three `numberField` inputs (across 0 to 100, down 0 to 100, zoom 100 to 300). All three empty removes the key; one filled fills the other two with the defaults.
+12. **The panel does not open while a folder is being read** (`editor.isReading`); the button is disabled then.
+13. **Texts from a deck are text:** the column's name and the card's name in the panel go through `textContent`, cut as elsewhere.
+
+### What this replaces further down
+
+- Global Constraints, first point, and Task 1, Step 4: the zoom's limit (decision 3) and how a placing is read (decision 4).
+- Task 1, the test `test_reading_and_writing_a_placing`: the one line named in decision 3.
+- Task 1, `all_columns`: decision 6 adds `place_columns` and the export.
+- Task 2, Step 3: decisions 1 and 2.
+- Task 3: decisions 7 to 13. The Zoom slider goes from 100 to 300.
+- Task 4, the check on screen: see "How to check on screen" in the shared file, point 7. When the BenQ is the only screen that is on, the browser runs without a window.
+
 ## Review Focus
 
 1. A picture with exactly the shape of its box, and one that is smaller than the box: across and down have no effect at zoom 100; a small picture is scaled up, never shown with an empty strip. Task 1.

@@ -517,6 +517,8 @@ def write_place(place) -> str                               # "50 35 115"
 def cover_box(pic_w, pic_h, box_w, box_h, place) -> tuple[float, float, float, float]   # the part of the picture shown
 def place_of(field: dict, card: dict) -> tuple[float, float, float]                      # the card's value, else the field's
 def drag_place(place, dx, dy, pic_w, pic_h, box_w, box_h) -> tuple[float, float, float]
+def place_columns(layout: dict, cards: list[dict]) -> list[str]    # the "<picture column>_place" columns the cards have
+# zoom is 100 to 300; a field may have "place", read by read_layout; all_columns leaves the place columns out
 ```
 
 ### Plan 12
