@@ -10,6 +10,8 @@ const CASES = JSON.parse(file("tests/card_cases.json"));
 const layout = (name) => C.readLayout(file(`web/cards/layouts/${name}.json`)).layout;
 const halfEm = (kind, text, px) => text.length * px * 0.5;
 const stepped = (kind, text, px) => text.length * C.halfUp(px * 0.25);         // letters of whole pixels, as Pillow sets small text
+// The same numbers in every run: next(5) is a whole number from 0 to 4.
+const randomNumbers = (seed) => (below) => { seed = seed * 16807 % 2147483647; return seed % below; };
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok  " + name); };
 
@@ -839,6 +841,152 @@ t("the three number fields of a placing", () => {
   assert.deepEqual(numbers, [1, 2, 100]);                                                   // the given list is not changed
 });
 
+// ---------- writing marks into a text ----------
+t("the reader with places says the same as the reader", () => {
+  // Every character as parseRuns has it, without blanks; an icon as its name in braces.
+  const isInk = (char) => !" \t\u00a0".includes(char);
+  const drawn = (line) => C.parseRuns(line).flatMap(([kind, text]) => (kind === "icon" ? [...`{${text}}`].map((char) => [char, "icon"])
+    : text.split("").map((char) => [char, kind === "text" ? "plain" : kind]))).filter(([char]) => isInk(char));
+  const placed = (line) => C.lineStyles(line).styles.map((style, i) => [line[i], style]).filter(([char, style]) => style !== null && isInk(char));
+  const compare = (line) => {
+    const want = drawn(line), got = placed(line);
+    assert.equal(got.map(([char]) => char).join(""), want.map(([char]) => char).join(""), line);
+    want.forEach(([, kind], i) => { if (kind !== "icon") assert.equal(got[i][1], kind, `${line} at ${i}`); });
+  };
+  for (const { text } of CASES.parse_runs) compare(text);
+  const bits = ["a", "b c", " ", "*", "**", "***", "{a}", "{*a*}", "{", "}", "{ }", "2 * 3", "."], next = randomNumbers(3);
+  for (let i = 0; i < 20000; i++) compare(Array.from({ length: 1 + next(9) }, () => bits[next(bits.length)]).join(""));
+  assert.deepEqual(C.lineStyles("**a** *b*").styles, [null, null, "bold", null, null, "plain", null, "italic", null]);
+});
+
+t("bold and italic go on and come off, as the card draws them", () => {
+  for (const [text, start, end, mark, after, from, to] of [
+    ["deal two damage", 5, 8, "**", "deal **two** damage", 7, 10],
+    ["deal **two** damage", 7, 10, "**", "deal two damage", 5, 8],
+    ["deal **two** damage", 5, 12, "**", "deal two damage", 5, 8],
+    ["abc", 1, 1, "*", "a**bc", 2, 2],                                              // nothing chosen: the cursor ends between the marks
+    ["deal **two** damage", 7, 10, "*", "deal *two* damage", 6, 9],                 // a word is bold or italic, never both
+    ["deal *two* damage", 6, 9, "**", "deal **two** damage", 7, 10],
+    ["deal ***two*** damage", 8, 11, "**", "deal two damage", 5, 8],                // three stars are drawn bold
+    ["deal ***two*** damage", 8, 11, "*", "deal *two* damage", 6, 9],
+    ["**Swift.** When", 2, 7, "**", "Swift**.** When", 0, 5],                       // a part of marked words
+    ["*a b c*", 3, 4, "**", "*a* **b** *c*", 6, 7],
+    ["*a **b** c*", 5, 6, "**", "*a* **b** *c*", 6, 7],                             // marks that were not drawn go
+    ["deal two damage", 4, 9, "**", "deal **two** damage", 7, 10],                  // blanks at the ends stay outside
+    ["one two\nthree four", 4, 13, "**", "one **two**\n**three** four", 6, 19],     // no mark reaches over a line break
+    ["one **two**\n**three** four", 6, 19, "**", "one two\nthree four", 4, 13],
+    ["one **two**\nthree four", 6, 17, "**", "one **two**\n**three** four", 6, 19],
+    ["a\n\nb", 0, 4, "*", "*a*\n\n*b*", 1, 7],
+    ["ab  ", 2, 4, "**", "ab****  ", 4, 4],                                         // only blanks: as a cursor, and nothing is removed
+    ["pay {ember} now", 4, 11, "**", "pay **{ember}** now", 6, 13],
+    ["deal two damage", 0, 15, "*", "*deal two damage*", 1, 16],
+    ["pay {ember} now", 7, 7, "**", "pay **{ember}** now", 6, 13],                  // an icon is one thing, also for a cursor inside it
+    ["one two\r\nthree", 4, 14, "**", "one **two**\r\n**three**", 6, 20],
+  ]) assert.deepEqual(C.toggleMarks(text, start, end, mark), { text: after, start: from, end: to }, `${JSON.stringify(text)} ${start} ${end} ${mark}`);
+});
+
+t("marks that would be read otherwise are not written", () => {
+  for (const [text, start, end, mark] of [["two* x", 0, 3, "*"], ["2*3 = 6", 0, 1, "*"], ["one\n2*3", 0, 5, "*"]]) {
+    assert.deepEqual(C.toggleMarks(text, start, end, mark), { text, start, end, refused: true }, text);
+  }
+});
+
+t("50,000 presses of B and I change no letter", () => {
+  const words = ["deal", "two", "damage.", "x", "to", "{ember}", "{3}", "{Blue Moon}", "each", "enemy,", "3", "\u{1F409}", "**a**", "*b c*", "***d***", "*e **f** g*", "**h *i* j**"];
+  const loose = ["2 * 3", "a*b", "**", "*"], next = randomNumbers(12), marks = ["*", "**"];
+  const read = (text) => text.split("\n").map((line) => [line, C.lineStyles(line).styles]);
+  const letters = (text) => read(text).map(([line, styles]) => line.split("").filter((_, i) => styles[i] !== null).join("")).join("\n");
+  const drawing = (text) => read(text).map(([line, styles]) => line.split("").map((char, i) => (styles[i] === null ? "" : " \u00a0".includes(char) ? char : char + styles[i])).join("")).join("\n");
+  let presses = 0, refused = 0;
+  while (presses < 50000) {
+    const isLoose = next(4) === 0, pool = isLoose ? [...words, ...loose] : words;
+    const text = Array.from({ length: 1 + next(6) }, () => pool[next(pool.length)]).join(next(6) ? " " : "\n");
+    const a = next(text.length + 1), b = Math.min(text.length, a + next(12)), mark = marks[next(2)], about = JSON.stringify([text, a, b, mark]);
+    const first = C.toggleMarks(text, a, b, mark);
+    presses++;
+    if (first.refused) { refused++; assert.ok(isLoose, `refused: ${about}`); assert.equal(first.text, text); continue; }
+    if (first.start === first.end) { assert.equal(first.text.length, text.length + 2 * mark.length, about); continue; }          // only blanks were chosen
+    assert.equal(letters(first.text), letters(text), about);
+    const second = C.toggleMarks(first.text, first.start, first.end, mark);
+    if (second.refused) { assert.ok(isLoose, about); continue; }
+    const third = C.toggleMarks(second.text, second.start, second.end, mark);
+    if (third.refused) { assert.ok(isLoose, about); continue; }
+    assert.equal(drawing(third.text), drawing(first.text), about);
+    assert.equal(C.toggleMarks(third.text, third.start, third.end, mark).text, second.text, about);
+  }
+  assert.ok(refused < presses / 4, `${refused} refused`);                           // all of them with loose stars
+});
+
+t("flavour text: the whole line in italic, and back", () => {
+  const text = "Swift.\nThe sky is grey.";
+  assert.deepEqual(C.toggleFlavour(text, 10), { text: "Swift.\n*The sky is grey.*", start: 8, end: 24 });
+  assert.deepEqual(C.toggleFlavour("Swift.\n*The sky is grey.*", 12), { text, start: 7, end: 23 });
+  assert.deepEqual(C.toggleFlavour("Swift.\n**The** sky is grey.", 12), { text: "Swift.\n*The sky is grey.*", start: 8, end: 24 });
+  assert.deepEqual(C.toggleFlavour("", 0), { text: "**", start: 1, end: 1 });
+});
+
+t("an icon is written at the cursor or over the marked text", () => {
+  for (const [text, start, end, name, after, at] of [
+    ["pay  now", 4, 4, "ember", "pay {ember} now", 11], ["pay X now", 4, 5, "3", "pay {3} now", 7], ["", 0, 0, "Blue Moon", "{Blue Moon}", 11],
+    ["pay", 3, 3, "ember", "pay{ember}", 10], ["pay", 0, 0, "ember", "{ember}pay", 7],
+    ["pay {ember} now", 7, 7, "tide", "pay {ember}{tide} now", 17],                 // a cursor inside an icon: behind it
+    ["pay {ember} now", 6, 8, "tide", "pay {tide} now", 10],                        // a part of an icon: in its place
+    ["{a}{b}", 1, 4, "c", "{c}", 3], ["{a}{b}", 3, 3, "c", "{a}{c}{b}", 6],
+  ]) assert.deepEqual(C.insertToken(text, start, end, name), { text: after, start: at, end: at }, `${text} ${start} ${end}`);
+});
+
+t("the last part of a cost is taken away, one at a time", () => {
+  for (const [text, left] of [["{3}{ember}{ember}", "{3}{ember}"], ["{2} {dusk} ", "{2} "], ["{3}", ""], ["{3} {ember", "{3} {embe"], ["abc", "ab"], ["", ""],
+    ["{3}\u{1F409}", "{3}"], ["{3}{ }", "{3}{ "], ["a}", "a"], ["{a{b}", "{a"]]) assert.equal(C.removeLastToken(text), left, text);
+});
+
+t("the list after an open brace", () => {
+  const names = ["ember", "tide", "Blue Moon"];
+  for (const [text, cursor, offered] of [["pay {", 5, [...names, ...C.OFFERED_NUMBERS]], ["pay {em", 7, ["ember"]], ["pay {BL", 7, ["Blue Moon"]],
+    ["pay {blue m", 11, ["Blue Moon"]], ["pay {moo", 8, ["Blue Moon"]], ["pay {e", 6, ["ember", "tide", "Blue Moon"]], ["pay {em} now", 7, ["ember"]], ["pay {x", 6, ["X"]]]) {
+    assert.deepEqual(C.suggestTokens(text, cursor, names), { from: 4, names: offered }, text);
+  }
+  assert.deepEqual(C.suggestTokens("{", 1, []), { from: 0, names: C.OFFERED_NUMBERS });
+  assert.deepEqual(C.suggestTokens("pay {", 5, ["a}b", "a{b", "a\nb", " \u00a0", "", "ok"]), { from: 4, names: ["ok", ...C.OFFERED_NUMBERS] });       // these cannot be written
+  for (const [text, cursor] of [["pay {zz", 7], ["pay {ember}", 11], ["pay {em} and", 12], ["pay", 3], ["a {b\nc", 6], ["pay {em}", 6], ["", 0]]) {
+    assert.equal(C.suggestTokens(text, cursor, names), null, text);
+  }
+  assert.deepEqual(C.applySuggestion("pay {em now", 7, "ember"), { text: "pay {ember} now", start: 11, end: 11 });
+  assert.deepEqual(C.applySuggestion("pay {em} now", 7, "ember"), { text: "pay {ember} now", start: 11, end: 11 });   // a closing brace is not doubled
+  assert.deepEqual(C.applySuggestion("pay now", 3, "ember"), { text: "pay now", start: 3, end: 3 });                  // the cursor stands behind no open brace any more
+});
+
+t("a cost as parts for the small icons", () => {
+  const find = (name) => (name.toLowerCase() === "ember" ? "ember" : null), part = (kind, name) => ({ kind, name });
+  assert.deepEqual(C.costParts("{3}{ember} x {nothing}{X} {EMBER}", find),
+    [part("number", "3"), part("icon", "ember"), part("unknown", "nothing"), part("number", "X"), part("icon", "ember")]);
+  assert.deepEqual(C.costParts("{x}{12}{ 3 }", find), [part("unknown", "x"), part("number", "12"), part("number", "3")]);
+  for (const none of ["2 ember {", "", "{ }", "{}"]) assert.deepEqual(C.costParts(none, find), [], none);
+  assert.deepEqual(C.costParts("{3} {ember", find), [part("number", "3")]);
+  assert.deepEqual(C.costParts("*{*}{3}", find), [part("number", "3")]);            // the stars are a mark there, and no icon is drawn
+  assert.deepEqual(C.OFFERED_NUMBERS, ["0", "1", "2", "3", "4", "5", "X"]);
+  const bits = ["{3}", "{ember}", "{X}", " ", "x", "{", "}", "{ }", "{a b}", "*", "{12}", "{x}", "2"], next = randomNumbers(5);
+  for (let i = 0; i < 30000; i++) {                                                 // the same parts as the icons of the reader
+    const text = Array.from({ length: 1 + next(7) }, () => bits[next(bits.length)]).join("");
+    assert.deepEqual(C.costParts(text, () => null).map(({ name }) => name), C.parseRuns(text).filter(([kind]) => kind === "icon").map(([, name]) => name), text);
+  }
+});
+
+t("the names of the icons that are offered", () => {
+  const files = (...names) => names.map((name) => F(name));
+  assert.deepEqual(C.iconNames(null), C.SAMPLE_NAMES.icons);
+  assert.deepEqual(C.iconNames(files("rune10.png", "rune2.png", "Ember.png", "Blue Moon.webp")), ["Blue Moon", "dawn", "dusk", "Ember", "grove", "rune2", "rune10", "tide"]);
+  assert.deepEqual(C.iconNames(files("sun.png", "SUN.jpg")).filter((name) => /sun/i.test(name)), ["sun"]);         // only the first is found
+  assert.deepEqual(C.iconNames(files("a}b.png", "a{b.png", "3.png", "12.png", "X.png", "x.png")).filter((name) => !C.SAMPLE_NAMES.icons.includes(name)), ["x"]);
+});
+
+t("the part of a text that a change replaces", () => {
+  for (const [before, after, from, to, text] of [["deal two now", "deal **two** now", 5, 8, "**two**"], ["a **b** c", "a b c", 2, 7, "b"], ["ab", "a**b", 1, 1, "**"],
+    ["{3}{3}", "{3}", 3, 6, ""], ["abc", "abc", 3, 3, ""], ["", "x", 0, 0, "x"], ["\u{1F409}", "\u{1F40A}", 0, 2, "\u{1F40A}"], ["a\u{1F409}", "a\u{1F809}", 1, 3, "\u{1F809}"]]) {
+    assert.deepEqual(C.changedPart(before, after), { from, to, text }, `${before} -> ${after}`);
+  }
+});
+
 // ---------- long runs ----------
 t("a long run of blanks inside a text takes no time", () => {
   const run = (char, count = 100000) => `5${char.repeat(count)}x`, EM = "\u2003", NBSP = "\u00a0", half = (kind, text) => text.length;
@@ -864,6 +1012,20 @@ t("a long run of blanks inside a text takes no time", () => {
     unitWidth: () => C.unitWidth(["text", run(" ", 4000)], 10, half, true),
     "splitParagraphs, more than is shown": () => C.splitParagraphs(run(" ")),                   // 4,000 were quick enough before too
     "unitWidth, more than is shown": () => C.unitWidth(["text", run(" ")], 10, half, true),
+    toggleMarks: () => C.toggleMarks(run(" "), 0, 100002, "**"),
+    "toggleMarks, off again": () => C.toggleMarks(`**${run(NBSP)}**`, 2, 100004, "**"),
+    "toggleMarks, an open brace": () => C.toggleMarks(`{${"a".repeat(100000)}`, 5, 9, "*"),
+    "toggleMarks, many lines": () => C.toggleMarks("a\n".repeat(50000), 0, 100000, "*"),
+    toggleFlavour: () => C.toggleFlavour(run(" "), 1),
+    insertToken: () => C.insertToken(run(" "), 1, 1, "ember"),
+    "insertToken, an open brace": () => C.insertToken(`{${"a".repeat(100000)}`, 1, 1, "ember"),
+    removeLastToken: () => C.removeLastToken(`{3}${run(" ")}${" ".repeat(100000)}`),
+    "removeLastToken, an open brace": () => C.removeLastToken(`{${"a ".repeat(50000)}`),
+    suggestTokens: () => C.suggestTokens(`{${run(" ")}`, 100003, ["ember"]),
+    applySuggestion: () => C.applySuggestion(`{${run(" ")}`, 100003, "ember"),
+    costParts: () => C.costParts(`{${run(" ")}}{${run(NBSP)}`, () => null),
+    "costParts, an open brace": () => C.costParts(`{${"a".repeat(100000)}`, () => null),
+    changedPart: () => C.changedPart(run(" "), run(" ", 100001)),
   };
   for (const [name, call] of Object.entries(slowest)) {
     const started = performance.now();

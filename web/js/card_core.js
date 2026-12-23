@@ -1329,7 +1329,7 @@ export function fitBlock(paragraphs, width, height, maxPx, minPx, step, measure)
   }
 }
 
-// ===== only the browser needs what follows: files, sizes, boxes, undo =====
+// ===== only the browser needs what follows: files, sizes, boxes, marks written by buttons, undo =====
 
 // ---------- what the pack ships under web/cards/ (a page cannot list a folder) ----------
 export const STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"];
@@ -1634,6 +1634,205 @@ export function typedPlace(numbers, i, number) {
 
 /** The column of the first text of a layout, which names a card, or null. */
 export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => own(field, "kind") === "text").flatMap(takesColumns)[0] ?? null;
+
+// ---------- writing marks into a text ----------
+// What the buttons and the list of the Deckbuilder do to a text. Those that change one give { text, start, end }: the new text
+// and what is selected in it afterwards.
+export const OFFERED_NUMBERS = ["0", "1", "2", "3", "4", "5", "X"];       // any other number can be typed
+const MARKS = { plain: "", bold: "**", italic: "*" };
+const LINE_BREAK = /\r\n|\r|\n/g;
+const isBlank = (char) => NAME_EDGE.includes(char);
+
+/** The icons and numbers of a text, [{ from, to, name }]: what ICON finds, in one pass also behind an open brace. */
+const tokensIn = (text) => [...text.matchAll(BRACES)].map((m) => ({ from: m.index, to: m.index + m[0].length, name: stripChars(m[1], NAME_EDGE) }))
+  .filter(({ name }) => name);
+
+/**
+ * What the reader makes of one line, with places: { styles, stretches }. `styles` has "plain", "bold" or "italic" for every
+ * character, and null for a star that is a mark and is not drawn. An icon has the style of the words around it. `stretches` are
+ * the marked parts as [from, to], their stars included. It reads the patterns of markedParts in the same way.
+ */
+export function lineStyles(line) {
+  const styles = Array(line.length).fill("plain"), stretches = [];
+  // A brace that nothing closes is a letter like any other. As one it does not send ICON through the rest of the line again and again.
+  for (const m of line.replace(/\{(?![^{}]*\})/g, "x").matchAll(MARK)) {
+    if (m[4] !== undefined) continue;
+    const kind = m[2] === undefined ? "bold" : "italic", stars = m[1] !== undefined ? 3 : MARKS[kind].length;
+    const from = m.index, to = from + m[0].length, inner = line.slice(from + stars, to - stars);
+    styles.fill(null, from, to).fill(kind, from + stars, to - stars);
+    for (const k of inner.matchAll(kind === "bold" ? ITALIC_IN : BOLD_IN)) {          // marks inside the outer ones are not drawn
+      const at = from + stars + k.index, end = at + k[0].length, less = kind === "bold" ? 1 : k[1] !== undefined ? 3 : 2;
+      styles.fill(null, at, at + less).fill(null, end - less, end);
+    }
+    stretches.push([from, to]);
+  }
+  return { styles, stretches };
+}
+
+// The part of a line that a press means: [from, to], whole icons, without marks and blanks at its ends. Empty when there are only those.
+function chosenPart(line, styles, start, end) {
+  let from = start, to = end;
+  for (const icon of tokensIn(line)) if (icon.from < end && icon.to > start) [from, to] = [Math.min(from, icon.from), Math.max(to, icon.to)];
+  const isEdge = (i) => styles[i] === null || isBlank(line[i]);
+  while (from < to && isEdge(from)) from++;
+  while (to > from && isEdge(to - 1)) to--;
+  return [from, to];
+}
+
+/**
+ * One line with a style for its chosen part, or null when the reader would draw what is written in another way than it is meant.
+ * Every marked stretch that the part touches is written anew with it: its old marks would stand against the new ones.
+ */
+function restyled(line, { styles, stretches }, [start, end], style) {
+  const wanted = styles.map((now, i) => (now !== null && i >= start && i < end ? style : now));
+  const touched = stretches.filter(([from, to]) => from <= end && to >= start);
+  const from = Math.min(start, ...touched.map(([at]) => at)), to = Math.max(end, ...touched.map(([, at]) => at));
+  const drawn = [];                     // the places of the characters between them that are drawn
+  for (let i = from; i < to; i++) if (wanted[i] !== null) drawn.push(i);
+  let text = line.slice(0, from), first = 0, last = 0;
+  for (let at = 0, next; at < drawn.length; at = next) {                            // run by run, each of one style
+    const kind = wanted[drawn[at]];
+    for (next = at; next < drawn.length && wanted[drawn[next]] === kind;) next++;
+    const run = drawn.slice(at, next), isInk = (i) => !isBlank(line[i]), opens = run.find(isInk), closes = run.findLast(isInk);
+    for (const i of run) {
+      if (i === opens) text += MARKS[kind];                 // a mark stands right beside its words, the blanks go outside
+      if (i === start) first = text.length;
+      text += line[i];
+      if (i === end - 1) last = text.length;
+      if (i === closes) text += MARKS[kind];
+    }
+  }
+  text += line.slice(to);
+  // How a blank is marked cannot be seen.
+  const seen = (chars, kinds) => kinds.map((kind, i) => (kind === null ? "" : isBlank(chars[i]) ? chars[i] : chars[i] + kind)).join("");
+  return seen(text, lineStyles(text).styles) === seen(line, wanted) ? { text, start: first, end: last } : null;
+}
+
+/**
+ * Bold ("**") or italic ("*") for the chosen words, or off when all of them have it. A word is plain, bold or italic, never two of
+ * them, because that is what a card can show; a mark never reaches over a line break. With nothing chosen the marks are written at
+ * the cursor. Stars that are no marks can stand in the way: then the text stays as it is, and `refused` is true.
+ */
+export function toggleMarks(text, start, end, mark) {
+  const chosen = [];                    // the lines with chosen words
+  let from = 0;
+  for (const to of [...Array.from(text.matchAll(LINE_BREAK), (m) => m.index), text.length]) {
+    if (from <= end && to >= start) {
+      const line = text.slice(from, to), read = lineStyles(line), part = chosenPart(line, read.styles, Math.max(start - from, 0), Math.min(end, to) - from);
+      if (part[0] < part[1]) chosen.push({ from, to, line, read, part });
+    }
+    from = to + (text.startsWith("\r\n", to) ? 2 : 1);
+  }
+  if (!chosen.length) return { text: text.slice(0, start) + mark + mark + text.slice(start), start: start + mark.length, end: start + mark.length };
+  const wanted = mark === MARKS.bold ? "bold" : "italic";
+  const isThere = chosen.every(({ read, part }) => read.styles.slice(...part).every((style) => style === null || style === wanted));
+  const pieces = [];                    // of the new text
+  let at = 0, length = 0, first = null, last = 0;           // up to where the old text is in them, and how long they are together
+  const put = (piece) => { pieces.push(piece); length += piece.length; };
+  for (const { from: lineStart, to: lineEnd, line, read, part } of chosen) {
+    const written = restyled(line, read, part, isThere ? "plain" : wanted);
+    if (!written) return { text, start, end, refused: true };
+    put(text.slice(at, lineStart));
+    first ??= length + written.start;
+    last = length + written.end;
+    put(written.text);
+    at = lineEnd;
+  }
+  put(text.slice(at));
+  return { text: pieces.join(""), start: first, end: last };
+}
+
+/** Flavour text: the line the cursor is in becomes italic as a whole, or plain when it is. */
+export function toggleFlavour(text, cursor) {
+  const isBreak = (i) => "\r\n".includes(text[i]);
+  let from = cursor, to = cursor;
+  while (from > 0 && !isBreak(from - 1)) from--;
+  while (to < text.length && !isBreak(to)) to++;
+  return toggleMarks(text, from, to, MARKS.italic);
+}
+
+/** Write an icon or a number, `{name}`, over the selection. An icon that is there is one thing: a selection takes all of it, a cursor goes behind it. */
+export function insertToken(text, start, end, name) {
+  let from = start, to = end;
+  for (const icon of tokensIn(text)) {
+    if (icon.from >= end || icon.to <= start) continue;
+    [from, to] = start === end ? [icon.to, icon.to] : [Math.min(from, icon.from), Math.max(to, icon.to)];
+  }
+  const token = `{${name}}`, at = from + token.length;
+  return { text: text.slice(0, from) + token + text.slice(to), start: at, end: at };
+}
+
+/** A text without its last icon or number and the blanks behind it, or without its last character when it ends in something else. */
+export function removeLastToken(text) {
+  const end = stripEnd(text, NAME_EDGE).length, last = tokensIn(text).at(-1);
+  if (last?.to === end) return text.slice(0, last.from);
+  return text.slice(0, text.length - (text.codePointAt(text.length - 2) > 0xffff ? 2 : 1));      // an emoji is one character
+}
+
+// Whether `{name}` is read as that name.
+const canBeWritten = (name) => !/[{}\r\n]/.test(name) && stripChars(name, NAME_EDGE) !== "";
+
+// The place of the brace that is open at the cursor, or -1. No icon reaches over a line break.
+function openBrace(text, cursor) {
+  let at = cursor - 1;
+  while (at >= 0 && !"{}\r\n".includes(text[at])) at--;
+  return text[at] === "{" ? at : -1;
+}
+
+/**
+ * What can follow the open brace the cursor stands behind: { from, names }, the place of the brace and the names and numbers that
+ * begin with what was typed since, then the ones that hold it. Null without an open brace, and when nothing fits.
+ */
+export function suggestTokens(text, cursor, names) {
+  const from = openBrace(text, cursor);
+  if (from < 0) return null;
+  let next = cursor;
+  while (next < text.length && !"{}\r\n".includes(text[next])) next++;
+  if (text[next] === "}" && next > cursor) return null;     // the cursor stands inside a finished icon
+  const typed = text.slice(from + 1, cursor).toLowerCase(), all = [...names.filter(canBeWritten), ...OFFERED_NUMBERS];
+  const isStart = (name) => name.toLowerCase().startsWith(typed), holds = (name) => name.toLowerCase().includes(typed);
+  const found = [...all.filter(isStart), ...all.filter((name) => !isStart(name) && holds(name))];
+  return found.length ? { from, names: found } : null;
+}
+
+/** Take a name from that list: `{name}` in place of what was typed. A closing brace right behind the cursor is not doubled. */
+export function applySuggestion(text, cursor, name) {
+  const from = openBrace(text, cursor);
+  if (from < 0) return { text, start: cursor, end: cursor };
+  const token = `{${name}}`, at = from + token.length;
+  return { text: text.slice(0, from) + token + text.slice(text[cursor] === "}" ? cursor + 1 : cursor), start: at, end: at };
+}
+
+/**
+ * The icons and numbers of a cost as they are drawn, in order: [{ kind: "icon" | "number" | "unknown", name }]. `find(name)` gives the
+ * name under which there is such an icon, or null. What stands outside braces is left out, and so is what a field does not show.
+ */
+export const costParts = (text, find) => parseRuns(cutText(text, MOST_SHOWN)[0]).filter(([kind]) => kind === "icon").map(([, name]) => {
+  if (NO_ICON.test(name)) return { kind: "number", name };
+  const known = find(name);
+  return known === null ? { kind: "unknown", name } : { kind: "icon", name: known };
+});
+
+/**
+ * The names of the icons a deck can write: those of its folder (`files`, or null) and the pack's samples, in the order of names. Of two
+ * that differ only in case the first is the one that is found. A file named like a number is left out: `{3}` is always the number.
+ */
+export function iconNames(files) {
+  const known = new Set(), isNew = (name) => !known.has(plainName(name)) && known.add(plainName(name));
+  return [...(files ?? []).map((file) => stem(file.name)), ...SAMPLE_NAMES.icons]
+    .filter((name) => canBeWritten(name) && !NO_ICON.test(stripChars(name, NAME_EDGE)) && isNew(name)).sort(naturalCompare);
+}
+
+/** The one part in which two texts differ: { from, to, text }, what stands from `from` to `to` in `before` and `text` in its place. */
+export function changedPart(before, after) {
+  const most = Math.min(before.length, after.length), isInside = (text, at) => text.codePointAt(at - 1) > 0xffff;       // of an emoji
+  let from = 0, same = 0;
+  while (from < most && before[from] === after[from]) from++;
+  if (isInside(before, from) || isInside(after, from)) from--;
+  while (same < most - from && before.at(-1 - same) === after.at(-1 - same)) same++;
+  if (isInside(before, before.length - same) || isInside(after, after.length - same)) same--;
+  return { from, to: before.length - same, text: after.slice(from, after.length - same) };
+}
 
 // ---------- undo ----------
 /** Undo over JSON texts: at most `limit` of them are kept, the current one among them. */
