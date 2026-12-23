@@ -191,19 +191,30 @@ def test_the_page_of_a_pdf_has_the_dpi_of_the_cards(tmp_path):
     assert picture.size == (2480, 3508) and size == pytest.approx((595.3, 841.9), abs=0.5)
 
 
+def test_a_page_that_lies_across_lies_across_in_the_pdf(tmp_path):
+    writer = P.PdfWriter(str(tmp_path / "across.pdf"), 100)
+    for page, _ in P.build_pages(cards(9), LAY, **{**OPTS, "paper": (215.9, 279.4)}):       # US Letter, 4 x 2 on the turned page
+        writer.add(page)
+    writer.close()
+    assert [(picture.size, size) for picture, size in pages_of(tmp_path / "across.pdf")] == [((1100, 850), (792.0, 612.0))] * 2
+
+
 def test_a_page_too_large_for_a_jpeg_is_refused(tmp_path):
     writer = P.PdfWriter(str(tmp_path / "long.pdf"), 2400, "output/long.pdf")
     with pytest.raises(ValueError, match="^A page of 65501 x 2 px is too large for a PDF: a side can have 65,500 px at most. Make the cards"):
         writer.add(Image.new("RGB", (65_501, 2)))
+    with pytest.raises(ValueError, match="^A page of 2 x 65501 px is too large for a PDF"):
+        writer.add(Image.new("RGB", (2, 65_501)))
     assert not (tmp_path / "long.pdf").exists()
     writer.add(Image.new("RGB", (65_500, 2)))                           # the largest there is
     writer.close()
     assert len(read_pdf(tmp_path / "long.pdf")) == 1
 
 
-def test_a_page_that_makes_no_jpeg_gives_the_sentence(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error", [OSError, ValueError])
+def test_a_page_that_makes_no_jpeg_gives_the_sentence(tmp_path, monkeypatch, error):
     def broken(*args, **kwargs):
-        raise OSError("broken data stream when writing image file")
+        raise error("broken data stream when writing image file")
 
     monkeypatch.setattr(Image.Image, "save", broken)
     with pytest.raises(ValueError, match="^The file output/x.pdf could not be written: broken data stream"):
@@ -215,6 +226,9 @@ def test_a_mark_thinner_than_a_pixel_is_one_pixel_wide():
     y = px(C.print_grid(210, 297, 63.5, 88.9, 3, 5)["places"][0])[1]
     reds = [x for x in range(page.width) if page.getpixel((x, y - 8)) == RED]
     assert len(reds) == 6 and all(b - a > 1 for a, b in zip(reds, reds[1:]))          # one for each side of the three columns
+    x = px(C.print_grid(210, 297, 63.5, 88.9, 3, 5)["places"][0])[0]
+    reds = [y for y in range(page.height) if page.getpixel((x - 5, y)) == RED]
+    assert len(reds) == 6 and all(b - a > 1 for a, b in zip(reds, reds[1:]))          # and one pixel high at the sides of the three rows
 
 
 def test_a_pdf_is_written_page_by_page(tmp_path):

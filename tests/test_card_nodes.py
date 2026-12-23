@@ -655,10 +655,35 @@ def test_the_settings_of_the_marks_reach_the_pages(out_dir):
 
 
 def test_the_page_of_the_pdf_has_the_dpi_of_the_cards_not_of_the_layout(out_dir):
-    out = sheet(cards=torch.zeros((1, 1050, 750, 3)))                       # of 300 dpi; the layout says 100
+    out = sheet(cards=torch.zeros((1, 1050, 750, 3)), save_pages=True, save_cards=True, back=BACK["back"])     # of 300 dpi; the layout says 100
     data = (out_dir / "cards" / "untitled" / "print.pdf").read_bytes()
     assert out.result[0].shape == (1, 3508, 2480, 3)
     assert [float(v) for v in re.search(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", data).groups()] == pytest.approx([595.3, 841.9], abs=0.5)
+    pictures = [out_dir / file for file in printed(out)["files"][1:]]
+    assert [p.name for p in pictures] == ["print-01.png", "card-001.png", "back.png"]
+    for path in pictures:
+        with Image.open(path) as im:
+            assert im.info["dpi"] == pytest.approx((300, 300), abs=0.5)
+
+
+def test_pages_that_lie_across_are_told_and_so_is_a_mark_without_room(out_dir):
+    told = printed(sheet(9, paper="US Letter, 8.5 x 11 in"))
+    assert (told["landscape"], told["per_page"], told["pages"]) == (True, 8, 2)
+    data = (out_dir / "cards" / "untitled" / "print.pdf").read_bytes()
+    assert re.findall(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", data) == [(b"792.000", b"612.000")] * 2
+    assert printed(sheet(1))["notes"] == []
+    [note] = printed(sheet(1, gap_mm=4.0))["notes"]
+    assert note.startswith("Cut marks at the page edge are shorter than 1 mm or left out")
+
+
+def test_the_pdf_is_whole_after_an_error(out_dir):
+    (out_dir / "cards" / "untitled" / "print-02.png").mkdir(parents=True)                       # the second page picture cannot be saved
+    with pytest.raises(ValueError, match="The picture output/cards/untitled/print-02.png could not be saved"):
+        sheet(20, save_pages=True)
+    data = (out_dir / "cards" / "untitled" / "print.pdf").read_bytes()
+    assert data.endswith(b"%%EOF\n") and re.findall(rb"/Count (\d+)", data) == [b"2"] and data.count(b"/Type /Page ") == 2
+    start = int(re.search(rb"startxref\n(\d+)\n", data).group(1))
+    assert data[start:].startswith(b"xref\n0 9\n")
 
 
 def test_no_back_pages_with_a_back_wired(out_dir):
