@@ -225,7 +225,7 @@ function sourceOf(node, inputName) {
   return (found && graph.getNodeById(found.origin_id)) ?? null;
 }
 
-const isOfType = (node, id) => node?.type === id || node?.comfyClass === id;
+export const isOfType = (node, id) => node?.type === id || node?.comfyClass === id;
 
 /** The ITL Card Layout node wired into `layout`, or null. */
 export function upstreamLayoutNode(node) {
@@ -236,14 +236,21 @@ export function upstreamLayoutNode(node) {
 /** The layout object of the ITL Card Layout wired into "layout", or null: none is wired, or it cannot be read now. */
 export const upstreamLayout = (node) => upstreamLayoutNode(node)?._cardLayout ?? null;
 
-/** The node of a type that is wired into an input, also through reroutes, or null. */
-function sourceOfType(node, inputName, id) {
+/** The node wired into an input, or null. Reroutes are passed by: it is the one behind them. */
+export function sourceBehind(node, inputName) {
   let source = sourceOf(node, inputName);
   const seen = new Set();
-  while (source && !isOfType(source, id) && !seen.has(source)) {
+  while (source && /reroute/i.test(source.type) && source.inputs?.length === 1) {
+    if (seen.has(source)) return null;
     seen.add(source);
-    source = /reroute/i.test(source.type) && source.inputs?.length === 1 ? sourceOf(source, source.inputs[0].name) : null;
+    source = sourceOf(source, source.inputs[0].name);
   }
+  return source;
+}
+
+/** The node of a type that is wired into an input, also through reroutes, or null. */
+function sourceOfType(node, inputName, id) {
+  const source = sourceBehind(node, inputName);
   return isOfType(source, id) ? source : null;
 }
 
@@ -305,7 +312,7 @@ const isMadeByWire = (composer) => Boolean(composer.inputs?.some((i) => ["make",
  * it, as in "6:3". There is one for every place where the subgraph is used and runs; `resting` counts the places whose
  * subgraph node is muted or bypassed too. None when the node cannot be found.
  */
-function serverNames(node, { resting = false } = {}) {
+export function serverNames(node, { resting = false } = {}) {
   if (isRoot(node.graph)) return [String(node.id)];
   const names = [];
   const look = (graph, ids, within) => {

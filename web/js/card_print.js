@@ -15,8 +15,9 @@
 import { chainCallback } from "./utility.js";
 import * as C from "./card_core.js";
 import { addFittingWidget, addSupportBar, keepUnderPreview, onRunOf, scrollingList } from "./card_composer.js";
-import { isAsleep, keepStep, memory, runAlone, sheetSources } from "./card_deckbuilder.js";
+import { isAsleep, keepStep, memory, runAlone, serverNames, sheetSources } from "./card_deckbuilder.js";
 import { el, injectStyle, statusLine } from "./card_ui.js";
+import { downstreamNodes, flowOf, isRoot } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
 const NODE_ID = "ITLCardPrintSheet";
@@ -31,7 +32,7 @@ const MOST_FILES = 300;                 // lines that are built at once
 const INPUTS = ["paper", "paper_width_mm", "paper_height_mm", "margin_mm", "gap_mm", "cut_marks", "mark_length_mm", "mark_width_mm", "mark_colour",
   "backs", "save_pdf", "save_pages", "save_cards", "file_name"];              // what the sketch and its words are made from
 const PLACES = ["file_name", "card_file_name"];         // of the files: the sketch itself does not show them
-const MAKING = "The print sheet is being made.";
+const MAKING = "The print sheet is being made.", WAITING = "ComfyUI was still sending another run. This one waits in line behind it.";
 const WITH_BACKS = "a back page after each page", WITH_BLEED = "with bleed";
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -96,12 +97,12 @@ function shape(tag, attributes, text) {
 
 const box = ([x, y, width, height], look) => shape("rect", { x, y, width, height, ...look });
 
-/** One page of a plan as a drawing in mm. `numbers` are those of its cards, in the order of the places; null draws them without. */
+/** One page of a plan as a drawing in mm. `numbers` are those of its cards, in the order of the places; with null every place is an empty box. */
 function drawPage({ grid, cardW, cardH, bleed, margin, marks, colour }, numbers, isBack) {
   const [width, height] = grid.paper, px = Math.max(width, height) / LONG_SIDE;         // mm that are one pixel of the sketch
   const page = shape("svg", { viewBox: `0 0 ${width} ${height}`, width: width / px, height: height / px, class: "itl-card-print-page" });
   const line = { fill: "none", "stroke-width": px };
-  const places = isBack ? C.mirrorPlaces(grid, numbers.length) : grid.places.slice(0, numbers?.length ?? grid.places.length);
+  const places = !numbers ? grid.places : isBack ? C.mirrorPlaces(grid, numbers.length) : grid.places.slice(0, numbers.length);
   if (places.length > MOST_BOXES) {             // too small to see one by one
     const [left, top] = grid.places[0], [right, bottom] = [grid.xs.at(-1), grid.ys.at(-1)];
     page.append(box([left, top, right - left, bottom - top], { fill: "#dfe3ea", stroke: "#8a93a3", "stroke-width": px }));
@@ -126,6 +127,66 @@ function drawPage({ grid, cardW, cardH, bleed, margin, marks, colour }, numbers,
   return page;
 }
 
+/** The node in the graph of `node` that an id of ComfyUI's server names, or undefined; a node in a subgraph has the ids that lead to it in front. */
+function namedNode(node, id) {
+  const path = String(id ?? "").split(":");
+  const depth = serverNames(node).map((name) => name.split(":").slice(0, -1)).find((before) => before.every((part, i) => part === path[i]))?.length;
+  return depth === undefined ? undefined : node.graph.nodes.find((n) => String(n.id) === path[depth]);
+}
+
+/**
+ * The line under the button. It says that the print sheet is being made for as long as a run that was asked for here waits or works, so the
+ * runs are counted: a run that fails, is stopped or is taken out of ComfyUI's queue brings no report.
+ */
+class RunLine {
+  constructor(node, parent) {
+    Object.assign(this, { node, status: statusLine(parent), runs: 0, sending: 0, words: "", kind: "", line: MAKING });
+    const onEnd = ({ detail }) => {
+      const named = (detail?.workflow_id ?? flowOf(node)) === flowOf(node) ? namedNode(node, detail?.node_id) : null;
+      if (named && (named === node || downstreamNodes(named).includes(node))) this.count(-1);
+    };
+    // Nothing is left in the queue. A press that is just being sent is not in it yet.
+    const onStatus = ({ detail }) => { if (detail?.exec_info?.queue_remaining === 0) this.count(this.sending - this.runs); };
+    const heard = [["execution_error", onEnd], ["execution_interrupted", onEnd], ["status", onStatus]];
+    for (const [type, listener] of heard) app.api.addEventListener(type, listener);
+    chainCallback(node, "onRemoved", () => { for (const [type, listener] of heard) app.api.removeEventListener(type, listener); });
+  }
+
+  /** What a press has to say; it stands until the next press or report. */
+  say(words, kind = "") {
+    Object.assign(this, { words, kind });
+    this.show();
+  }
+
+  count(change) {
+    this.runs = Math.max(0, this.runs + change);
+    this.show();
+  }
+
+  show() { this.status.say([this.words, this.runs ? this.line : ""].filter(Boolean).join(" "), this.words ? this.kind : ""); }
+
+  /** The report of a run is there. */
+  report() {
+    this.words = "";
+    this.count(-1);
+  }
+
+  /** Ask ComfyUI for a run. It counts from the press on: a short one may be over before ComfyUI's answer is here. */
+  async send(ask) {
+    this.sending++;
+    Object.assign(this, { words: "", line: MAKING });
+    this.count(1);
+    try {
+      const outcome = await ask();
+      if (outcome === "busy") this.line = WAITING;
+      if (outcome !== "refused") { this.show(); return; }
+      this.words = "ComfyUI did not take the run. Its message says why.";
+    } catch (e) { this.words = `The print sheet could not be queued: ${e.message}`; } finally { this.sending--; }
+    this.kind = "error";
+    this.count(-1);
+  }
+}
+
 class Sketch {
   /** `beforeLook` is called before every look at the values. */
   constructor(node, beforeLook) {
@@ -146,19 +207,12 @@ class Sketch {
     this.run = el("button", "itl-card-btn", "\u25b6 Make the print sheet", "Runs this node and what it needs, and nothing else of the workflow");
     this.run.addEventListener("click", () => this.make());
     this.inner.append(this.nav, this.page, this.words, this.run);
-    this.status = statusLine(this.inner);
+    this.status = new RunLine(node, this.inner);
     this.see();
     // The layout, the deck and the settings of the Composer change in other nodes, and an undo or another extension sets a value without a
     // word. So the node looks, and draws only when something that counts is another than before.
     const timer = setInterval(() => { if (!document.hidden) this.see(); }, LOOK);
-    // A run that failed or was stopped: no report comes, so the line that says it is under way has to go here.
-    const onEnd = () => { if (this.inner.querySelector(".itl-card-status").textContent === MAKING) this.status.say(""); };
-    const ends = ["execution_error", "execution_interrupted"];
-    for (const type of ends) app.api.addEventListener(type, onEnd);
-    chainCallback(node, "onRemoved", () => {
-      clearInterval(timer);
-      for (const type of ends) app.api.removeEventListener(type, onEnd);
-    });
+    chainCallback(node, "onRemoved", () => clearInterval(timer));
   }
 
   /** Draw again when what the sketch shows has changed. */
@@ -170,9 +224,9 @@ class Sketch {
     const deck = deckNode?._cardDeck?.cards ?? null, isDeckHidden = !deck && isLinked(node, "deck");
     // The pictures come from the Composer's deck; where that one cannot be seen, there is most likely one for each card of the deck here.
     const composed = composer && sheetSources(composer).deckNode?._cardDeck?.cards, isOne = own("make") === C.MAKE[1], number = own("card_number") ?? null;
-    const count = isOne ? 1 : (composed ?? deck)?.length ?? null;
+    const isEmpty = (composed ?? deck)?.length === 0, count = isOne ? 1 : (composed ?? deck)?.length ?? null;
     const picked = isOne && composed?.length && number !== null ? C.selectCards(composed, C.MAKE[1], number) : [];
-    const from = { size: layoutNode?._cardLayout?.size ?? null, wrong: failed(picked) ? picked.error : count === 0 ? "The deck has no cards yet." : "",
+    const from = { size: layoutNode?._cardLayout?.size ?? null, wrong: failed(picked) ? picked.error : isEmpty ? "The deck has no cards yet." : "",
       count, number: isOne ? number : null, isOne, hasBleed: own("edge") === WITH_BLEED, hasBack: isLinked(node, "back"), isDeckHidden,
       isLayoutLinked: isLinked(node, "layout"), values, linked: [...INPUTS, "card_file_name"].filter((name) => isLinked(node, name)) };
     const copies = deck?.map((card) => C.cellText(card, "copies")) ?? null, look = JSON.stringify([from, copies, deckNode?._cardDeck?.name]);
@@ -231,13 +285,14 @@ class Sketch {
   saveLine(pages) {
     const { save_pdf, save_pages, save_cards, file_name } = this.values;
     if (!save_pdf && !save_pages && !save_cards) return "Nothing is saved. The pages still leave the node through pages.";
-    if (PLACES.some((name) => this.linked.includes(name))) return "Where a run writes comes through a wire.";
+    if (this.linked.includes("file_name")) return "Where a run writes comes through a wire.";
     const typed = `${file_name ?? ""}`.trim().replaceAll("\\", "/").replace(/\.(pdf|png)$/i, ""), at = typed.lastIndexOf("/") + 1;
     const named = (text) => text.replaceAll("[deck]", C.slug(this.deckName) || "untitled"), stem = named(typed.slice(at));
     const cards = this.count === null ? "a picture per card" : counted(this.count, "card"), back = isLinked(this.node, "back") ? ", and the back once" : "";
     const parts = [save_pdf && `${stem}.pdf`, save_pages && `${stem}-01.png${pages > 1 ? ` to ${stem}-${String(pages).padStart(2, "0")}.png` : ""}`,
       save_cards && `the folder ${stem}-cards/ with ${cards}${back}`].filter(Boolean);
-    return `A run writes into output/${named(typed.slice(0, at))}: ${parts.join("; ")}.`;
+    const names = save_cards && this.linked.includes("card_file_name") ? " The names of the single cards come through a wire." : "";
+    return `A run writes into output/${named(typed.slice(0, at))}: ${parts.join("; ")}.${names}`;
   }
 
   async make() {
@@ -247,12 +302,7 @@ class Sketch {
       return;
     }
     if ([NEVER, BYPASS].includes(node.mode) || isAsleep(node)) { status.say("This node is muted or bypassed, or its subgraph is.", "warn"); return; }
-    status.say(MAKING);
-    try {
-      const outcome = await runAlone([node], { save_pdf: widgetOf(node, "save_pdf").value });
-      if (outcome === "busy") status.say("ComfyUI was still sending another run. This one waits in line behind it.");
-      else if (outcome === "refused") status.say("ComfyUI did not take the run. Its message says why.", "error");
-    } catch (e) { status.say(`The print sheet could not be queued: ${e.message}`, "error"); }
+    await status.send(() => runAlone([node], { save_pdf: widgetOf(node, "save_pdf").value }));
   }
 }
 
@@ -378,8 +428,8 @@ app.registerExtension({
       const files = node._cardSheetFiles = new FileList(node);
       addFittingWidget(node, "card_print", sketch.root, sketch.inner, SKETCH_HEIGHT);
       node._cardSheetFilesWidget = addFittingWidget(node, "card_print_files", files.root, files.inner, FILES_HEIGHT);
-      onRunOf(node, (output) => node._cardSheetTake(output));
-      node._cardSheetTake = (output) => { if (files.takeRun(output)) sketch.status.say(""); };
+      node._cardSheetTake = (output) => { if (files.takeRun(output)) sketch.status.report(); };
+      onRunOf(node, node._cardSheetTake);
 
       // Only a new node: a loaded or pasted one keeps its saved size.
       requestAnimationFrame(() => {
@@ -395,7 +445,9 @@ app.registerExtension({
       this._itlCardLoading = false;
     });
 
-    chainCallback(nodeType.prototype, "onExecuted", function (message) { this._cardSheetTake?.(message); });
+    chainCallback(nodeType.prototype, "onExecuted", function (message) {
+      if (!isRoot(this.graph)) this._cardSheetTake?.(message);          // elsewhere onRunOf hears of it: a report counts once
+    });
 
     chainCallback(nodeType.prototype, "onDrawBackground", function () { keepUnderPreview(this, this._cardSheetFilesWidget); });
   },
