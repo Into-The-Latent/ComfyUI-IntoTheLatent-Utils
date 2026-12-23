@@ -490,3 +490,212 @@ Reason: a file that is listed but is no picture (`text.png`, a file of 0 bytes) 
 - [ ] **H3: A comment on pull request 36** with what this task changed, the test output, and what was left. No new pull request, no merge.
 
 **Known and left:** two decks of the same name in two nodes share one place of copies. `x.png` and `X.png` from a file system that keeps both become one file on Windows. A file called like a Windows device (`nul.png`) is not caught. The fingerprint of a deck with 20 folders of 2,000 files takes about 4 s on every run; one folder of 2,000 takes 0.3 s. The system's real folder dialog, a real Firefox and the ComfyUI desktop app were not driven.
+
+---
+
+### Task 7: Fixes from the second review
+
+Added on 2026-12-23, after Task 6 was built and a second review looked at its commits (`132c548..ed6c9bc`). That review found no file read or written outside `itl_cards/<a>/<b>`, the twins agreeing on 33,000 random cases, and 200,000 made places all accepted. It found that matching by name is still wrong as soon as file names carry a number or another word, and some smaller points. The matching rule of Task 6 was wrong, not its build. Same branch, same pull request. Every point is decided.
+
+The reviewer's scripts and screenshots are in `...\scratchpad\review10\` (`match_cases.py`, `b1.py` to `b5.py`, `badpics.py`, `shots\`). Copy what helps; do not run them from there.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`, `nodes/card_draw.py`, `web/js/card_deckbuilder.js`, `web/js/card_pictures.js`, `README.md`
+- Modify: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/js/card_core.check.mjs`
+
+#### Part A: match by name, the third rule (must be fixed before the merge)
+
+Reason: the second pass of Task 6 took the first file in order that held any key. Cards `001` "Goblin King" and `002` "Goblin" with `001_goblin-king.png` and `002_goblin.png` both got the king, although that is the README's own pattern. "Goblin" and "Dark Goblin" with the names ComfyUI's Save Image writes (`goblin_00001_.png`, `dark_goblin_00001_.png`) both got the dark one. This rule replaces A2 of Task 6. It was run as a prototype against the 38 cases below and against the 20 cases the repo has; all 38 pass.
+
+- [ ] **A1: Cases first.** The shared list `match` of `tests/card_cases.json` becomes the 38 cases below, plus the cases that are there now. A case says `matched` and `open` outright (the tests compare them with the report), because a card that had its picture before counts in neither; a case of the old list gets them added. Three cases of the old list change their result, as meant:
+  - "Drake" with `drakes.png`, `old_drake_2.png`, `drake 3.png` now gets `drake 3` (fewer words left over).
+  - id `12`, name "Moon" with `moon.png`, `12.png` now gets `12` (an equal id before an equal name).
+  - the id of one letter outside the first plane with a file of exactly that name now gets it (an equal name counts at any length).
+
+```json
+[
+  {"what": "exact names", "cards": [{"name": "Goblin"}, {"name": "Goblin King"}], "files": ["goblin-king.png", "goblin.png"], "name_column": null, "cells": ["goblin", "goblin-king"], "matched": 2, "open": 0},
+  {"what": "exact beats holding", "cards": [{"name": "Drake"}], "files": ["cinderwing-drake.png", "drake.png"], "name_column": null, "cells": ["drake"], "matched": 1, "open": 0},
+  {"what": "holding when alone", "cards": [{"name": "Drake"}], "files": ["cinderwing-drake.png"], "name_column": null, "cells": ["cinderwing-drake"], "matched": 1, "open": 0},
+  {"what": "no part of a word 1", "cards": [{"name": "Elf"}], "files": ["self-portrait.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "no part of a word 2", "cards": [{"name": "Orc"}], "files": ["sorcerer.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "no part of a word 3", "cards": [{"name": "Ice"}], "files": ["dice.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "no part of a word 4", "cards": [{"name": "Ember"}], "files": ["september.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "no part of a number", "cards": [{"id": "12"}], "files": ["2012-sun.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "name exact beside a number", "cards": [{"id": "12", "name": "Moon"}], "files": ["2012-sun.png", "moon.png"], "name_column": null, "cells": ["moon"], "matched": 1, "open": 0},
+  {"what": "id as a whole part", "cards": [{"id": "12"}], "files": ["12-moon.png"], "name_column": null, "cells": ["12-moon"], "matched": 1, "open": 0},
+  {"what": "the card's name is longer", "cards": [{"name": "Cinderwing Drake, the Red"}], "files": ["cinderwing-drake.png"], "name_column": null, "cells": ["cinderwing-drake"], "matched": 1, "open": 0},
+  {"what": "by title", "cards": [{"number": "VI", "title": "The River"}], "files": ["river-vision.png", "the-river.png"], "name_column": null, "cells": ["the-river"], "matched": 1, "open": 0},
+  {"what": "the name column, without it", "cards": [{"question": "Blue Moon"}], "files": ["blue-moon.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "the name column", "cards": [{"question": "Blue Moon"}], "files": ["blue-moon.png"], "name_column": "question", "cells": ["blue-moon"], "matched": 1, "open": 0},
+  {"what": "the name column, card with an id", "cards": [{"id": "077", "question": "Blue Moon"}], "files": ["blue-moon.png"], "name_column": "question", "cells": ["blue-moon"], "matched": 1, "open": 0},
+  {"what": "the name column is not used beside a name", "cards": [{"name": "Sun", "question": "Blue Moon"}], "files": ["blue-moon.png"], "name_column": "question", "cells": [""], "matched": 0, "open": 1},
+  {"what": "task 1", "cards": [{"id": "001", "name": "Cinderwing Drake"}, {"id": "004", "name": "Lantern of the Hollow"}, {"id": "007", "name": "Paladin"}, {"id": "009", "name": "Ghost"}, {"id": "010", "name": "Kept", "art": "art"}], "files": ["001_cinderwing-drake.png", "007.png", "art.png", "Lantern of the Hollow.jpg"], "name_column": null, "cells": ["001_cinderwing-drake", "Lantern of the Hollow", "007", "", "art"], "matched": 3, "open": 1},
+  {"what": "review 2a: id and name", "cards": [{"id": "001", "name": "Goblin King"}, {"id": "002", "name": "Goblin"}], "files": ["001_goblin-king.png", "002_goblin.png"], "name_column": null, "cells": ["001_goblin-king", "002_goblin"], "matched": 2, "open": 0},
+  {"what": "review 2b: Save Image names", "cards": [{"name": "Goblin"}, {"name": "Dark Goblin"}], "files": ["dark_goblin_00001_.png", "goblin_00001_.png"], "name_column": null, "cells": ["goblin_00001_", "dark_goblin_00001_"], "matched": 2, "open": 0},
+  {"what": "review 2c: a word in front", "cards": [{"name": "Goblin"}, {"name": "Goblin King"}], "files": ["art_goblin-king.png", "art_goblin.png"], "name_column": null, "cells": ["art_goblin", "art_goblin-king"], "matched": 2, "open": 0},
+  {"what": "review 2c: a word behind", "cards": [{"name": "Goblin"}, {"name": "Goblin King"}], "files": ["goblin-king-v2.png", "goblin-v2.png"], "name_column": null, "cells": ["goblin-v2", "goblin-king-v2"], "matched": 2, "open": 0},
+  {"what": "review 2d: numbered variants", "cards": [{"id": "01", "name": "Goblin"}, {"id": "02", "name": "Ogre"}], "files": ["goblin-01.png", "goblin-02.png", "ogre-01.png", "ogre-02.png"], "name_column": null, "cells": ["goblin-01", "ogre-02"], "matched": 2, "open": 0},
+  {"what": "an equal name before a longer one", "cards": [{"id": "01"}], "files": ["01.png", "x-01.png"], "name_column": null, "cells": ["01"], "matched": 1, "open": 0},
+  {"what": "ids of one character, exactly", "cards": [{"id": "1"}, {"id": "2"}, {"id": "3"}, {"id": "4"}, {"id": "5"}, {"id": "6"}, {"id": "7"}, {"id": "8"}, {"id": "9"}, {"id": "10"}, {"id": "11"}, {"id": "12"}], "files": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png", "10.png", "11.png", "12.png"], "name_column": null, "cells": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], "matched": 12, "open": 0},
+  {"what": "a number is a number", "cards": [{"id": "1"}, {"id": "2"}, {"id": "010"}], "files": ["001.png", "002.png", "10.png"], "name_column": null, "cells": ["001", "002", "10"], "matched": 3, "open": 0},
+  {"what": "a short id is not looked for inside a name", "cards": [{"id": "1", "name": "Axe"}], "files": ["goblin-1.png", "sword_00001_.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1},
+  {"what": "the picture of another card is left alone", "cards": [{"name": "Goblin"}, {"name": "Goblin King"}], "files": ["goblin-king.png"], "name_column": null, "cells": ["", "goblin-king"], "matched": 1, "open": 1},
+  {"what": "the picture of another card is left alone, the other way", "cards": [{"name": "Dark Knight"}, {"name": "Knight"}], "files": ["knight.png"], "name_column": null, "cells": ["", "knight"], "matched": 1, "open": 1},
+  {"what": "without its owner it is taken", "cards": [{"name": "Dark Knight"}], "files": ["knight.png"], "name_column": null, "cells": ["knight"], "matched": 1, "open": 0},
+  {"what": "two cards of one name share an equal name", "cards": [{"name": "Forest"}, {"name": "Forest"}], "files": ["forest.png"], "name_column": null, "cells": ["forest", "forest"], "matched": 2, "open": 0},
+  {"what": "two cards of one name take turns", "cards": [{"name": "Forest"}, {"name": "Forest"}, {"name": "Forest"}], "files": ["forest-1.png", "forest-2.png"], "name_column": null, "cells": ["forest-1", "forest-2", "forest-1"], "matched": 3, "open": 0},
+  {"what": "a picture a card has already is tried last", "cards": [{"name": "Forest", "art": "forest-1"}, {"name": "Forest"}], "files": ["forest-1.png", "forest-2.png"], "name_column": null, "cells": ["forest-1", "forest-2"], "matched": 1, "open": 0},
+  {"what": "id before name when both are equal names", "cards": [{"id": "001", "name": "Goblin"}], "files": ["001.png", "goblin.png"], "name_column": null, "cells": ["001"], "matched": 1, "open": 0},
+  {"what": "the name before an id alone", "cards": [{"id": "01", "name": "Goblin"}], "files": ["goblin-02.png", "ogre-01.png"], "name_column": null, "cells": ["goblin-02"], "matched": 1, "open": 0},
+  {"what": "marks of other scripts stay", "cards": [{"name": "\u30d1\u30f3"}, {"name": "\u30d0\u30f3"}], "files": ["\u30d0\u30f3.png", "\u30d1\u30f3.png"], "name_column": null, "cells": ["\u30d1\u30f3", "\u30d0\u30f3"], "matched": 2, "open": 0},
+  {"what": "accents of Latin letters go", "cards": [{"name": "Caf\u00e9 \u00dcber"}], "files": ["cafe-uber.png"], "name_column": null, "cells": ["cafe-uber"], "matched": 1, "open": 0},
+  {"what": "four letters outside the first plane count as four", "cards": [{"name": "\ud801\udc00\ud801\udc01\ud801\udc02\ud801\udc03 x"}], "files": ["\ud801\udc00\ud801\udc01\ud801\udc02\ud801\udc03.png"], "name_column": null, "cells": ["\ud801\udc00\ud801\udc01\ud801\udc02\ud801\udc03"], "matched": 1, "open": 0},
+  {"what": "three such letters are too short for that", "cards": [{"name": "\ud801\udc00\ud801\udc01\ud801\udc02 x"}], "files": ["\ud801\udc00\ud801\udc01\ud801\udc02.png"], "name_column": null, "cells": [""], "matched": 0, "open": 1}
+]
+```
+
+- [ ] **A2: `slug` keeps the marks of other scripts** (twins, shared list `slug`). Reason: it dropped every mark, so `パン` and `バン` were one name, and Hindi and Thai words lost their vowels. New rule: Unicode form NFKD; the marks U+0300 to U+036F go (the accents of Latin, Greek and Cyrillic letters); lower case; `ß` becomes `ss`; Unicode form NFC; every run of characters that are not letters, digits or marks (categories L, N, M) becomes `-`; outer `-` go. The case `プー` in the list changes to give `プー`; add `パン` and `バン` (two results), `Việt Nam` (`viet-nam`) and a Hindi word that keeps its vowel signs. Every other case keeps its result.
+- [ ] **A3: The rule,** in both languages. Signature and report as they are. Lengths are counted by code point. The **parts** of a name are its `slug` cut at `-`.
+  - **The keys of a card:** its id key, the `slug` of `id`; and its name keys, the `slug` of `name` and of `title`, and of its `name_column` value when it has neither a name nor a title. Empty ones and doubles are left out; a name key that equals the id key is left out.
+  - **A file belongs to a card** when its `slug` equals one of that card's keys. A file that belongs to another card of the deck is never given for less than an equal name (grades 2 and 1 below). Every card of the deck counts here, also one that has its picture already.
+  - **A picture is used** when a card of the deck has it in this column, before the match or by it.
+  - **For each card with an empty cell, every file gets a rank; the highest wins, and among equals the first in the list.** No file with a rank: the card stays without.
+    - **Grade 3, the same name.** The file's `slug` equals the id key: `(3, 2)`. It equals a name key: `(3, 1)`. Both are only digits and the same number (`1` and `001`): `(3, 0)`.
+    - **Grade 2, the file holds a key.** A key of 2 or more characters stands in the file's parts as one run. Rank `(2, how many keys it holds, 1 when a name key is among them, 1 when the picture is not used yet, minus the number of the file's parts that no held key covers)`.
+    - **Grade 1, a name key holds the file.** The file's `slug` has 4 or more characters and its parts stand as one run in a name key of 4 or more characters. Rank `(1, 1 when not used yet, the number of the file's parts)`.
+  - The prototype's core, as the reference; where these words and the cases differ from your reading, the cases decide:
+
+```python
+DIGITS = set("0123456789")
+
+
+def is_number(s):
+    return s != "" and set(s) <= DIGITS
+
+
+def holds(big, small):
+    """Whether the parts `small` stand in `big` as one run; gives the place of the first such run, or -1."""
+    n = len(small)
+    for i in range(len(big) - n + 1):
+        if big[i:i + n] == small:
+            return i
+    return -1
+
+
+def keys_of(card, name_column):
+    def blank(v):
+        return slug(v) == ""
+    ident = slug(card.get("id"))
+    names = [slug(card.get("name")), slug(card.get("title"))]
+    if blank(card.get("name")) and blank(card.get("title")) and name_column:
+        names.append(slug(card.get(name_column)))
+    names = [k for i, k in enumerate(names) if k and k not in names[:i]]
+    return ident, [k for k in names if k != ident]
+
+
+def match_by_name(cards, column, files, name_column=None):
+    names = [f["name"] if isinstance(f, dict) else f for f in files]            # in the order of the list
+    slugs = [slug(stem(n)) for n in names]
+    parts = [s.split("-") for s in slugs]
+    all_keys = [keys_of(c, name_column) for c in cards]
+    # a file that is the exact name of a card belongs to that card: no other card gets it for a partial fit
+    owners = {}
+    for ci, (ident, ns) in enumerate(all_keys):
+        for fi, s in enumerate(slugs):
+            if s and (s == ident or s in ns):
+                owners.setdefault(fi, set()).add(ci)
+    used = {slug(c.get(column)) for c in cards if slug(c.get(column))}
+    out, matched, still = [], 0, 0
+    for ci, card in enumerate(cards):
+        card = dict(card)
+        if slug(card.get(column)) == "":
+            ident, ns = all_keys[ci]
+            best = None                                                       # (rank tuple, -place in the list)
+            for fi, s in enumerate(slugs):
+                if not s:
+                    continue
+                rank = None
+                if s == ident:
+                    rank = (3, 2, 0, 0, 0)
+                elif s in ns:
+                    rank = (3, 1, 0, 0, 0)
+                elif is_number(s) and is_number(ident) and int(s) == int(ident):
+                    rank = (3, 0, 0, 0, 0)
+                elif fi not in owners or owners[fi] <= {ci}:
+                    free = 0 if s in used else 1
+                    held = [k for k in ([ident] if len(ident) >= 2 else []) + [k for k in ns if len(k) >= 2]
+                            if holds(parts[fi], k.split("-")) >= 0]
+                    if held:
+                        covered = set()
+                        for k in held:
+                            at = holds(parts[fi], k.split("-"))
+                            covered.update(range(at, at + len(k.split("-"))))
+                        rank = (2, len(held), 1 if any(k in ns for k in held) else 0, free, -(len(parts[fi]) - len(covered)))
+                    elif len(s) >= 4 and any(len(k) >= 4 and holds(k.split("-"), parts[fi]) >= 0 for k in ns):
+                        rank = (1, free, len(parts[fi]), 0, 0)
+                if rank is not None and (best is None or (rank, -fi) > best):
+                    best = (rank, -fi)
+            if best is not None:
+                card[column] = stem(names[-best[1]])
+                used.add(slug(card[column]))
+                matched += 1
+            else:
+                still += 1
+        out.append(card)
+    return out, {"matched": matched, "open": still}
+```
+
+- [ ] **A4: It must stay quick.** 5,000 cards with 2,000 files took 2.4 s before this change. Do not compare every card with every file part by part: index the files by their parts once, and look only at the files that share a part with a key. Measure 2,000 with 2,000 and 5,000 with 2,000 in the browser and in Python; more than 3 s in the browser is a finding to report.
+- [ ] **A5: A random comparison of the twins,** your own: at least 20,000 calls with names made of few words, ids of one to three digits, files with numbers and extra words, letters of other scripts; result and report must be the same.
+- [ ] **A6: README,** "Match pictures to cards by name": a picture named exactly like a card's id, name or title is taken first; then one whose name holds them as whole words, the more of them the better and with the fewest other words; a picture that is another card's exact name is left to that card; cards of one name take turns among numbered pictures. Three sentences, with `001_cinderwing-drake.png` and Save Image's `goblin_00001_.png` as the examples.
+
+#### Part B: the line about missing copies tells the truth
+
+Reason: the set of missing copies was only cleared for files that were uploaded. After the copies had been put back by hand, ⟳ said "3 unchanged" but the line stayed and the pictures stayed broken until the page was loaded again. And for a picture that is gone from the folder and from `input`, the line kept promising "⟳ brings them back".
+
+- [ ] **B1:** every read asks about every listed file that was not uploaded in it (the `HEAD` questions of Task 6, C2, now also for the files that are gone from the folder). What is there is no longer missing, and its pictures are shown again (`showAgain`). What is not there and was not uploaded stays missing.
+- [ ] **B2: Two lines, never a wrong one.**
+  - Before any read, when a picture failed to load and ComfyUI answered 404: `Some copies are missing in ComfyUI's input folder. ⟳ brings them back.` (as now).
+  - After a read, while copies are still missing: `2 pictures are in neither the folder nor ComfyUI's input folder any more: drake.png, moon.png.` With one: `1 picture is in neither …: drake.png.` The first three names, then `and 4 more`. Their cards keep their values and are marked.
+- [ ] **B3: One question per file, not per key.** The answer for a file is kept until the next read; a listed file that is no picture caused a `HEAD` at every typed key.
+- [ ] **B4:** `fileUrl` gives `null` for a file name that fails `isPictureName`, as it does for a place that fails its check. Reason: a name put into `node._cardDeck` by code was asked for.
+
+#### Part C: single pictures and folders
+
+- [ ] **C1: A first folder keeps the single pictures.** Reason: four pictures added with "Add single pictures…" left the list when a folder was chosen afterwards, with the sentence "The 4 pictures of the folder chosen before are no longer listed", though no folder had been chosen; and it only happened when the folder was not called like the column.
+  - A part that was made by single pictures has an empty `folder` (shown as `single pictures` in the line). `read_deck` takes an empty `folder`.
+  - Choosing a folder for such a part is the first folder: its files join the list, the singles stay in it, the place stays the part's place, and the part gets the folder's name. No sentence about a folder before.
+  - "Another folder starts the list anew" (Task 6, C3) is for a part whose `folder` is not empty.
+- [ ] **C2: ⟳ that has to ask follows the same rule as "Choose folder…".** Reason: when ⟳ had to open the dialog and another folder was picked, its pictures were written over the old copies. The same folder (by the remembered handle where there is one, else by its name) is read again; another folder starts the list anew in a place of its own, with the sentence of C3.
+- [ ] **C3: `addSingles` compares names without regard to case.** `A.png` added when `a.png` is listed takes that entry's place, under the new name: on Windows they are one file.
+
+#### Part D: an import during a copy
+
+- [ ] **D1:** the folders an import keeps are looked up when the cards are replaced, not when Import was pressed. Reason: with the question "Replace the 3 cards?" open while a first folder was being copied, the import left `pictures` empty and 25 copied pictures were unknown to the deck.
+
+#### Part E: no file of the deck's folder stops the run
+
+- [ ] **E1: Test first,** in `tests/test_card_draw.py`: a listed file for which the opening raises `RuntimeError` (monkeypatch `Image.open`, or a damaged AVIF if one can be made small) gives the warning of Task 6, F2, and the card is made.
+- [ ] **E2:** for a picture or icon from the deck's folder, **any** `Exception` while it is opened and decoded is that warning. Reason: Pillow raised `RuntimeError` for damaged AVIF files with a `.png` ending (140 of 60,000 damaged files), and `struct.error` before; the list of kinds will never be complete. A sample of the pack keeps the exceptions it has.
+
+#### Part F: small things
+
+- [ ] **F1:** a held Enter key does not choose in the picker (`e.repeat`). Reason: the repeats of the key that opened the picker reached the search and replaced the picture.
+- [ ] **F2:** a shared case in `match` for a card with an id and no name and title, matched by its name column (it is among the 38).
+
+#### Part G: close the task
+
+- [ ] **G1: Run everything** (`python -m pytest -q`, all `node tests/js/*.check.mjs`, the tests inside ComfyUI), and commit and push per part.
+- [ ] **G2: Check in the browser,** without a window, the folder dialog replaced as before, one screenshot per point:
+  1. Cards `001` "Goblin King" and `002` "Goblin" with `001_goblin-king.png`, `002_goblin.png`: each its own. "Goblin" and "Dark Goblin" with `goblin_00001_.png`, `dark_goblin_00001_.png`: each its own. Cards with the ids 1 to 12 and files `1.png` to `12.png`: all twelve.
+  2. A deck without its copies: the line shows. Put the copies back into the test `input` folder by hand; ⟳: the line goes and the pictures show, without loading the page again.
+  3. A listed picture that is gone from the folder and from `input`; ⟳: the second line names it.
+  4. Four single pictures for Art, then a folder `pics` for Art: the four are still listed, no sentence about a folder before.
+  5. ⟳ after the remembered folder was forgotten (clear the page's IndexedDB), with another folder picked: a place of its own, the old copies untouched.
+  6. Import with its question open while a folder is being copied; answer it after the copying: the folder is in the deck.
+  7. Hold Enter on a picture cell for a second: the picture is the same afterwards.
+  8. The seven steps of the issue's "Check in the browser" still pass.
+- [ ] **G3: A comment on pull request 36** with what this task changed, the test output, the speed of matching, and what was left. No new pull request, no merge.
+
+**Known and left:** without the browser's folder dialog, another folder of the same name cannot be told from the same folder. A card whose title equals another card's name gets that card's picture. `1`, `01` and `001` are the same number only for a file whose whole name is a number. No automated test covers `missingCopies`, `isSameFolder`, `noteMissing`, `chooseFolder` and `bringIn`; they are checked in the browser. ⟳ with 2,000 listed files asks 2,000 questions and takes about 6 s.
