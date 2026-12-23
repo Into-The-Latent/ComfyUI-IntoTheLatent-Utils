@@ -1003,7 +1003,8 @@ ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► I
 ```
 
 `layout` is needed because a picture has only pixels: the layout says how large a card is in millimetres. The node shows a sketch of
-every page, with the cards as numbered boxes, and what a run will write. "Make the print sheet" runs only this node and what it needs; ComfyUI's
+every page, with the cards as numbered boxes, and what a run will write. Where it cannot know how many cards a run makes, the boxes are empty and
+it says why. "Make the print sheet" runs only this node and what it needs; ComfyUI's
 own Run makes it together with the rest of the workflow. Afterwards the node lists the files, and a click opens one.
 
 **Print at 100 %.** Printer dialogs like to choose "fit to page"; the cards then come out too small. At 100 % a poker card measures
