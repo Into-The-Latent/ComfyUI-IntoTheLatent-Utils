@@ -829,51 +829,136 @@ def find_picture(files, value):
 
 
 def slug(text):
-    """A text in lower case with hyphens: no accents, and nothing but the letters and digits of any script between them."""
-    plain = "".join(c for c in unicodedata.normalize("NFKD", _as_text(text)) if unicodedata.category(c)[0] != "M")
-    kept = [c if unicodedata.category(c)[0] in "LN" else "-" for c in plain.lower().replace("\u00df", "ss")]
+    """A text in lower case with hyphens between its words: the letters, digits and marks of any script, and no others.
+
+    The accents of Latin, Greek and Cyrillic letters go. The marks of other scripts stay: without them two Japanese names can
+    become one, and a Hindi word loses its vowels.
+    """
+    plain = "".join(c for c in unicodedata.normalize("NFKD", _as_text(text)) if not "\u0300" <= c <= "\u036f")
+    plain = unicodedata.normalize("NFC", plain.lower().replace("\u00df", "ss"))
+    kept = [c if unicodedata.category(c)[0] in "LNM" else "-" for c in plain]
     return re.sub("-+", "-", "".join(kept)).strip("-")
 
 
-def _holds(text, part):
-    """Whether a slug holds another one as whole parts: "goblin-king" holds "goblin", and "sorcerer" does not hold "orc"."""
-    return f"-{part}-" in f"-{text}-"
-
-
-# How a file's name and a key of a card match, the best way first. A key of a card is a slug, as the file's name is here.
-_MATCHES = (
-    lambda name, key: name == key,
-    _holds,
-    lambda name, key: len(key) >= 4 <= len(name) and _holds(key, name),
-)
-
-
 def _match_keys(card, name_column):
-    """What a file can be named after: a card's id, name and title. One with neither name nor title has ``name_column``."""
-    texts = [_as_text(card.get(key)) for key in ("id", "name", "title")]
-    if not any(text.strip(_CSV_NAME_EDGE) for text in texts[1:]):
-        texts.append(card.get(name_column))
-    return [key for key in map(slug, texts) if len(key) >= 2]
+    """What a file can be named after, as slugs: the card's id, and ``[its name, its title]``.
+
+    A card with neither name nor title has ``name_column`` in their place. What is empty or there already is left out.
+    """
+    id_key, *names = [slug(card.get(key)) for key in ("id", "name", "title")]
+    if not any(names) and name_column:
+        names = [slug(card.get(name_column))]
+    return id_key, [key for key in dict.fromkeys(names) if key and key != id_key]
+
+
+def _number(text):
+    """A slug of nothing but digits without its leading zeros, or ``None``: "1" and "001" are the same number."""
+    return (text.lstrip("0") or "0") if text and not text.strip("0123456789") else None
+
+
+class _FileNames:
+    """The files of a folder by the parts of their names (a slug cut at "-"), so that no card looks at every file.
+
+    A file is its place in the list. ``owned`` are the keys of all cards: a file with exactly such a name belongs to that
+    card, and no other gets it for less than an equal name.
+    """
+
+    def __init__(self, files, owned):
+        self.names = [slug(stem(file["name"])) for file in files]
+        self.parts = [name.split("-") for name in self.names]
+        self.first, self.numbers, self._by_part, self._by_name = {}, {}, {}, {}
+        self._holding, self._held_by, self._best = {}, {}, {}           # what has been looked up
+        for i, name in enumerate(self.names):
+            if not name:
+                continue
+            self.first.setdefault(name, i)
+            if _number(name):
+                self.numbers.setdefault(_number(name), i)
+            if name in owned:
+                continue
+            for part in set(self.parts[i]):
+                self._by_part.setdefault(part, []).append(i)
+            if len(name) >= 4:
+                self._by_name.setdefault(name, []).append(i)
+        self._counts = {len(self.parts[i]) for files in self._by_name.values() for i in files}      # of the parts of a name
+
+    def holding(self, key):
+        """``{file: the parts of its name that the key covers}`` for the files whose name holds the key as whole parts."""
+        if key not in self._holding:
+            parts, found = key.split("-"), {}
+            rarest = min((self._by_part.get(part, []) for part in parts), key=len)
+            for i in rarest if len(key) >= 2 else []:
+                at = f"-{self.names[i]}-".find(f"-{key}-")
+                if at >= 0:
+                    start = self.names[i].count("-", 0, at)
+                    found[i] = range(start, start + len(parts))
+            self._holding[key] = found
+        return self._holding[key]
+
+    def held_by(self, key):
+        """The files whose name the key holds as whole parts, when both have 4 or more characters."""
+        if key not in self._held_by:
+            parts = key.split("-") if len(key) >= 4 else []
+            self._held_by[key] = {i for count in self._counts for at in range(len(parts) - count + 1)
+                                  for i in self._by_name.get("-".join(parts[at:at + count]), [])}
+        return self._held_by[key]
+
+    def choices(self, id_key, name_keys):
+        """The files that fit a card best, the best one first. Of these a card gets the first that no other card has."""
+        equal = [self.first.get(id_key), min((self.first[key] for key in name_keys if key in self.first), default=None),
+                 self.numbers.get(_number(id_key))]
+        for i in equal:
+            if i is not None:
+                return [i]
+        hits = tuple(key if self.holding(key) else "" for key in (id_key, *name_keys))
+        if any(hits):                                       # many cards of one name ask for the same
+            if hits not in self._best:
+                self._best[hits] = self._best_holding(hits)
+            return self._best[hits]
+        return sorted({i for key in name_keys for i in self.held_by(key)}, key=lambda i: (-len(self.parts[i]), i))
+
+    def _best_holding(self, hits):
+        """Of the files that hold a key: the ones that hold the most of them, better a name than the id (the first of ``hits``)."""
+        held = [self.holding(key) for key in hits if key]
+        fewest = min(held, key=len)
+        found = [i for i in fewest if all(i in files for files in held)] or {i for files in held for i in files}
+
+        def rank(i):
+            return len([1 for files in held if i in files]), any(i in self.holding(key) for key in hits[1:] if key)
+
+        def others(i):
+            return len(self.parts[i]) - len({part for files in held for part in files.get(i, ())})
+
+        most = max(map(rank, found))
+        return sorted((i for i in found if rank(i) == most), key=lambda i: (others(i), i))
 
 
 def match_by_name(cards, column, files, name_column):
     """Give every card without a picture in ``column`` the file that is named like its id, its name or its title.
 
-    Returns copies of the cards and ``{"matched", "open", "text"}``. All files are looked through for the best way to match
-    first, a name that is equal, then for one that holds the card's as whole parts, then for one that the card's holds;
-    of several files that match in the same way the first one wins.
+    Returns copies of the cards and ``{"matched", "open", "text"}``. A file whose name equals one of these keys comes first,
+    the id before the others, and "001" is the number "1". Then comes a file whose name holds keys as whole words: the more of
+    them the better, better a name than the id alone, better a picture that no card has yet, better with fewer other words.
+    Then one whose name is held by the card's name or title. Of several equally good files the first one wins. A file that is
+    named exactly like another card is left to that card.
     """
-    names = [(slug(stem(file["name"])), file) for file in files]
+    keys = [_match_keys(card, name_column) for card in cards]
+    names = _FileNames(files, {key for id_key, others in keys for key in (id_key, *others)})
+    used = {slug(card.get(column)) for card in cards}
     out, matched, still_open = [], 0, 0
-    for card in cards:
+    for card, (id_key, others) in zip(cards, keys):
         if _as_text(card.get(column)).strip(_CSV_NAME_EDGE):
             out.append(card)
             continue
-        keys = _match_keys(card, name_column) if column in card or len(card) < MOST_COLUMNS else []
-        file = next((file for is_match in _MATCHES for name, file in names if any(is_match(name, key) for key in keys)), None)
-        out.append({**card, column: stem(file["name"])} if file else card)
-        matched += bool(file)
-        still_open += not file
+        choices = names.choices(id_key, others) if column in card or len(card) < MOST_COLUMNS else []
+        if not choices:
+            out.append(card)
+            still_open += 1
+            continue
+        i = next((i for i in choices if names.names[i] not in used), choices[0])
+        used.add(names.names[i])
+        out.append({**card, column: stem(files[i]["name"])})
+        matched += 1
     return out, {"matched": matched, "open": still_open,
                  "text": f"{matched} card{'' if matched == 1 else 's'} got a picture by name, {still_open} still without"}
 

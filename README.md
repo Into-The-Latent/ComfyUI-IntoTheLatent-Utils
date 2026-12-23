@@ -669,10 +669,11 @@ one for the **Icons** when the layout or a text uses some. Each takes its pictur
   keeps the file name without its ending, and upper and lower case do not count. A name that is not in the folder stays and
   is marked. Of `a.png` and `A.jpg` the first in order is used, and the line of the folder says that a name occurs twice.
 - **Match pictures to cards by name** gives every card that has no picture yet the one that is named like its `id`, its `name`
-  or its `title` (a card with neither name nor title: like the first text of the layout). It takes a file with exactly that
-  name first, then one that holds it as whole words, as `001_cinderwing-drake.png` holds the id `001` and the name "Cinderwing
-  Drake", and then one whose name the card's holds; `sorcerer.png` does not go to "Orc", and of several files the first in
-  order is used. A picture that is set already is never changed.
+  or its `title` (a card with neither name nor title: like the first text of the layout). A picture named exactly like one of
+  them is taken first; then one whose name holds them as whole words, the more of them the better and with the fewest other
+  words, as `001_cinderwing-drake.png` holds the id `001` and the name "Cinderwing Drake", and Save Image's
+  `goblin_00001_.png` the name "Goblin". A picture that is another card's exact name is left to that card. Cards of one name
+  take turns among numbered pictures (`forest-1.png`, `forest-2.png`). A picture that is set already is never changed.
 - **An icon** is a file of the icons folder: `{ember}` is `ember.png`. An icon that is not there is a red mark in the draft.
 - Without a folder, and for names it does not have, the sample pictures and icons of the pack are used.
 

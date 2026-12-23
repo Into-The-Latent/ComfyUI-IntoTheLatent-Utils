@@ -887,46 +887,128 @@ export function findPicture(files, value) {
   return null;
 }
 
-/** A text in lower case with hyphens: no accents, and nothing but the letters and digits of any script between them. */
-export const slug = (text) => asText(text).normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replaceAll("\u00df", "ss")
-  .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+/**
+ * A text in lower case with hyphens between its words: the letters, digits and marks of any script, and no others. The accents
+ * of Latin, Greek and Cyrillic letters go. The marks of other scripts stay: without them two Japanese names can become one, and
+ * a Hindi word loses its vowels.
+ */
+export const slug = (text) => asText(text).normalize("NFKD").replace(/[\u0300-\u036f]+/g, "").toLowerCase().replaceAll("\u00df", "ss")
+  .normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-|-$/g, "");
 
-// A slug between two hyphens. So it holds another one only as whole parts: "-goblin-king-" holds "-goblin-", and
-// "-sorcerer-" does not hold "-orc-".
-const asParts = (text) => ({ parts: `-${text}-`, length: [...text].length });
-
-// How the name of a file and a key of a card match, the best way first.
-const MATCHES = [
-  (name, key) => name.parts === key.parts,
-  (name, key) => name.parts.includes(key.parts),
-  (name, key) => key.length >= 4 && name.length >= 4 && key.parts.includes(name.parts),
-];
-
-// What a file can be named after: a card's id, name and title. One with neither name nor title has `nameColumn`.
+/**
+ * What a file can be named after, as slugs: [the card's id, [its name, its title]]. A card with neither name nor title has
+ * `nameColumn` in their place. What is empty or there already is left out.
+ */
 function matchKeys(card, nameColumn) {
-  const texts = ["id", "name", "title"].map((key) => asText(own(card, key)));
-  if (!texts.slice(1).some((text) => text.replace(CSV_NAME_EDGE, ""))) texts.push(own(card, nameColumn));
-  return texts.map((text) => asParts(slug(text))).filter((key) => key.length >= 2);
+  const [idKey, ...given] = ["id", "name", "title"].map((key) => slug(own(card, key)));
+  const names = !given.some(Boolean) && nameColumn ? [slug(own(card, nameColumn))] : given;
+  return [idKey, [...new Set(names)].filter((key) => key && key !== idKey)];
+}
+
+/** A slug of nothing but digits without its leading zeros, or null: "1" and "001" are the same number. */
+const numberIn = (text) => (/^[0-9]+$/.test(text) ? text.replace(/^0+(?=[0-9])/, "") : null);
+
+const hasLength = (text, least) => cutText(text, least - 1)[1];                 // counted as cutText counts, by code point
+
+/**
+ * The files of a folder by the parts of their names (a slug cut at "-"), so that no card looks at every file. A file is its
+ * place in the list. `owned` are the keys of all cards: a file with exactly such a name belongs to that card, and no other gets
+ * it for less than an equal name.
+ */
+class FileNames {
+  first = new Map(); numbers = new Map(); byPart = new Map(); byName = new Map();
+  holding = new Map(); heldBy = new Map(); best = new Map();                   // what has been looked up
+
+  constructor(files, owned) {
+    this.names = files.map((file) => slug(stem(file.name)));
+    this.parts = this.names.map((name) => name.split("-"));
+    const add = (map, key, i) => { if (map.has(key)) map.get(key).push(i); else map.set(key, [i]); };
+    this.names.forEach((name, i) => {
+      if (!name) return;
+      const number = numberIn(name);
+      if (!this.first.has(name)) this.first.set(name, i);
+      if (number !== null && !this.numbers.has(number)) this.numbers.set(number, i);
+      if (owned.has(name)) return;
+      for (const part of new Set(this.parts[i])) add(this.byPart, part, i);
+      if (hasLength(name, 4)) add(this.byName, name, i);
+    });
+    this.counts = new Set([...this.byName.values()].flat().map((i) => this.parts[i].length));         // of the parts of a name
+  }
+
+  /** Map(file => the places of the parts of its name that the key covers) for the files whose name holds the key as whole parts. */
+  whichHold(key) {
+    if (!this.holding.has(key)) {
+      const found = new Map(), parts = key.split("-"), lists = hasLength(key, 2) ? parts.map((part) => this.byPart.get(part) ?? []) : [[]];
+      for (const i of lists.reduce((a, b) => (b.length < a.length ? b : a))) {
+        const at = `-${this.names[i]}-`.indexOf(`-${key}-`);
+        const start = this.names[i].slice(0, Math.max(at, 0)).split("-").length - 1;
+        if (at >= 0) found.set(i, parts.map((_, k) => start + k));
+      }
+      this.holding.set(key, found);
+    }
+    return this.holding.get(key);
+  }
+
+  /** The files whose name the key holds as whole parts, when both have 4 or more characters. */
+  whichAreHeld(key) {
+    if (!this.heldBy.has(key)) {
+      const parts = hasLength(key, 4) ? key.split("-") : [], found = new Set();
+      for (const count of this.counts) {
+        for (let at = 0; at + count <= parts.length; at++) {
+          for (const i of this.byName.get(parts.slice(at, at + count).join("-")) ?? []) found.add(i);
+        }
+      }
+      this.heldBy.set(key, found);
+    }
+    return this.heldBy.get(key);
+  }
+
+  /** The files that fit a card best, the best one first. Of these a card gets the first that no other card has. */
+  choices(idKey, nameKeys) {
+    const named = nameKeys.map((key) => this.first.get(key)).filter((i) => i !== undefined).sort((a, b) => a - b)[0];
+    const equal = this.first.get(idKey) ?? named ?? this.numbers.get(numberIn(idKey));
+    if (equal !== undefined) return [equal];
+    const hits = [idKey, ...nameKeys].map((key) => (this.whichHold(key).size ? key : "")), asked = hits.join(" ");
+    if (hits.some(Boolean)) {           // many cards of one name ask for the same
+      if (!this.best.has(asked)) this.best.set(asked, this.bestHolding(hits));
+      return this.best.get(asked);
+    }
+    return [...new Set(nameKeys.flatMap((key) => [...this.whichAreHeld(key)]))]
+      .sort((a, b) => this.parts[b].length - this.parts[a].length || a - b);
+  }
+
+  /** Of the files that hold a key: the ones that hold the most of them, better a name than the id (the first of `hits`). */
+  bestHolding(hits) {
+    const [byId, ...byName] = hits.map((key) => (key ? this.whichHold(key) : new Map())), held = [byId, ...byName].filter((files) => files.size);
+    const fewest = held.reduce((a, b) => (b.size < a.size ? b : a)), inAll = [...fewest.keys()].filter((i) => held.every((files) => files.has(i)));
+    const found = inAll.length ? inAll : [...new Set(held.flatMap((files) => [...files.keys()]))];
+    const rank = (i) => 2 * held.filter((files) => files.has(i)).length + (byName.some((files) => files.has(i)) ? 1 : 0);
+    const others = (i) => this.parts[i].length - new Set(held.flatMap((files) => files.get(i) ?? [])).size;
+    const ranks = new Map(found.map((i) => [i, rank(i)])), most = found.reduce((best, i) => Math.max(best, ranks.get(i)), 0);
+    return found.filter((i) => ranks.get(i) === most).map((i) => [others(i), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => i);
+  }
 }
 
 /**
  * Give every card without a picture in `column` the file that is named like its id, its name or its title: [cards,
- * { matched, open, text }], with copies of the cards that got one. All files are looked through for the best way to match
- * first, a name that is equal, then for one that holds the card's as whole parts, then for one that the card's holds; of
- * several files that match in the same way the first one wins.
+ * { matched, open, text }], with copies of the cards that got one. A file whose name equals one of these keys comes first, the
+ * id before the others, and "001" is the number "1". Then comes a file whose name holds keys as whole words: the more of them
+ * the better, better a name than the id alone, better a picture that no card has yet, better with fewer other words. Then one
+ * whose name is held by the card's name or title. Of several equally good files the first one wins. A file that is named
+ * exactly like another card is left to that card.
  */
 export function matchByName(cards, column, files, nameColumn) {
-  const names = files.map((file) => [asParts(slug(stem(file.name))), file]);
+  const keys = cards.map((card) => matchKeys(card, nameColumn)), names = new FileNames(files, new Set(keys.flat(2)));
+  const used = new Set(cards.map((card) => slug(own(card, column))));
   let matched = 0, open = 0;
-  const out = cards.map((card) => {
+  const out = cards.map((card, at) => {
     if (cellText(card, column).replace(CSV_NAME_EDGE, "")) return card;
-    const keys = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS ? matchKeys(card, nameColumn) : [];
-    let file = null;
-    for (const isMatch of MATCHES) file ??= names.find(([name]) => keys.some((key) => isMatch(name, key)))?.[1];
-    if (!file) { open++; return card; }
+    const hasRoom = Object.hasOwn(card, column) || Object.keys(card).length < MOST_COLUMNS, choices = hasRoom ? names.choices(...keys[at]) : [];
+    if (!choices.length) { open++; return card; }
+    const i = choices.find((c) => !used.has(names.names[c])) ?? choices[0], filled = { ...card };
+    used.add(names.names[i]);
     matched++;
-    const filled = { ...card };
-    setCell(filled, column, stem(file.name));
+    setCell(filled, column, stem(files[i].name));
     return filled;
   });
   return [out, { matched, open, text: `${matched} card${matched === 1 ? "" : "s"} got a picture by name, ${open} still without` }];

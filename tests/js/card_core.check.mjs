@@ -624,8 +624,8 @@ t("match by name", () => {
   }
   for (const c of CASES.match) {
     const [out, report] = C.matchByName(c.cards, "art", c.files.map((name) => F(name)), c.name_column);
-    assert.deepEqual(out.map((card) => C.cellText(card, "art")), c.cells, JSON.stringify([c.cards, c.files]));
-    assert.equal(report.matched, c.cells.filter(Boolean).length);
+    assert.deepEqual(out.map((card) => C.cellText(card, "art")), c.cells, c.what ?? JSON.stringify([c.cards, c.files]));
+    assert.deepEqual([report.matched, report.open], [c.matched, c.open], c.what);
   }
   const full = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`c${i}`, "x"]));
   assert.equal(C.matchByName([{ ...full, c0: "ab" }], "art", [F("ab.png")], "c0")[1].matched, 0);
