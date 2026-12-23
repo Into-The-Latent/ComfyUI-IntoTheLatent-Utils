@@ -653,18 +653,24 @@ A card's text is written with marks. You do not have to know them: buttons and l
 
 ![The buttons over a text box, and the palette of a cost](assets/CardMaker-writing.jpg)
 
-- **B** and **I** over a text box make the marked words bold or italic, and plain again when you press once more. With nothing marked they
-  write the marks and put the cursor between them. **Ctrl+B** and **Ctrl+I** do the same. A word is bold or italic, not both: I on
-  bold words makes them italic.
+- **The buttons** stand over the texts in which the card reads marks: the text blocks and the lists of the layout. They come when the
+  pointer or the cursor is in the card. A list takes bold, italic and icons only in the first part of a row, before the first `|`. A one-line
+  field, such as a name, and a cost have no bold or italic.
+- **B** and **I** make the marked words bold or italic, and plain again when you press once more. With nothing marked they turn bold or
+  italic on for what you type next, and off again. **Ctrl+B** and **Ctrl+I** do the same. A word is bold or italic, not both: I on
+  bold words makes them italic. Bold and italic words need a space between them.
 - **The icons** beside them write an icon at the cursor, and so do the numbers **1**, **2**, **3** and **X**. They are the pictures of the deck's
   [icons folder](#pictures-from-folders) and the samples of the pack. With more than ten, **more** opens all of them with a search.
-- **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line.
-- **A cost** shows beside its name as small icons, as it will stand on the card; an icon that does not exist is a red disc. A click into the
-  field opens a palette with every icon, the numbers 0 to 5 and X, and **⌫**, which takes the last one away.
+- **"…"** makes the line the cursor is in italic as a whole: flavour text, which the card sets apart with a short line. In a list it is
+  the first part of the row.
+- **A cost** shows beside its name as small icons; an icon that does not exist is a red disc. They show what you typed, not what the layout
+  adds: when it puts the braces around the column itself (`"takes": "{[cost]}"`), a name without braces shows no icon here, though the card
+  has it. A click into the field opens a palette with every icon, the numbers 0 to 5 and X, and **⌫**, which takes the last one away.
 - **Type `{`** in a text box or a cost, and a list of the names opens. It narrows as you type, also by a part of a name. Enter or Tab takes
   the marked one, the arrow keys mark another, a click takes that one, and Escape closes the list.
 - In **Table** the buttons stand once above the table and act on the text box you clicked last.
-- Ctrl+Z in the text box takes back what a button wrote.
+- Ctrl+Z in the text box takes back what a button wrote, also when you pressed it while you were in another box: the box it writes into gets the
+  cursor.
 
 For those who type the marks:
 
@@ -675,8 +681,8 @@ For those who type the marks:
 | `{ember}` | the icon of that name |
 | `{3}`, `{X}` | a number on a disc; any number works, `{12}` too |
 
-Stars that are not meant as marks (`2*3`) can stand in the way of the buttons. Then the text stays as it is and the node says so. More about the
-marks is told [below](#how-text-is-written).
+Stars that are not meant as marks (`2*3`) can stand in the way of the buttons. Then the text stays as it is and the node says so, as it does for
+a line of more than 4,000 characters. More about the marks is told [below](#how-text-is-written).
 
 #### Pictures from folders
 
