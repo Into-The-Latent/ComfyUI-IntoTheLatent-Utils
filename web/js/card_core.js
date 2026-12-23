@@ -1514,16 +1514,25 @@ export function newField(kind, layout) {
 const mapsOf = (layout, column) => (layout?.fields ?? []).flatMap((field) => BY_KEYS.map((key) => own(field, key)))
   .filter((by) => by && own(by, "col") === column).map((by) => by.map);
 
+// The first field that takes a column. A picture whose name is put together by a pattern has no name of its own to choose.
+const fieldOf = (layout, column) => layout?.fields.find((f) => takesColumns(f).includes(column) && (f.kind !== "picture" || f.takes === column));
+
 /**
  * How a column is edited: "picture", "icons", "long" (several lines), "choice" (see choices) or "line". It follows the
- * first field that takes the column. A picture whose name is put together by a pattern has no name of its own to choose.
+ * first field that takes the column.
  */
 export function cellKind(layout, column) {
-  const field = layout?.fields.find((f) => takesColumns(f).includes(column) && (f.kind !== "picture" || f.takes === column));
+  const field = fieldOf(layout, column);
   if (field?.kind === "picture" || field?.kind === "icons") return field.kind;
   if (field?.kind === "textblock" || field?.kind === "list") return "long";
   return mapsOf(layout, column).length ? "choice" : "line";
 }
+
+/**
+ * Where marks and icons are read in the text of a column: in all of it ("text"), in the first part of each row ("list"), icons alone
+ * ("icons", a cost), or nowhere (null). It follows the same field as cellKind.
+ */
+export const cellMarks = (layout, column) => ({ textblock: "text", list: "list", icons: "icons" })[fieldOf(layout, column)?.kind] ?? null;
 
 /** The values a column has a colour for in the layout. */
 export const choices = (layout, column) => [...new Set(mapsOf(layout, column).flatMap((map) => Object.keys(map)))];
@@ -1637,11 +1646,20 @@ export const nameColumn = (layout) => (layout?.fields ?? []).filter((field) => o
 
 // ---------- writing marks into a text ----------
 // What the buttons and the list of the Deckbuilder do to a text. Those that change one give { text, start, end }: the new text
-// and what is selected in it afterwards.
+// and what is selected in it afterwards. One that cannot do what was meant changes nothing and gives `refused: true`, and `why`: "list".
 export const OFFERED_NUMBERS = ["0", "1", "2", "3", "4", "5", "X"];       // any other number can be typed
 const MARKS = { plain: "", bold: "**", italic: "*" };
 const LINE_BREAK = /\r\n|\r|\n/g;
+const isBreak = (char) => char === "\r" || char === "\n";
 const isBlank = (char) => NAME_EDGE.includes(char);
+
+// The line that a cursor stands in, as [from, to].
+function lineAt(text, cursor) {
+  let from = cursor, to = cursor;
+  while (from > 0 && !isBreak(text[from - 1])) from--;
+  while (to < text.length && !isBreak(text[to])) to++;
+  return [from, to];
+}
 
 /** The icons and numbers of a text, [{ from, to, name }]: what ICON finds, in one pass also behind an open brace. */
 const tokensIn = (text) => [...text.matchAll(BRACES)].map((m) => ({ from: m.index, to: m.index + m[0].length, name: stripChars(m[1], NAME_EDGE) }))
@@ -1743,12 +1761,22 @@ export function toggleMarks(text, start, end, mark) {
 }
 
 /** Flavour text: the line the cursor is in becomes italic as a whole, or plain when it is. */
-export function toggleFlavour(text, cursor) {
-  const isBreak = (i) => "\r\n".includes(text[i]);
-  let from = cursor, to = cursor;
-  while (from > 0 && !isBreak(from - 1)) from--;
-  while (to < text.length && !isBreak(to)) to++;
-  return toggleMarks(text, from, to, MARKS.italic);
+export const toggleFlavour = (text, cursor) => toggleMarks(text, ...lineAt(text, cursor), MARKS.italic);
+
+/** Whether a chosen stretch stays in the first part of each row it touches, up to the row's first `|`: a list reads marks and icons only there. */
+export function inFirstPart(text, start, end) {
+  const bar = text.indexOf("|", lineAt(text, start)[0]);
+  return bar < 0 || bar >= end;
+}
+
+/**
+ * One of these functions in the text of a list, `change(text, start, end)`. It gets the text up to the first `|` behind the chosen
+ * stretch and no more, because the reader does not look further either: a star or a brace in the next part is a letter.
+ */
+export function changeFirstPart(change, text, start, end) {
+  if (!inFirstPart(text, start, end)) return { text, start, end, refused: true, why: "list" };
+  const bar = text.indexOf("|", end), to = Math.min(lineAt(text, end)[1], bar < 0 ? text.length : bar), result = change(text.slice(0, to), start, end);
+  return { ...result, text: result.text + text.slice(to) };
 }
 
 /** Write an icon or a number, `{name}`, over the selection. An icon that is there is one thing: a selection takes all of it, a cursor goes behind it. */

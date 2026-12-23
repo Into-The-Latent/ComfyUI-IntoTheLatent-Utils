@@ -11,7 +11,7 @@
  * a column of the card that the list does not show (placeColumn in web/js/card_core.js).
  * Buttons over a text box write the marks for bold, italic, icons and numbers into it, a cost has a palette under its field, and
  * an open brace brings a list of the names; what they make of a text is worked out in web/js/card_core.js ("writing marks into
- * a text").
+ * a text"). Only a box whose text the card reads for marks has them: `marks` of its column (cellMarks) says where it does.
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -59,7 +59,12 @@ const MOST_TILES = 60;                  // pictures shown at a time to choose fr
 const ROW_ICONS = 10;                   // of the buttons over a text box; "more" has the others
 const ROW_NUMBERS = ["1", "2", "3", "X"];
 const NAME_KEYS = ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"];         // while the list of names is open
-const REFUSED = "The stars in this text would be read as marks, so nothing was changed.";
+// Why a press of the writing helpers changed nothing: the `why` of web/js/card_core.js.
+const REFUSED = {
+  stars: "The stars in this text would be read as marks, so nothing was changed.",
+  list: "A list shows bold, italic and icons only in the first part of a row.",
+};
+const NO_MARKS = "A cost has no bold or italic.";
 
 const FONT = `-apple-system,"Segoe UI",Roboto,sans-serif`;
 injectStyle("itl-card-deck-style", `
@@ -774,7 +779,7 @@ class DeckEditor {
 
   redraw() {
     const layout = upstreamLayout(this.node), [columns] = this.columnsOf(this.cards);
-    this.columns = columns.map((name) => ({ name, kind: C.cellKind(layout, name), choices: C.choices(layout, name) }));
+    this.columns = columns.map((name) => ({ name, kind: C.cellKind(layout, name), marks: C.cellMarks(layout, name), choices: C.choices(layout, name) }));
     this.artColumn = C.artColumns(layout)[0] ?? null;       // the one a card shows at the start of its line
     this.canPlace = C.placeFields(layout).length > 0;       // whether a card has a picture that can be placed
     const look = JSON.stringify([this.view, this.columns, this.artColumn, this.canPlace]);
@@ -1400,7 +1405,7 @@ class DeckEditor {
   }
 
   markButton(content, title, mark) {
-    return this.writeButton(content, title, (box) => this.write(box, (text, start, end) => C.toggleMarks(text, start, end, mark)));
+    return this.writeButton(content, title, (box) => this.writeMark(box, (text, start, end) => C.toggleMarks(text, start, end, mark)));
   }
 
   tokenButton(name, content) {
@@ -1435,7 +1440,7 @@ class DeckEditor {
         ...icons.slice(0, ROW_ICONS).map((icon) => this.iconButton(icon)),
         ...(icons.length > ROW_ICONS ? [this.writeButton("more", `All ${icons.length} icons`, (box, b) => this.openIcons(box, b))] : []),
         ...ROW_NUMBERS.map((name) => this.tokenButton(name, disc(name))), line(),
-        this.writeButton(el("i", "", "\"\u2026\""), "Flavour text: the whole line in italic", (box) => this.write(box, C.toggleFlavour)));
+        this.writeButton(el("i", "", "\"\u2026\""), "Flavour text: the whole line in italic", (box) => this.writeMark(box, C.toggleFlavour)));
     };
     row.itlShow();
     this.runButtons(row, boxNow);
@@ -1463,9 +1468,10 @@ class DeckEditor {
    * gets it at the end of its text as one change of the deck, and then the focus.
    */
   write(box, change) {
-    const { card, name } = box.itlCell, { value } = box, isTyping = document.activeElement === box;
-    const result = isTyping ? change(value, box.selectionStart, box.selectionEnd) : change(value, value.length, value.length);
-    if (result.refused) { this.status.say(REFUSED, "warn"); return; }
+    const { card, name, marks } = box.itlCell, { value } = box, isTyping = document.activeElement === box;
+    const chosen = isTyping ? [box.selectionStart, box.selectionEnd] : [value.length, value.length];
+    const result = marks === "list" ? C.changeFirstPart(change, value, ...chosen) : change(value, ...chosen);
+    if (result.refused) { this.status.say(REFUSED[result.why], "warn"); return; }
     if (result.text.length > C.MOST_VALUE) { this.status.say(`A text can have at most ${C.MOST_VALUE} characters.`, "warn"); return; }
     if (result.text !== value && !this.hasRoomFor(card, name)) return;
     this.status.say("");
@@ -1478,6 +1484,12 @@ class DeckEditor {
     }
     applyToBox(box, result);
     this.help(box);
+  }
+
+  /** The same for bold, italic and flavour text, which a cost does not have: it is a row of icons. */
+  writeMark(box, change) {
+    if (box.itlCell.marks === "icons") this.status.say(NO_MARKS, "warn");
+    else this.write(box, change);
   }
 
   /** The icons and numbers of a cost, small, beside the name of its column. */
@@ -1548,7 +1560,7 @@ class DeckEditor {
     const isListed = isMine && this.helper.names !== null;
     if (isListed && this.helper.text === text && this.helper.at === at && at === end) return;
     const names = (isTyped || isListed) && at === end ? C.suggestTokens(text, at, this.icons.map(({ name }) => name))?.names ?? null : null;
-    if (!names && (box.itlCell.kind !== "icons" || (isTyped && !isMine))) {
+    if (!names && (box.itlCell.marks !== "icons" || (isTyped && !isMine))) {
       if (isMine) this.panel?.close();
       return;
     }
@@ -1593,8 +1605,8 @@ class DeckEditor {
       return true;
     }
     const mark = { b: "**", i: "*" }[e.key.toLowerCase()];
-    if (!mark || box.itlCell.kind !== "long" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
-    if (!e.repeat) this.write(box, (text, start, end) => C.toggleMarks(text, start, end, mark));
+    if (!mark || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+    if (!e.repeat) this.writeMark(box, (text, start, end) => C.toggleMarks(text, start, end, mark));
     return true;
   }
 
@@ -1753,7 +1765,7 @@ class DeckEditor {
   }
 
   /** The input of a cell. Typing in it changes this card and the draft, and nothing else of the list. */
-  cellInput(card, { name, kind, choices }) {
+  cellInput(card, { name, kind, marks, choices }) {
     if (kind === "picture") return this.pictureCell(card, name);
     const value = C.cellText(card, name), input = el({ long: "textarea", choice: "select" }[kind] ?? "input");
     if (kind === "choice") {
@@ -1771,13 +1783,13 @@ class DeckEditor {
       this.node._cardChosen = this.cards.indexOf(card);
       this.edit(() => C.setCell(card, name, input.value), "typing");
       if (!input.itlCell) return;
-      if (kind === "icons") input.itlShow?.();
+      if (marks === "icons") input.itlShow?.();
       this.help(input, true);
     });
     // The cell is left after a change: a step of undo of its own, or ComfyUI puts it into one with what is clicked next.
     input.addEventListener("change", keepStep);
-    if (kind === "long" || kind === "icons") {
-      input.itlCell = { card, name, kind };
+    if (marks) {                          // a text box that is one only for its line break has none, and no helpers
+      input.itlCell = { card, name, marks };
       input.addEventListener("focus", () => { this.lastBox = input; this.help(input); });
       input.addEventListener("click", () => this.help(input));
       input.addEventListener("keyup", () => { if (this.helper?.names) this.help(input); });
@@ -1787,10 +1799,10 @@ class DeckEditor {
   }
 
   /** What stands over a cell of a card: the name of its column, with the buttons that write into a text box, or a cost in small icons. */
-  cellHead(card, { name, kind }, input) {
+  cellHead(card, { name, marks }, input) {
     const words = el("div", "itl-card-deck-name", name, name);
-    if (kind !== "long" && kind !== "icons") return words;
-    const head = el("div", "itl-card-deck-head"), beside = kind === "long" ? this.writingRow(() => input) : this.costRow(card, name);
+    if (!marks) return words;
+    const head = el("div", "itl-card-deck-head"), beside = marks === "icons" ? this.costRow(card, name) : this.writingRow(() => input);
     input.itlShow = beside.itlShow;
     head.append(words, beside);
     return head;

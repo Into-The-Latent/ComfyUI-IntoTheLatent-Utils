@@ -925,6 +925,30 @@ t("flavour text: the whole line in italic, and back", () => {
   assert.deepEqual(C.toggleFlavour("", 0), { text: "**", start: 1, end: 1 });
 });
 
+t("a list takes marks and icons only in the first part of a row", () => {
+  const row = "{ember} | Ember Breath | 30", rows = `${row}\n{tide} | Wave | 10`;
+  for (const [text, start, end, isIn] of [[row, 0, 7, true], [row, 8, 8, true], [row, 10, 22, false], [row, 0, 27, false], [row, 9, 9, false], [row, 27, 27, false],
+    [rows, 0, 34, false], [rows, 28, 34, true], [rows, 38, 38, false], ["Ember Breath", 0, 12, true], ["one\ntwo | 3", 0, 7, true], ["one\ntwo | 3", 0, 9, false],
+    ["a | b\r\nc", 7, 8, true], ["a | b\r\nc", 5, 8, false], ["", 0, 0, true]]) assert.equal(C.inFirstPart(text, start, end), isIn, `${JSON.stringify(text)} ${start} ${end}`);
+  const bold = (text, start, end) => C.toggleMarks(text, start, end, "**"), tide = (text, start, end) => C.insertToken(text, start, end, "tide");
+  for (const [change, text, start, end, after, from, to] of [
+    [bold, "Fire Breath | 30", 5, 11, "Fire **Breath** | 30", 7, 13], [tide, row, 7, 7, "{ember}{tide} | Ember Breath | 30", 13, 13],
+    [C.toggleFlavour, "one\nFire Breath | *30", 6, 6, "one\n*Fire Breath* | *30", 5, 16],                      // the card reads the first part alone
+    [bold, "a *b | c* d", 3, 4, "a ***b** | c* d", 5, 6], [bold, "a b* | *c", 0, 1, "**a** b* | *c", 2, 3], [tide, "{a | b}", 0, 2, "{tide} | b}", 6, 6],
+    [bold, "one\ntwo | 3 | *", 0, 7, "**one**\n**two** | 3 | *", 2, 13]]) {
+    const result = C.changeFirstPart(change, text, start, end);
+    assert.deepEqual([result.refused ? "refused" : result.text, result.start, result.end], [after, from, to], text);
+  }
+  for (const change of [bold, tide, C.toggleFlavour]) assert.deepEqual(C.changeFirstPart(change, row, 10, 22), { text: row, start: 10, end: 22, refused: true, why: "list" });
+});
+
+t("where the text of a column is read for marks", () => {
+  const lay = layout("monster-battle");
+  assert.deepEqual(["attacks", "weak", "name", "art", "cost", "id"].map((column) => C.cellMarks(lay, column)), ["list", "text", null, null, null, null]);
+  assert.deepEqual(["cost", "rules", "name", "type"].map((column) => C.cellMarks(layout("creature-duel"), column)), ["icons", "text", null, null]);
+  assert.equal(C.cellMarks(null, "rules"), null);
+});
+
 t("an icon is written at the cursor or over the marked text", () => {
   for (const [text, start, end, name, after, at] of [
     ["pay  now", 4, 4, "ember", "pay {ember} now", 11], ["pay X now", 4, 5, "3", "pay {3} now", 7], ["", 0, 0, "Blue Moon", "{Blue Moon}", 11],
@@ -1017,6 +1041,8 @@ t("a long run of blanks inside a text takes no time", () => {
     "toggleMarks, an open brace": () => C.toggleMarks(`{${"a".repeat(100000)}`, 5, 9, "*"),
     "toggleMarks, many lines": () => C.toggleMarks("a\n".repeat(50000), 0, 100000, "*"),
     toggleFlavour: () => C.toggleFlavour(run(" "), 1),
+    inFirstPart: () => C.inFirstPart(run(" "), 50000, 100001),
+    changeFirstPart: () => C.changeFirstPart((text, start, end) => ({ text, start, end }), run(" "), 50000, 50000),
     insertToken: () => C.insertToken(run(" "), 1, 1, "ember"),
     "insertToken, an open brace": () => C.insertToken(`{${"a".repeat(100000)}`, 1, 1, "ember"),
     removeLastToken: () => C.removeLastToken(`{3}${run(" ")}${" ".repeat(100000)}`),
