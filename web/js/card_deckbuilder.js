@@ -24,7 +24,7 @@
  *                                  With any other, or none, every card that is shown shows what the object holds now
  *   node._cardRedraw()             the wired layout has changed
  *   node._cardLayoutSaved(name, before)   its file has been saved as `name`; until then it was `before`
- *   node._cardTakeReport(report)   what a run of a Composer behind the node says of the cards: `itl_card_report`, read as JSON
+ *   node._cardTakeReport(report, composer)   what a run of a Composer behind the node says of the cards: `itl_card_report`, read as JSON
  *   node._cardShow(index, stamp)   choose a card of such a report and bring it into sight; false when it is not in the deck any more
  *
  * A deck has up to 5,000 cards. The list is made of pieces of 40; a piece gets its cards when it comes into sight, and a card
@@ -265,12 +265,25 @@ export function composersBehind(node, { resting = false } = {}) {
   });
 }
 
+/** The wires into `art` and `frame` of a Composer as a text: the link of each, and whether the node at its other end runs. */
+const wiresOf = (composer) => C.WIRED_COLUMNS.map((name) => {
+  const link = composer.inputs?.find((i) => i.name === name)?.link ?? null;
+  return link === null ? "" : `${link}:${sourceOf(composer, name)?.mode ?? ""}`;
+}).join(" ");
+
 /**
- * The picture columns that a wire into a Composer fills, in every run of the deck of this node. A wire from a node that is muted or
- * bypassed does not count: a run may get no picture through it.
+ * The picture columns that a Composer gets through a wire. The page can only guess: a wire counts when the node at its other end is
+ * neither muted nor bypassed. The node that does not run may stand further away, behind a reroute or in a subgraph, so a run of the
+ * Composer has the last word (wires, kept by takeReport), for as long as the wires are the ones it was told of.
  */
-const wiredColumns = (node) => C.wiredByAll(composersBehind(node).map((composer) => C.WIRED_COLUMNS.filter((name) =>
-  composer.inputs?.some((i) => i.name === name && i.link != null) && ![NEVER, BYPASS].includes(sourceOf(composer, name)?.mode))));
+function wiredInto(composer) {
+  const said = wires.of(composer), isLinked = (name) => Boolean(composer.inputs?.some((i) => i.name === name && i.link != null));
+  if (said?.links === wiresOf(composer)) return said.wired.filter(isLinked);
+  return C.WIRED_COLUMNS.filter((name) => isLinked(name) && ![NEVER, BYPASS].includes(sourceOf(composer, name)?.mode));
+}
+
+/** The picture columns that a wire into the Composer fills, in every run of the deck of this node. */
+const wiredColumns = (node) => C.wiredByAll(composersBehind(node).map(wiredInto));
 
 /** Whether a wire says which cards a Composer makes: what its widgets hold, or give in their place, does not count then. */
 const isMadeByWire = (composer) => Boolean(composer.inputs?.some((i) => ["make", "card_number"].includes(i.name) && i.link != null));
@@ -351,6 +364,7 @@ export function memory() {
   };
 }
 const checks = memory();
+const wires = memory();                 // of a Composer: { links, wired }, what its last run said was wired, and the wires it had then
 
 /** Tell ComfyUI that one change is complete: it keeps a step of undo now. One that cannot be told does so when it likes. */
 function keepStep() {
@@ -457,7 +471,7 @@ class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
       foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
-      known: null, lastBox: null, helper: null, spent: "", isPressed: false,
+      known: null, lastBox: null, helper: null, spent: "", isPressed: false, touched: null,
       // Of the check. `turn` counts its starts: a pass that is not the last one ends. `judged` has what is known of a card, `counts` of all.
       // `progress` is the number of cards a pass has judged, once it tells how far it is, else null. `isLookNew` says that no pass is over yet
       // since the layout, the lists of pictures or the wires changed: then every card is in doubt, and a pass is on its way.
@@ -474,7 +488,7 @@ class DeckEditor {
     node._cardDeckChanged = (reason) => this.changed(reason);
     node._cardRedraw = () => this.redrawSoon();
     node._cardLayoutSaved = (name, before) => this.layoutSaved(name, before);
-    node._cardTakeReport = (report) => this.takeReport(report);
+    node._cardTakeReport = (report, composer) => this.takeReport(report, composer);
     node._cardShow = (index, stamp) => this.showCard(index, stamp);
     this.root = el("div", "itl-card-deck");
     this.inner = el("div", "itl-card-deck-in");
@@ -662,7 +676,9 @@ class DeckEditor {
     this.list.dataset.captureWheel = "true";
     this.list.tabIndex = -1;
     this.list.addEventListener("pointerdown", (e) => {
-      if (!e.target.closest("input,select,textarea,button")) this.list.focus({ preventScroll: true });
+      if (e.target.closest("input,select,textarea,button")) return;
+      this.list.focus({ preventScroll: true });
+      this.touched = e.target;                              // the card under it is the one that is worked on, see workedCard
     });
     this.main.append(this.side, this.list);
     this.foot = el("div", "itl-card-hint itl-card-deck-foot");
@@ -892,7 +908,7 @@ class DeckEditor {
     this.columns = columns.map((name) => ({ name, kind: C.cellKind(layout, name), marks: C.cellMarks(layout, name), choices: C.choices(layout, name) }));
     this.artColumn = C.artColumns(layout)[0] ?? null;       // the one a card shows at the start of its line
     this.canPlace = C.placeFields(layout).length > 0;       // whether a card has a picture that can be placed
-    const look = JSON.stringify([this.view, this.columns, this.artColumn, this.canPlace, this.drawnWith.wired]);      // a picture cell names the wire
+    const look = JSON.stringify([this.view, this.columns, this.artColumn, this.canPlace]);
     if (look !== this.look) this.blocks.clear();            // the cards have to be built anew
     this.look = look;
     for (const [view, button] of Object.entries(this.viewButtons)) button.classList.toggle("on", view === this.view);
@@ -1064,19 +1080,31 @@ class DeckEditor {
    */
   workedCard() {
     const cardOf = (at) => (at && this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null);
-    return cardOf(this.panel?.anchor) ?? cardOf(document.activeElement);
+    const at = document.activeElement;                      // the list itself has it after a click on a card beside its boxes and buttons
+    return cardOf(this.panel?.anchor) ?? cardOf(at === this.list ? this.touched : at);
   }
 
   /**
    * Note the stamps of the wired layout and of the lists of pictures, as the report of a run has them, and the columns that a wire into the
-   * Composer fills. Without a wired layout there are no stamps.
+   * Composer fills. Without a wired layout there are no stamps. Gives whether the wires are others than before.
    */
   takeStamps() {
     const layout = upstreamLayoutNode(this.node)?.widgets?.find((w) => w.name === "layout_json")?.value, lists = JSON.stringify(this.deck?.pictures ?? {});
-    const wired = wiredColumns(this.node), before = this.drawnWith;
-    if (layout === before.layout && lists === before.lists && wired.join() === before.wired.join()) return;
+    const wired = wiredColumns(this.node), before = this.drawnWith, isRewired = wired.join() !== before.wired.join();
+    if (layout === before.layout && lists === before.lists && !isRewired) return false;
     const stamps = typeof layout === "string" ? [C.cardStamp({ layout }), C.picturesStamp(this.deck?.pictures ?? {})] : null;
     this.drawnWith = { layout, lists, wired, stamps };
+    if (isRewired) this.showWires();
+    return isRewired;
+  }
+
+  /** A wire into the Composer came or went: the picture cells and the draft name it. No card is built anew: someone may be typing in one. */
+  showWires() {
+    for (const block of this.blocks.values()) {
+      block.itlThumb?.itlShow();
+      for (const cell of block.itlCells) if (cell.kind === "picture") cell.input.itlShow?.();
+    }
+    this.drawDraft();
   }
 
   /** The warnings a run had for a card with this stamp, or null: none made it as it is now, with the layout, the pictures and the wires there are now. */
@@ -1101,7 +1129,7 @@ class DeckEditor {
    * had, not by what there is now: with another job in line, the layout can have been changed long before the run began. So a
    * Composer with a layout of its own has no word here, a card may stand at another place, and a run of one card leaves the others.
    */
-  takeReport(report) {
+  takeReport(report, composer = null) {
     const { check } = this, { run } = check, most = RUNS_KEPT * Math.max(this.cards.length, report.cards.length) + PIECE;
     for (const { stamp, warnings } of report.cards) {
       const key = C.runKey(report.layout, report.pictures, report.wired, stamp);
@@ -1115,10 +1143,12 @@ class DeckEditor {
     // One card alone says too little of the time a deck takes: with it the estimate jumped after every "Make this card".
     if (report.cards.length > 1 && report.seconds > 0) check.secondsPerCard = report.seconds / report.cards.length;
     checks.keep(this.node, check);
-    const wires = this.drawnWith.wired.join();
-    this.takeStamps();
-    // A node in front of the Composer that was muted or woken changes the wires without a word to this node: it is seen here.
-    if (this.drawnWith.wired.join() !== wires) { this.redraw(); return; }
+    // The run knows what was wired: a node in front of the Composer can be muted, also far away, without a word to this node. Where
+    // that is another thing than the page took it for, all cards are judged again.
+    if (composer && Array.isArray(report.wired)) {
+      wires.keep(composer, { links: wiresOf(composer), wired: C.WIRED_COLUMNS.filter((name) => report.wired.includes(name)) });
+    }
+    if (this.takeStamps()) { this.recheck(); return; }
     this.drawDraft();
     this.countAgain();
   }
@@ -1295,12 +1325,17 @@ class DeckEditor {
     mine.close = popover(anchor, content, width, () => {
       if (this.panel === mine) this.panel = null;
       onClose?.();
-      const at = document.activeElement;
-      if (anchor.tagName === "BUTTON" && anchor.isConnected && (!at || at === document.body)) anchor.focus({ preventScroll: true });
-      this.refilterSoon();
+      this.backTo(anchor);
     }).close;
     this.panel = mine;
     return mine;
+  }
+
+  /** A panel or a question of this button is closed. The focus it had goes to the button; the list has waited and is filtered again. */
+  backTo(anchor) {
+    const at = document.activeElement;
+    if (anchor.tagName === "BUTTON" && anchor.isConnected && (!at || at === document.body)) anchor.focus({ preventScroll: true });
+    this.refilterSoon();
   }
 
   openPlace(column, anchor) {
@@ -1741,7 +1776,7 @@ class DeckEditor {
   async placeAll(card, field, layout, anchor) {
     const { deck } = this, text = C.writePlace(C.placeOf(field, card, layout)), column = C.placeColumn(field, layout);
     const answer = await ask(anchor, `Give all ${this.cards.length} cards this placing?`, ["Give it to all", "Cancel"]);
-    this.refilterSoon();                                    // the list has waited for the answer
+    this.backTo(anchor);                                    // the list has waited for the answer
     if (deck !== this.deck) return;
     if (answer === "Cancel" && this.cards.includes(card)) this.openPlacing(card, anchor, field.takes);
     if (answer !== "Give it to all") return;
@@ -2028,9 +2063,10 @@ class DeckEditor {
   /** The places of the cards that the search and the chip that is on leave in the list. */
   findCards() {
     const { cards, filter } = this, found = C.filterCards(cards, this.search.value, C.placeColumns(upstreamLayout(this.node), cards));     // a placing cannot be seen in the list
-    if (!filter) return found;
-    const worked = this.workedCard();                       // it stays until it is left, also when it has been put right
-    return found.filter((i) => C.hasReason(this.reasonsOf(cards[i]) ?? [], filter) || cards[i] === worked);
+    const shown = filter ? found.filter((i) => C.hasReason(this.reasonsOf(cards[i]) ?? [], filter)) : found;
+    // The card that someone works on stays in the list until it is left, also when it has been put right or the search finds it no more.
+    const worked = cards.indexOf(this.workedCard());
+    return worked < 0 || shown.includes(worked) || !this.found?.includes(worked) ? shown : [...shown, worked].sort((a, b) => a - b);
   }
 
   drawList() {

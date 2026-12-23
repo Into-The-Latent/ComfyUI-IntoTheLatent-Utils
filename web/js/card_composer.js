@@ -88,7 +88,7 @@ class ReportList {
     this.last = report;
     reports.keep(this.node, { last: this.last, lines: this.lines });
     this.draw();
-    deckbuilderOf(this.node)?._cardTakeReport?.(report);
+    deckbuilderOf(this.node)?._cardTakeReport?.(report, this.node);
   }
 
   /** The node was built anew by an undo: the report of its last run is still the one that counts. */

@@ -415,6 +415,7 @@ def test_the_report_says_what_was_wired_into_the_composer(out_dir):
     assert told(compose(**QUIZ_RUN, deck=deck3(), art=red))["wired"] == ["art"]
     assert told(compose(**QUIZ_RUN, deck=deck3(), frame=red))["wired"] == ["frame"]
     assert told(compose(**QUIZ_RUN, deck=deck3(), frame=red, art=torch.zeros((3, 8, 8, 3))))["wired"] == ["art", "frame"]
+    assert told(compose(**QUIZ_RUN, deck=deck3(), art=red, make="only the chosen card", card_number=2))["wired"] == ["art"]     # of one card too
 
 
 def test_the_report_of_one_card_names_the_stamps_and_files_of_the_whole_deck(out_dir):
