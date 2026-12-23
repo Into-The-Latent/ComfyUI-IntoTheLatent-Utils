@@ -7,7 +7,8 @@
  * ComfyUI's user folder, and reads and writes them as CSV; "Read from JSON" takes the cards from the node wired into `json_in`.
  * "Make this card" runs the ITL Card Composers behind the node for the chosen card, and nothing else of the workflow.
  * Above the list stand the folders the deck takes its pictures from (web/js/card_pictures.js); a picture column is a picker
- * of the pictures in its folder.
+ * of the pictures in its folder. "Place" on a card moves and zooms its picture in the box of the layout; the placing is kept in
+ * a column of the card that the list does not show (placeColumn in web/js/card_core.js).
  *
  * The deck lives as JSON text in the hidden widget `deck_json`, which is what Python reads and what a workflow saves; every
  * change is written there at once. On the page, for the other card nodes:
@@ -27,7 +28,7 @@ import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGoo
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import { ask, assetUrl, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, popover, starterDecks, statusLine } from "./card_ui.js";
-import { drawCard } from "./card_draw.js";
+import { drawCard, placeImage } from "./card_draw.js";
 import { deckPictures, entryOf, fileUrl, isSameFolder, missingCopies, partOf, pickFiles, pickFolder, rememberFolder, rereadFolder, uploadPictures } from "./card_pictures.js";
 import { downstreamNodes, flowOf, isRoot, rootGraph } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
@@ -46,6 +47,11 @@ const GUESSED_HEIGHT = { cards: 330, table: 84 };               // of a card tha
 const MOST_NAMED = 300;                 // characters of a text from a file in a line of the node
 const MOST_FOLDERS = 20;                // of a deck, as read_deck has it
 const FOLDER_THUMBS = 7;                // pictures shown in the line of a folder
+const FRAME = 300;                      // px of the longer side of the frame in which a picture is placed
+const NOTCH = 10;                       // percent of zoom for one notch of the wheel
+const WHEEL_REST = 300;                 // ms without a notch until the turning of the wheel counts as one change
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const NO_PICTURE = "This card has no picture the page can show. Choose one first.";
 const MOST_TILES = 60;                  // pictures shown at a time to choose from: each is the whole file, there is no small one
 
 const FONT = `-apple-system,"Segoe UI",Roboto,sans-serif`;
@@ -135,6 +141,17 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-tile.on{border-color:#e0a030}
   .itl-card-deck-tile .itl-card-deck-thumb{width:64px;height:64px;border-radius:4px}
   .itl-card-deck-tile .words{width:100%;max-height:2.5em;overflow:hidden;overflow-wrap:anywhere;text-align:center}
+  .itl-card-deck-left .itl-card-deck-place{width:100%;padding:1px 0;font-size:10.5px}
+  .itl-card-deck-placing{margin:-10px;padding:10px;outline:none}
+  .itl-card-deck-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+  .itl-card-deck-tabs .on{border-color:#e0a030;color:#e0a030}
+  .itl-card-deck-frame{position:relative;overflow:hidden;margin:8px auto;background:#111;outline:1px solid #ffffffaa;cursor:grab;touch-action:none;user-select:none}
+  .itl-card-deck-frame:active{cursor:grabbing}
+  .itl-card-deck-frame img{display:block;width:100%;height:100%;max-width:none;object-fit:cover;pointer-events:none}
+  .itl-card-deck-placing .line{display:flex;align-items:center;gap:7px;margin-top:7px}
+  .itl-card-deck-placing .line .itl-card-hint{flex:1}
+  .itl-card-deck-placing .line b{width:46px;text-align:right;font-weight:600}
+  .itl-card-deck-placing input[type=range]{flex:1;width:auto;margin:0;padding:0;accent-color:#e0a030}
   .itl-card-deck-wide{display:block;width:100%;margin-top:6px}
   .itl-card-deck td[data-kind=picture]{min-width:160px}
   .itl-card-deck-empty{padding:12px;text-align:center;color:#999;border:1px dashed #4b4b4b;border-radius:7px}
@@ -368,7 +385,8 @@ class DeckEditor {
     ];
     const sheet = () => {
       const { cards } = C.readDeck(widget.value).deck ?? { cards: [] };
-      return { cards, columns: C.allColumns(upstreamLayout(node), cards).flat() };
+      const layout = upstreamLayout(node);
+      return { cards, columns: [...C.allColumns(layout, cards).flat(), ...C.placeColumns(layout, cards)] };
     };
     // Excel splits a sheet at the separator of its own language: the one of this browser's numbers is offered first.
     const asSheet = (label, hint, separator) => ({
@@ -520,7 +538,7 @@ class DeckEditor {
   key(e) {
     const at = document.activeElement;
     if (!["Delete", "Backspace"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || isTextField(at)) return;
-    if (!isAsking() && !this.root.contains(at) && !this.root.matches(":hover")) return;
+    if (!isAsking() && !this.panel && !this.root.contains(at) && !this.root.matches(":hover")) return;
     claimKey(e);
     if (isAsking()) return;                                 // what the question is about must not change behind it
     if (at?.tagName === "SELECT" && this.list.contains(at)) {
@@ -846,11 +864,11 @@ class DeckEditor {
     this.showSample();
   }
 
-  /** A pop-over that its own button closes again. */
-  openPanel(anchor, content, width) {
+  /** A pop-over that its own button closes again. `onClose` is called once, however it closes. */
+  openPanel(anchor, content, width, onClose = null) {
     if (this.panel?.anchor === anchor) { this.panel.close(); return null; }
     const mine = { anchor };
-    mine.close = popover(anchor, content, width, () => { if (this.panel === mine) this.panel = null; }).close;
+    mine.close = popover(anchor, content, width, () => { if (this.panel === mine) this.panel = null; onClose?.(); }).close;
     this.panel = mine;
     return mine;
   }
@@ -893,12 +911,13 @@ class DeckEditor {
   /** Pictures are chosen, read and copied by one at a time: until `run` is done, no other can start. What it throws is said. */
   async reading(run) {
     if (this.isReading) return;
-    this.isReading = true;
-    this.drawFolders();
-    try { await run(); } catch (e) { this.status.say(e.message, "error"); } finally {
-      this.isReading = false;
+    const show = (isReading) => {
+      this.isReading = isReading;
       this.drawFolders();
-    }
+      for (const block of this.blocks.values()) for (const button of block.querySelectorAll(".itl-card-deck-place")) button.disabled = isReading;
+    };
+    show(true);
+    try { await run(); } catch (e) { this.status.say(e.message, "error"); } finally { show(false); }
   }
 
   /** Take the pictures of a folder that has been picked, by the rules of takeFolder. */
@@ -1031,6 +1050,10 @@ class DeckEditor {
   // ----- choosing a picture -----
   /** Whether a card can take a value in a column. A card has only so many columns, and one more would make the deck unreadable. */
   hasRoomFor(card, name) {
+    if (C.cutText(name, C.MOST_COLUMN_NAME)[1]) {           // "_place" can make the name of a column too long
+      this.status.say(`The name of a column can have at most ${C.MOST_COLUMN_NAME} characters, and "${C.quoted(name)}" has more.`, "warn");
+      return false;
+    }
     const hasRoom = Object.hasOwn(card, name) || Object.keys(card).length < C.MOST_COLUMNS;
     if (!hasRoom) this.status.say(`A card can have at most ${C.MOST_COLUMNS} columns, and this one has them already.`, "warn");
     return hasRoom;
@@ -1111,6 +1134,142 @@ class DeckEditor {
     box.addEventListener("error", (e) => this.noteMissing(e.target), true);
     show();
     if (this.openPanel(anchor, box, 340)) search.focus({ preventScroll: true });
+  }
+
+  // ----- placing a picture in its box -----
+  /** The address of a picture that can be placed: the one the page can show, so none whose copy is known to be missing. */
+  seenPicture(card, name) {
+    const part = partOf(this.deck, name), file = part ? C.findPicture(part.files, C.cellText(card, name)) : null;
+    return file && this.copyOf(part, file) === "missing" ? null : this.pictureOf(card, name);
+  }
+
+  placeButton(card, text) {
+    const button = this.button(text, "Move and zoom the picture inside its box", () => this.openPlacing(card, button));
+    button.classList.add("itl-card-deck-place");
+    button.disabled = this.isReading;
+    return button;
+  }
+
+  /** The panel in which the picture of a card is moved and zoomed. With several picture columns it has a tab for each. */
+  openPlacing(card, anchor) {
+    if (this.isReading) return;
+    const layout = upstreamLayout(this.node), fields = C.placeFields(layout), seen = fields.map((field) => this.seenPicture(card, field.takes));
+    this.choose(this.cards.indexOf(card));                  // its draft follows
+    const first = seen.findIndex(Boolean);
+    if (first < 0) { this.status.say(NO_PICTURE, "warn"); return; }
+    const box = el("div", "itl-card-deck-placing"), tabs = el("div", "itl-card-deck-tabs"), frame = el("div", "itl-card-deck-frame");
+    const zoom = Object.assign(el("input", "", null, "The mouse wheel over the picture does the same"), { type: "range", min: 100, max: C.MOST_ZOOM, step: 1 });
+    const zoomText = el("b"), where = el("span", "itl-card-hint"), about = el("div", "itl-card-hint itl-card-pop-foot");
+    let field, column, img, size;                           // of the tab that is open; size: the width and height of the frame
+    let isChanged = false, rest = 0;                        // whether ComfyUI has still to be told of a change
+
+    const placing = () => C.placeOf(field, card);
+    const show = () => {
+      const place = placing(), [across, down, percent] = place.map(C.halfUp);
+      placeImage(img, place);
+      zoom.value = percent;
+      zoomText.textContent = `${percent} %`;
+      where.textContent = `across ${across} %, down ${down} %`;
+    };
+    /** One drag, one turn of the wheel or one held key is over: a step of undo. */
+    const finish = () => {
+      clearTimeout(rest);
+      if (isChanged) keepStep();
+      isChanged = false;
+    };
+    // What is shown is what the card holds, in whole percent, so the finished card shows the same. No change writes nothing.
+    const take = (place) => {
+      const text = C.writePlace(place);
+      if (text !== C.writePlace(placing()) && this.cards.includes(card) && this.hasRoomFor(card, column)) {
+        this.node._cardChosen = this.cards.indexOf(card);
+        this.edit(() => C.setCell(card, column, text), "typing");
+        isChanged = true;
+      }
+      show();
+    };
+    const sizes = () => [img.naturalWidth, img.naturalHeight, ...size];        // of a picture that has not loaded: 0
+    const open = (at) => {
+      finish();
+      field = fields[at];
+      column = C.placeColumn(field);
+      [...tabs.children].forEach((tab, i) => tab.classList.toggle("on", i === at));
+      const mm = C.boxToMm(field.box, layout).slice(2), longest = Math.max(...mm, 0.01);
+      size = mm.map((side) => Math.max(1, side / longest * FRAME));
+      [frame.style.width, frame.style.height] = size.map((side) => `${side}px`);
+      img = Object.assign(el("img"), { alt: "", draggable: false, src: seen[at] });
+      frame.replaceChildren(img);
+      about.replaceChildren(`Drag the picture. The box has the shape of the "${C.quoted(field.name || field.takes)}" field (${mm.map((side) => C.halfUp(side * 10) / 10).join(" x ")} mm), `
+        + "so a wide picture moves sideways and a tall one up and down; zoom in to move both ways. Kept per card in the deck, in the column ",
+      el("code", "", C.quoted(column)), ".");
+      show();
+    };
+
+    frame.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !img.naturalWidth) return;
+      e.preventDefault();
+      box.focus({ preventScroll: true });
+      finish();
+      const start = placing(), id = e.pointerId, around = new AbortController();
+      const on = (type, run) => frame.addEventListener(type, (ev) => { if (ev.pointerId === id) run(ev); }, { signal: around.signal });
+      const end = () => { around.abort(); finish(); };
+      frame.setPointerCapture(id);
+      on("pointermove", (ev) => take(C.dragPlace(start, ev.clientX - e.clientX, ev.clientY - e.clientY, ...sizes())));
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(type, end);
+    });
+    frame.addEventListener("wheel", (e) => {                // not passive, or the page would scroll
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.deltaY) return;
+      const [across, down, percent] = placing();
+      take([across, down, Math.min(C.MOST_ZOOM, Math.max(100, percent - Math.sign(e.deltaY) * NOTCH))]);
+      clearTimeout(rest);
+      rest = setTimeout(finish, WHEEL_REST);
+    }, { passive: false });
+    zoom.addEventListener("input", () => { const [across, down] = placing(); take([across, down, Number(zoom.value)]); });
+    zoom.addEventListener("change", finish);
+    box.addEventListener("keydown", (e) => {
+      if (!Object.hasOwn(ARROWS, e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+      e.preventDefault();                                   // also on the slider: the arrows move the picture
+      const step = e.shiftKey ? 10 : 1, [dx, dy] = ARROWS[e.key];
+      if (img.naturalWidth) take(C.nudgePlace(placing(), dx * step, dy * step, ...sizes()));
+    });
+    box.addEventListener("keyup", (e) => { if (Object.hasOwn(ARROWS, e.key)) finish(); });
+
+    const reset = this.button("Reset", "Back to the placing of the layout", () => {
+      finish();
+      if (this.cards.includes(card) && Object.hasOwn(card, column)) this.edit(() => { delete card[column]; });
+      show();
+    });
+    const same = this.button("Same for all cards", "Every card of the deck gets this placing", () => { finish(); this.placeAll(card, field, anchor); });
+    same.disabled = this.cards.length < 2;
+    if (fields.length > 1) {
+      tabs.append(...fields.map(({ takes }, i) => {
+        const tab = this.button(labelOf(takes), seen[i] ? "" : NO_PICTURE, () => open(i));
+        tab.disabled = !seen[i];
+        return tab;
+      }));
+    }
+    const zoomLine = el("div", "line"), last = el("div", "line");
+    zoomLine.append("Zoom", zoom, zoomText);
+    last.append(where, reset, same);
+    box.append(el("div", "itl-card-pop-head", "Place the picture in its box"),
+      el("div", "itl-card-hint", C.quoted(C.cardLabel(card, this.cards.indexOf(card)))), ...(fields.length > 1 ? [tabs] : []), frame, zoomLine, last, about);
+    box.tabIndex = -1;
+    box.dataset.captureWheel = "true";  // see the list of the cards
+    box.addEventListener("error", (e) => this.noteMissing(e.target), true);
+    open(first);
+    if (this.openPanel(anchor, box, FRAME + 40, finish)) box.focus({ preventScroll: true });
+  }
+
+  /** Give every card the placing that one has. The question takes the place of the panel. */
+  async placeAll(card, field, anchor) {
+    const { deck } = this, text = C.writePlace(C.placeOf(field, card)), column = C.placeColumn(field);
+    if (await ask(anchor, `Give all ${this.cards.length} cards this placing?`, ["Give it to all", "Cancel"]) !== "Give it to all" || deck !== this.deck) return;
+    const taking = this.cards.filter((one) => this.hasRoomFor(one, column)), left = this.cards.length - taking.length;
+    if (!taking.length) return;                             // hasRoomFor has said why
+    this.edit(() => { for (const one of taking) C.setCell(one, column, text); });
+    if (left) this.status.say(`${counted(left, "card")} did not get the placing: a card can have at most ${C.MOST_COLUMNS} columns.`, "warn");
+    else this.status.say(`All ${taking.length} cards now place their picture like this one.`, "ok");
   }
 
   // ----- the list -----
@@ -1293,6 +1452,7 @@ class DeckEditor {
 
   acts(card) {
     const box = el("div", "itl-card-deck-acts");
+    if (this.artColumn !== null) box.append(this.placeButton(card, "\u2725"));
     box.append(this.button("\u29c9", "Duplicate this card", () => this.copyCard(card)),
       this.button("\u{1F5D1}", "Remove this card", () => this.removeCard(card)));
     return box;
@@ -1330,7 +1490,7 @@ class DeckEditor {
     left.append(el("div", "itl-card-deck-no"));
     if (this.artColumn !== null) {
       left.classList.add("pic");
-      left.append(block.itlThumb = this.cardThumb(card));
+      left.append(block.itlThumb = this.cardThumb(card), this.placeButton(card, "\u2725 Place"));
     }
     left.append(grip);
     block.itlCells = [];
