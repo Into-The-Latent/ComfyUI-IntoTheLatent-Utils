@@ -140,10 +140,10 @@ class Draft {
     }
   }
 
-  warnText(words) {
+  warnText(words, kind = "text") {
     if (this.isQuick) return;           // nothing is measured there
     const f = this.field;
-    this.warn("text", `"${f.name || f.label || f.takes || "None"}" ${words}`);
+    this.warn(kind, `"${f.name || f.label || f.takes || "None"}" ${words}`);
   }
 
   // What the field says for this card, without what lies behind the most characters a field shows.
@@ -154,8 +154,8 @@ class Draft {
   }
 
   // For a field that is nowhere on the card: what the card says there is missing on it.
-  warnMissing(words) {
-    if (WORD_KINDS.includes(this.field.kind) && C.fieldFilled(this.field, this.card)) this.warnText(words);
+  warnMissing(words, kind = "text") {
+    if (WORD_KINDS.includes(this.field.kind) && C.fieldFilled(this.field, this.card)) this.warnText(words, kind);
   }
 
   // ----- fonts and colours -----
@@ -438,7 +438,7 @@ class Draft {
 
   statbar(root, w, h) {
     const f = this.field, grey = [51, 51, 51, 255], value = C.strip(this.shownText()), part = C.statPart(value);
-    if (part === null && value) this.warnText("is not a number from 0 to 100");
+    if (part === null && value) this.warnText("is not a number from 0 to 100", "value");
     const role = this.role("sans", "body"), labelW = w * 0.34, numberW = w * 0.14, gap = w * 0.03;
     this.cell(root, f.label || "", 0, labelW, h, 0, h * 0.5, role, grey, { weight: BOLD_WEIGHT });
     this.cell(root, value, w - numberW, numberW, h, 0, h * 0.5, role, grey, { weight: BOLD_WEIGHT, align: "right" });
@@ -459,7 +459,7 @@ class Draft {
     const rowH = h / rows.length, px = h / Math.max(2, rows.length) * 0.3;
     rows.forEach((row, i) => {
       const top = i * rowH, cells = row.split("|").map(C.strip);
-      if (cells.slice(3).some(Boolean)) this.warnText("has a row with more than three cells");
+      if (cells.slice(3).some(Boolean)) this.warnText("has a row with more than three cells", "value");
       const units = C.wordGroups(C.parseRuns(cells[0])).flat(), room = cols[0] * w * (1 - 2 * NARROWER);
       const [size, shrunk] = this.isQuick ? [px] : C.fitLine(cells[0], room, px, (_, t, p) => C.lineWidth(units, p, measure));
       if (!this.isQuick && C.lineWidth(units, size, measure) > room) this.warnText("is too long for its box");
@@ -493,7 +493,7 @@ class Draft {
     const [cardW, cardH] = this.size, [x, y, w, h] = field.box;
     if (w <= 0 || h <= 0) { this.warnMissing("is too long for its box"); return; }
     if (w * h > MAX_FIELD_AREA || Math.max(...field.box.map(Math.abs)) > 100) {
-      this.warn("text", `The box of the field "${field.name || field.takes || field.kind}" is far `
+      this.warn("layout", `The box of the field "${field.name || field.takes || field.kind}" is far `
         + "bigger than the card - its numbers are parts of the card, 0 to 1.");
       return;
     }
@@ -512,7 +512,7 @@ class Draft {
       reachY = (width * sin + height * cos - height) / 2;
     }
     if (left - reachX >= cardW || top - reachY >= cardH || left + width + reachX <= 0 || top + height + reachY <= 0) {
-      this.warnMissing("lies outside the card");
+      this.warnMissing("lies outside the card", "layout");
       box.remove();
     }
   }

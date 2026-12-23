@@ -307,9 +307,9 @@ class _Card:
         if warning not in self.warnings:
             self.warnings.append(warning)
 
-    def warn_text(self, words):
+    def warn_text(self, words, kind="text"):
         field = self.field
-        self.warn("text", f'"{field.get("name") or field.get("label") or field.get("takes")}" {words}')
+        self.warn(kind, f'"{field.get("name") or field.get("label") or field.get("takes")}" {words}')
 
     def shown_text(self):
         """What the field says for this card, without what lies behind the most characters a field shows."""
@@ -326,7 +326,7 @@ class _Card:
     def warn_outside(self):
         """For a field that does not touch the card: what the card says there is missing on it."""
         if self.field["kind"] in WORD_KINDS and core.field_filled(self.field, self.card):
-            self.warn_text("lies outside the card")
+            self.warn_text("lies outside the card", "layout")
 
     def role(self, *wanted):
         """The font role of the field, else the first of ``wanted`` the layout has, else its first role."""
@@ -542,7 +542,7 @@ class _Card:
         if part is None:
             part = 0.0
             if value:
-                self.warn_text("is not a number from 0 to 100")
+                self.warn_text("is not a number from 0 to 100", "value")
         layer, draw = self.text_layer(w, h, grey)
         role, px = self.role("sans", "body"), h * 0.5
         label_w, number_w, gap = w * 0.34, w * 0.14, w * 0.03
@@ -575,7 +575,7 @@ class _Card:
             top = i * row_h
             cells = [c.strip() for c in row.split("|")]
             if any(cells[3:]):                                          # a row has three cells; more would vanish
-                self.warn_text("has a row with more than three cells")
+                self.warn_text("has a row with more than three cells", "value")
             cells = (cells + ["", "", ""])[:3]
             units = core.parse_runs(cells[0])
             size, shrunk = core.fit_line(cells[0], cols[0] * w, px, lambda _, t, p: core.line_width(units, p, measure))
@@ -669,7 +669,8 @@ def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs
     ``layout`` comes from ``read_layout``, ``pictures`` is a ``Pictures``. ``corners="round"`` cuts the
     card with the layout's corner radius. ``edge="bleed"`` adds the layout's bleed on every side: the same
     card with its own edge mirrored outwards. A warning is ``{"field", "kind", "message"}`` with the kinds
-    text, picture, icon and font; the card is made anyway.
+    text, picture, icon, font, place (a placing that cannot be read), value (a value the field cannot show) and layout (a box
+    that is not on the card); the card is made anyway.
     """
     if edge == "bleed" and corners == "round":
         raise ValueError('A card with bleed is cut later, so it has square corners. Choose "square", or make it at cut size.')

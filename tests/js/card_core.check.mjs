@@ -1359,6 +1359,9 @@ t("the reasons of a card, from the warnings of its drawing", () => {
   assert.deepEqual(reasons(["font", "no font"], ["text"], ["place", "a placing"], ["font", "no font"]), ["text too long", "no font", "a placing"]);
   assert.deepEqual(reasons(["font", "x".repeat(81)]), ["x".repeat(80)]);
   assert.deepEqual(reasons(["constructor", "odd"]), ["odd"]);
+  const fast = '"speed" is not a number from 0 to 100', away = '"name" lies outside the card';
+  assert.deepEqual(reasons(["layout", away], ["value", fast], ["text"]), ["text too long", away, fast]);
+  assert.deepEqual(C.checkCounts([reasons(["value", fast]), reasons(["layout", away])]), { cards: 2, ready: 0, pictures: 0, icons: 0, text: 0, other: 2 });
 });
 
 t("the deck check counts cards, not warnings", () => {

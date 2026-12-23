@@ -171,7 +171,7 @@ def test_stat_bar_fill_is_the_value_between_0_and_100():
     red = (255, 0, 0, 255)
     assert full == [red, red] and half[0] == red and half[1] != red and red not in none
     no_number = [w for w in draw(lay, {"power": "strong"})[1] if w["message"].endswith("is not a number from 0 to 100")]
-    assert [w["kind"] for w in no_number] == ["text"]
+    assert [w["kind"] for w in no_number] == ["value"]
     assert draw(lay, {"power": "7,5"})[1] == [] and draw(lay, {"power": ""})[1] == []
 
 
@@ -358,7 +358,7 @@ def test_the_first_cell_of_a_list_does_not_walk_down_from_a_large_size(monkeypat
 def test_a_fourth_cell_in_a_list_row_is_reported():
     lay = tiny([{"kind": "list", "takes": "moves", "box": [0.1, 0.1, 0.8, 0.4]}], **PLAYING_CARD)
     warnings = draw(lay, {"moves": "A | Fire | 30 | extra"})[1]
-    assert len(warnings) == 1 and warnings[0]["message"].endswith("has a row with more than three cells")
+    assert [w["kind"] for w in warnings] == ["value"] and warnings[0]["message"].endswith("has a row with more than three cells")
     assert draw(lay, {"moves": "A | Fire | 30 |"})[1] == []                 # an empty fourth cell is no mistake
 
 
@@ -370,12 +370,12 @@ def test_words_outside_the_card_are_reported():
     for box in ([1.2, 0.1, 0.3, 0.1], [-0.5, 0.1, 0.3, 0.1], [0.1, -0.5, 0.3, 0.1], [0.1, 1.2, 0.3, 0.1]):
         off = tiny([{"kind": "text", "takes": "name", "box": box}], **PLAYING_CARD)
         warnings = draw(off, {"name": "7"})[1]
-        assert len(warnings) == 1 and outside(warnings) == ["text"], box
+        assert len(warnings) == 1 and outside(warnings) == ["layout"], box
         assert draw(off, {"name": ""})[1] == []
     partly = tiny([{"kind": "text", "takes": "name", "box": [0.9, 0.1, 0.3, 0.1]}], **PLAYING_CARD)
     assert draw(partly, {"name": "7"})[1] == []                             # the part on the card is drawn
     turned = tiny([{"kind": "text", "takes": "name", "box": [4, 4, 0.3, 0.1], "rotate": 180}], **PLAYING_CARD)
-    assert outside(draw(turned, {"name": "7"})[1]) == ["text"]              # a turned field far away as well
+    assert outside(draw(turned, {"name": "7"})[1]) == ["layout"]              # a turned field far away as well
     # a narrow box beside the card that reaches onto it once it is turned: 15 x 630 pixels become 630 x 15
     reaches = tiny([{"kind": "text", "takes": "name", "box": [1.01, 0.2, 0.02, 0.6], "rotate": 90}], **PLAYING_CARD)
     assert outside(draw(reaches, {"name": "7"})[1]) == []
@@ -452,7 +452,7 @@ def test_a_bleed_wider_than_the_card_and_no_bleed():
 def test_words_in_the_bleed_are_reported():
     lay = tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"},
                 {"kind": "text", "takes": "name", "box": [0.1, -0.09, 0.8, 0.08], "font": "body"}], bleed_mm=2.54)
-    want = [{"field": "name", "kind": "text", "message": '"name" lies outside the card'}]
+    want = [{"field": "name", "kind": "layout", "message": '"name" lies outside the card'}]
     assert draw(lay, {"name": "Drake"})[1] == want and draw(lay, {"name": "Drake"}, edge="bleed")[1] == want
 
 

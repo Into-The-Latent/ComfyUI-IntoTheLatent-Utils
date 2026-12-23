@@ -77,6 +77,7 @@ _PLACE_END = "_place"       # the column with the placing of a card's picture is
 DEFAULT_FILE_NAME = "[id]_[name]"       # of a finished card: a pattern of columns
 MOST_PATTERN = 300          # characters of file_name and of save_to
 MOST_FILE_NAME = 120        # characters of a file name without ".png" and the suffix, and of the name of a folder
+MOST_FILE_BYTES = 200       # of such a name in UTF-8: most file systems outside Windows hold 255 with all that comes behind it
 MOST_SAVE_TO = 200          # characters of the whole folder
 MOST_NAME_NOTES = 20        # about names that occur twice; the rest is counted
 
@@ -135,7 +136,7 @@ _SUBFOLDER = re.compile(r"itl_cards/[A-Za-z0-9_-]{1,80}/[A-Za-z0-9_-]{1,80}")
 _PIECE = re.compile(r"[0-9]+|[^0-9]")                         # of a name that is sorted
 _BRACES = re.compile(r"\{([^{}]*)\}")                         # finds the icons of a long text in one pass
 _NO_ICON = re.compile(r"[0-9]+|X|")                           # what stands in braces and is drawn by code, or is nothing
-_NO_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')             # what a file name cannot hold on Windows
+_NO_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f\ud800-\udfff]')     # what a file name cannot hold on Windows, and half an emoji
 _DOTS = re.compile(r"\.{2,}")                                   # ComfyUI shows no file whose name has ".." in it
 _GAPS = re.compile(r"([_\- ])[_\- ]+")                          # a run of separators shrinks to its first
 _NAME_ENDS = "_- ."                                             # go from both ends of a name: Windows drops a dot there
@@ -1042,8 +1043,11 @@ def safe_subpath(base, subfolder, name=""):
 # ---------- the files of the finished cards ----------
 # These have no twin in the browser: the page shows a file name only from the report of a run. The stamp has one.
 def clean_name(text):
-    """A text as the name of a file or a folder: without what a name cannot hold, at most ``MOST_FILE_NAME`` characters."""
+    """A text as the name of a file or a folder: without what a name cannot hold, at most ``MOST_FILE_NAME`` characters and
+    ``MOST_FILE_BYTES`` bytes."""
     name = _GAPS.sub(r"\1", _DOTS.sub(".", _NO_NAME.sub("-", text))).strip(_NAME_ENDS)[:MOST_FILE_NAME].strip(_NAME_ENDS)
+    while len(name.encode("utf-8")) > MOST_FILE_BYTES:
+        name = name[:-1].rstrip(_NAME_ENDS)
     first, dot, rest = name.partition(".")
     return f"{first}_{dot}{rest}" if _DEVICE.fullmatch(first) else name
 
@@ -1051,13 +1055,17 @@ def clean_name(text):
 def card_file_names(pattern, cards, suffix=""):
     """The file name of every card, with ``suffix`` and ".png" at its end, and notes about the names that occur twice.
 
-    A ``[column]`` of the pattern becomes the card's value as ``slug`` writes it, the rest stays as it was typed. A card
-    whose name comes out empty is called after its number. Two names are the same without regard to case, as on Windows;
-    the later card then gets a number.
+    A ``[column]`` of the pattern becomes the card's value as ``slug`` writes it, the rest stays as it was typed, without a
+    ".png" at its end: that is added. A card whose name comes out empty is called after its number. Two names are the same
+    without regard to case, as on Windows; the later card then gets a number.
     """
-    pattern = pattern if (pattern or "").strip(" \t") else DEFAULT_FILE_NAME
+    pattern = pattern or ""
     if len(pattern) > MOST_PATTERN:
         raise ValueError(f"file_name can have at most {MOST_PATTERN} characters.")
+    pattern = pattern.strip(" \t")
+    if pattern.lower().endswith(".png"):
+        pattern = pattern[:-len(".png")].strip(" \t")
+    pattern = pattern or DEFAULT_FILE_NAME
     names, taken, notes, twice = [], {}, [], 0
     last = {}                                               # the number a name got last: the ones before it are taken for good
     for i, card in enumerate(cards):
@@ -1088,8 +1096,10 @@ def folder_name(pattern, deck_name):
     text = pattern.replace("[deck]", slug(deck_name) or "untitled").replace("\\", "/")
     parts = [part.strip(" ") for part in text.rstrip("/").split("/")] if text else []
     cleaned = [clean_name(part) for part in parts]
-    if len(text) > MOST_SAVE_TO or any(len(part) > MOST_FILE_NAME for part in parts):
-        raise ValueError(f"save_to can have at most {MOST_SAVE_TO} characters, and each folder in it at most {MOST_FILE_NAME}.")
+    is_long = lambda part: len(part) > MOST_FILE_NAME or len(part.encode("utf-8", "surrogatepass")) > MOST_FILE_BYTES
+    if len(text) > MOST_SAVE_TO or any(map(is_long, parts)):
+        raise ValueError(f"save_to can have at most {MOST_SAVE_TO} characters, and each folder in it at most {MOST_FILE_NAME} "
+                         f"characters and {MOST_FILE_BYTES} bytes. A letter of another script can take 2 to 4 bytes.")
     if text.startswith("/") or re.match(r"[A-Za-z]:", text) or any(part in ("", ".", "..") for part in parts) or "" in cleaned:
         raise ValueError(f"The folder must lie inside ComfyUI's output folder: {text[:_MOST_QUOTED]}")
     return "/".join(cleaned)

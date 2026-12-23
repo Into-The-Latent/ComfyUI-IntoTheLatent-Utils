@@ -871,6 +871,37 @@ def test_what_a_file_name_cannot_hold(pattern, name):
     assert C.card_file_names(pattern, [{"id": "7", "name": "Ab"}])[0] == [f"{name}.png"]
 
 
+@pytest.mark.parametrize("pattern, name", [
+    ("[id].png", "7"), ("[id].PNG", "7"), ("[id].png ", "7"), (".png", "7_ab"), (" .Png\t", "7_ab"), ("a.png.png", "a.png"), ("a.pngx", "a.pngx"), ("a.jpg", "a.jpg"),
+    ("png", "png"), ("[id]png", "7png"),
+])
+def test_png_at_the_end_of_the_pattern_is_taken_off_once(pattern, name):
+    assert C.card_file_names(pattern, [{"id": "7", "name": "Ab"}])[0] == [f"{name}.png"]
+
+
+@pytest.mark.parametrize("text, name", [
+    ("\u6771" * 120, "\u6771" * 66), ("\U0001F409" * 120, "\U0001F409" * 50), ("\u00e9" * 120, "\u00e9" * 100), ("x" * 300, "x" * 120),
+    ("a\ud83db", "a-b"), ("a\udc09b", "a-b"), ("\ud83d", ""),                            # half an emoji
+    ("\u6771" * 65 + "ab. -_" + "\u6771", "\u6771" * 65 + "ab"),                         # what stands at the new end goes too
+    ("x" * 118 + ". y", "x" * 118), ("x" * 119 + " " + "y", "x" * 119),
+    ("lpt0", "lpt0_"), ("LPT9.txt", "LPT9_.txt"), ("lpt10", "lpt10"), ("a\x7fb", "a-b"),
+], ids=["3 bytes", "4 bytes", "2 bytes", "1 byte", "first half", "second half", "half alone", "end after bytes", "end after characters", "blank at the end",
+        "lpt0", "lpt9", "lpt10", "u+007f"])
+def test_a_name_is_cut_to_what_a_file_system_holds(text, name):
+    assert C.clean_name(text) == name
+    assert len(name.encode("utf-8")) <= C.MOST_FILE_BYTES
+
+
+def test_the_number_of_a_twin_stands_behind_a_letter():
+    # the shortening for "-2" ends in front of the blank and the dot, so they go: no "x .-2"
+    name = "x" * 116 + ". yz"
+    assert len(name) == 120 and C.clean_name(name) == name
+    assert C.card_file_names(name, [{}, {}])[0] == [name + ".png", "x" * 116 + "-2.png"]
+    # other scripts get a name for every card too
+    names = C.card_file_names("[n]", [{"n": "\u6771" * 200}] * 12)[0]
+    assert len(set(names)) == 12 and all(len(name.encode("utf-8")) < 255 for name in names)
+
+
 def test_no_two_cards_get_one_file_name():
     names = lambda pattern, values: C.card_file_names(pattern, [{"n": value} for value in values])[0]
     assert names("[n]", ["a", "a", "a-2", "A"]) == ["a.png", "a-2.png", "a-2-2.png", "a-3.png"]
@@ -901,6 +932,11 @@ def test_the_folder_cards_are_saved_to():
     for long in ("x" * 201, "x" * 121, "x" * 301):
         with pytest.raises(ValueError, match="at most"):
             C.folder_name(long, "d")
+    assert C.folder_name("a/" + "\u6771" * 66, "d") == "a/" + "\u6771" * 66                                    # 198 bytes
+    for long in ("a/" + "\u6771" * 67, "\U0001F409" * 51, "x" * 121):
+        with pytest.raises(ValueError, match="at most 120 characters and 200 bytes"):
+            C.folder_name(long, "d")
+    assert C.folder_name("a\ud83db", "d") == "a-b"
 
 
 def test_the_stamp_of_a_card():

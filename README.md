@@ -655,7 +655,8 @@ is not there, or a text that does not fit. A green chip is done. **A yellow chip
 second click, or "Show all cards", shows all again.
 
 - **Every card** has its own mark under its number: a green tick, or a yellow sign with the reason, `no picture`, `icon missing` or
-  `text too long`. In "Table" the sign stands alone; hold the pointer over it for the reason.
+  `text too long`. Anything else, a stat that is no number for example, stands there in its own words. In "Table" the sign stands
+  alone; hold the pointer over it for the reason.
 - **The line under the list** counts: "60 cards, 57 ready, 3 need a look. One run makes them all, about 2 minutes." The time is a
   guess until the first run, then it is the one your last run took per card.
 - **While you type** the marks come from the draft, a moment after the last key. A change of the layout or of the picture folders
@@ -664,7 +665,6 @@ second click, or "Show all cards", shows all again.
   the card, the layout and the picture folders are as the run had them: change one of them, and the draft speaks again until the next
   run. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
 
-#### Bold, italic, icons and costs
 #### Bold, italic, icons and costs
 
 A card's text is written with marks. You do not have to know them: buttons and lists write them for you.
@@ -876,7 +876,7 @@ with its file, a yellow one with what is wrong with it. A click on a line choose
 | `make` | `all cards`, or `only the chosen card`. "Make this card" on the ITL Card Deckbuilder makes one card and leaves this as it is. |
 | `card_number` | Which card that is, counted from 1. |
 | `save_to` | The folder the cards are saved to, inside ComfyUI's `output` folder. `[deck]` is the name of the deck. Empty: nothing is saved. |
-| `file_name` | The name of each card's file, with columns of the deck in square brackets: `[id]_[name]`. |
+| `file_name` | The name of each card's file, with columns of the deck in square brackets: `[id]_[name]`. Without `.png`: it is added. |
 
 | Output | What it is |
 |---|---|

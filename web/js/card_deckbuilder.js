@@ -440,7 +440,7 @@ class DeckEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, blocks: new Map(), rest: 0, soon: 0, dragged: null, look: "", jsonIn: "", jsonLink: null,
       foldersLook: "", isReading: false, isGone: false, panel: null, copies: new Map(), areFoldersKept: false,
-      known: null, lastBox: null, helper: null, spent: "",
+      known: null, lastBox: null, helper: null, spent: "", isPressed: false,
       // Of the check. `turn` counts its starts: a pass that is not the last one ends. `judged` has what is known of a card, `counts` of all.
       checking: 0, turn: 0, lookAt: 0, typedAt: -Infinity, isOpened: false, judged: new WeakMap(), counts: null, progress: 0, filter: "", chips: new Map(),
       // What the wired layout and the lists of pictures are now, as texts, and their stamps: what a run says counts only by the same two.
@@ -459,6 +459,7 @@ class DeckEditor {
     this.inner = el("div", "itl-card-deck-in");
     this.root.append(this.inner);
     this.root.addEventListener("error", (e) => this.noteMissing(e.target), true);          // of a picture; it does not bubble
+    this.root.addEventListener("pointerdown", () => { this.isPressed = true; }, true);
     this.bar = supportBar(node);
     this.madeWith = el("div", "itl-card-hint itl-card-deck-made");
     this.madeWithText = el("span");
@@ -479,10 +480,13 @@ class DeckEditor {
     app.api.addEventListener("executed", onRun);
     const onKey = (e) => this.key(e);
     window.addEventListener("keydown", onKey, true);
+    const onRelease = () => { this.isPressed = false; this.refilterSoon(); };
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, onRelease, true);
     chainCallback(node, "onRemoved", () => {
       this.isGone = true;
       app.api.removeEventListener("executed", onRun);
       window.removeEventListener("keydown", onKey, true);
+      for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, onRelease, true);
       clearTimeout(this.rest);
       clearTimeout(this.soon);
       clearTimeout(this.checking);
@@ -632,6 +636,7 @@ class DeckEditor {
     this.list = el("div", "itl-card-deck-list");
     this.list.addEventListener("wheel", (e) => this.wheel(e), { passive: true });
     this.list.addEventListener("scroll", () => this.leaveUnseen(), { passive: true });
+    this.list.addEventListener("focusout", () => this.refilterSoon());
     // ComfyUI's new node design leaves the wheel to an element with this mark that holds the focus, as its own text boxes do.
     this.list.dataset.captureWheel = "true";
     this.list.tabIndex = -1;
@@ -727,18 +732,23 @@ class DeckEditor {
       clearTimeout(this.rest);
       this.rest = setTimeout(() => this.settle(), REST);
     } else {
-      const at = document.activeElement, held = at !== this.list && this.list.contains(at) ? at : null;
-      const marked = held && "selectionStart" in held ? [held.selectionStart, held.selectionEnd] : null;      // a dropdown has none
-      this.settle();
-      this.showCells();
-      this.redraw();
-      // The list has been put together anew, which takes the focus away: a cell that is still there gets it back, with its cursor.
-      if (held?.isConnected && document.activeElement !== held) {
-        held.focus({ preventScroll: true });
-        if (marked) try { held.setSelectionRange(...marked); } catch { /* a kind of input without a selection */ }
-      }
+      this.keepFocus(() => {
+        this.settle();
+        this.showCells();
+        this.redraw();
+      });
     }
     this.node.setDirtyCanvas?.(true, true);
+  }
+
+  /** Do what puts the list together anew. That takes the focus away: a cell that is still there gets it back, with its cursor. */
+  keepFocus(work) {
+    const at = document.activeElement, held = at !== this.list && this.list.contains(at) ? at : null;
+    const marked = held && "selectionStart" in held ? [held.selectionStart, held.selectionEnd] : null;      // a dropdown has none
+    work();
+    if (!held?.isConnected || document.activeElement === held) return;
+    held.focus({ preventScroll: true });
+    if (marked) try { held.setSelectionRange(...marked); } catch { /* a kind of input without a selection */ }
   }
 
   /** What depends on all cards. */
@@ -998,10 +1008,27 @@ class DeckEditor {
     checks.keep(this.node, this.check);
     this.mark();
     this.drawCheck();
-    // A card that has been put right leaves a filtered list, but never while someone types in it.
-    if (this.filter && !(isTextField(document.activeElement) && this.list.contains(document.activeElement))
-      && this.findCards().join() !== this.found.join()) this.drawList();
+    this.refilter();
     this.drawFoot();
+  }
+
+  refilterSoon() { if (this.filter) setTimeout(() => this.refilter(), 0); }
+
+  /**
+   * With a chip on, a card that has been put right leaves the list, but only when the focus has left the card. The list never moves while
+   * the pointer is pressed or drags a card: the click would land on another card.
+   */
+  refilter() {
+    if (!this.filter || this.isPressed || this.dragged || this.isGone || this.findCards().join() === this.found.join()) return;
+    this.keepFocus(() => this.drawList());
+    if (this.focusedCard()) this.showChosen();
+    this.drawFoot();
+  }
+
+  /** The card of the list that has the focus, or null. */
+  focusedCard() {
+    const at = document.activeElement;
+    return this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null;
   }
 
   /** Note the stamps of the wired layout and of the lists of pictures, as the report of a run has them. Without a wired layout there are none. */
@@ -1042,7 +1069,8 @@ class DeckEditor {
       if (run.size <= most) break;
       run.delete(key);
     }
-    if (report.cards.length && report.seconds > 0) check.secondsPerCard = report.seconds / report.cards.length;
+    // One card alone says too little of the time a deck takes: with it the estimate jumped after every "Make this card".
+    if (report.cards.length > 1 && report.seconds > 0) check.secondsPerCard = report.seconds / report.cards.length;
     checks.keep(this.node, check);
     this.takeStamps();
     this.drawDraft();
@@ -1933,7 +1961,9 @@ class DeckEditor {
   /** The places of the cards that the search and the chip that is on leave in the list. */
   findCards() {
     const { cards, filter } = this, found = C.filterCards(cards, this.search.value, C.placeColumns(upstreamLayout(this.node), cards));     // a placing cannot be seen in the list
-    return filter ? found.filter((i) => C.hasReason(this.reasonsOf(cards[i]) ?? [], filter)) : found;
+    if (!filter) return found;
+    const focused = this.focusedCard();                     // it stays until it is left, also when it has been put right
+    return found.filter((i) => C.hasReason(this.reasonsOf(cards[i]) ?? [], filter) || cards[i] === focused);
   }
 
   drawList() {
@@ -2234,6 +2264,7 @@ class DeckEditor {
       this.dragged = null;
       block.classList.remove("drag");
       for (const over of this.list.querySelectorAll(".over")) over.classList.remove("over");
+      this.refilterSoon();
     });
     block.addEventListener("dragover", (e) => {
       if (!this.dragged) return;

@@ -320,7 +320,7 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
                 io.String.Input(
                     "file_name", default=DEFAULT_FILE_NAME,
                     tooltip="The name of each card's file: a column of the deck in square brackets becomes the card's text, "
-                            "in lower case with hyphens. Two cards with one name: the second gets -2.",
+                            "in lower case with hyphens. Without .png: it is added. Two cards with one name: the second gets -2.",
                 ),
             ],
             outputs=[
