@@ -2,8 +2,8 @@
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
  * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
- * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, the check of a deck, units and the file of own sizes,
- * colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
+ * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, the check of a deck, where cards and cut marks
+ * lie on a printed page, units and the file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
  * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
@@ -73,6 +73,19 @@ export const MOST_SIZE_NAME = 60;       // characters of the name of one
 const HAIR_MM = 0.01;                   // boxes are rounded parts of the card: 3 mm in a file may read as 2.9997
 const SAFE_KINDS = ["text", "textblock", "list", "icons"];      // what must not be cut into
 const MOST_BLEED_PX = 100000;           // a wider bleed is a mistake in the file; far too large to make, but still a whole number
+
+export const PAPERS = { "A4, 210 x 297 mm": [210, 297], "US Letter, 8.5 x 11 in": [215.9, 279.4], "A3, 297 x 420 mm": [297, 420] };
+export const CUSTOM_PAPER = "Custom";
+export const MARK_KINDS = ["short marks at the page edge", "a cross at every card corner", "lines across the page", "none"];
+// The lengths of the print sheet: the standard value, the smallest and the largest. A value outside is held to them.
+const PRINT_NUMBERS = { paper_width_mm: [210, 20, 2000], paper_height_mm: [297, 20, 2000], margin_mm: [5, 0, 50], gap_mm: [3, 0, 50],
+  mark_length_mm: [3, 0.5, 20], mark_width_mm: [0.25, 0.05, 2] };
+const MOST_ON_SHEETS = 20000;           // cards on the pages of one run, with their copies
+const MARK_AWAY = 0.5;                  // mm from the cards to a mark at the page edge
+const LEAST_MARK = 0.5;                 // mm: a shorter rest of such a mark is dropped
+const SAID_MARK = 1;                    // mm: a mark at the page edge that is shorter than this is worth a word
+const COPIES = /^[0-9]{1,3}$/;
+const MOST_COPY_NOTES = 20;             // about cards whose copies are no number; the rest is counted
 
 // What "\s" and a bare strip() mean in Python. JavaScript's own "\s" and trim() differ in a few characters.
 const SPACES = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
@@ -1164,6 +1177,148 @@ export function checkStatus({ cards, ready }, secondsPerCard = 2) {
   return `${cards} card${cards === 1 ? "" : "s"}, ${ready} ready${open ? `, ${open} need${open === 1 ? "s" : ""} a look` : ""}. `
     + `One run makes ${cards === 1 ? "it" : "them all"}, about ${time}.`;
 }
+
+// ---------- the print sheet ----------
+// Where the cards and the cut marks lie on a page. All lengths are in mm, from the top left corner of the page.
+// A length as Python's ":g" writes it, and a count with a comma behind the thousands.
+const inMm = (value) => String(Number(value.toPrecision(6)));
+const inThousands = (count) => String(count).replace(/\B(?=(?:[0-9]{3})+$)/g, ",");
+
+/** [width, height] of a paper of PAPERS; of any other name the two numbers, which are the custom ones. */
+export const paperSize = (paper, width, height) => own(PAPERS, paper) ?? [printNumber("paper_width_mm", width), printNumber("paper_height_mm", height)];
+
+/** A length of the print sheet, held to its range; the standard one when it is no number. */
+export function printNumber(name, value) {
+  const [standard, low, high] = PRINT_NUMBERS[name];
+  return heldIn(isNumber(value) ? value : standard, low, high);
+}
+
+/** [gap, note]: the gap between the cards, and a note when it had to be raised: cards with bleed need twice the bleed. */
+export const gridNote = (layout, hasBleed, gap) => guarded(() => {
+  const needed = hasBleed ? 2 * layout.size.bleed_mm : 0, most = PRINT_NUMBERS.gap_mm[2];
+  if (needed > most) throw new Refused(`The bleed of this layout is ${inMm(needed / 2)} mm; a print sheet can take at most ${inMm(most / 2)} mm.`);
+  return gap >= needed ? [gap, ""] : [needed, `The gap is ${inMm(needed)} mm: cards with bleed need twice the bleed between them.`];
+});
+
+/**
+ * As many cards as fit inside the margins, in the middle of the page. The page is turned when it then holds more. Gives
+ * { cols, rows, landscape, paper, places, xs, ys }: `places` are the top left corners of the cards, row by row; `xs` are the left and
+ * right edges of every column, `ys` the top and bottom ones of every row; `paper` is the page as it is used, `landscape` says that it was turned.
+ */
+export const printGrid = (paperW, paperH, cardW, cardH, gapMm, marginMm) => guarded(() => {
+  const gap = printNumber("gap_mm", gapMm), margin = printNumber("margin_mm", marginMm);
+  const count = (w, h) => {     // the hair: three cards of 70 mm fill 210 mm, whatever the last digit of a float says
+    const fit = (room, size) => Math.max(0, Math.floor(Math.min(MOST_ON_SHEETS + 1, (room - 2 * margin + gap) / (size + gap) + 1e-9)));
+    return [fit(w, cardW), fit(h, cardH)];
+  };
+  const given = count(paperW, paperH), turned = count(paperH, paperW), landscape = turned[0] * turned[1] > given[0] * given[1];
+  const [cols, rows] = landscape ? turned : given, paper = landscape ? [paperH, paperW] : [paperW, paperH];
+  const what = `A card of ${inMm(cardW)} x ${inMm(cardH)} mm`, page = `page of ${paper.map(inMm).join(" x ")} mm`;
+  if (cols * rows === 0) throw new Refused(`${what} does not fit the ${page} with a margin of ${inMm(margin)} mm.`);
+  if (cols * rows > MOST_ON_SHEETS) {
+    throw new Refused(`${what} is too small for a ${page}: it would hold more than ${inThousands(MOST_ON_SHEETS)} of them.`);
+  }
+  const left = (paper[0] - cols * cardW - (cols - 1) * gap) / 2, top = (paper[1] - rows * cardH - (rows - 1) * gap) / 2;
+  const columns = Array.from({ length: cols }, (_, c) => left + c * (cardW + gap)), lines = Array.from({ length: rows }, (_, r) => top + r * (cardH + gap));
+  return { cols, rows, landscape, paper, places: lines.flatMap((y) => columns.map((x) => [x, y])),
+    xs: columns.flatMap((x) => [x, x + cardW]), ys: lines.flatMap((y) => [y, y + cardH]) };
+});
+
+// For the marks at the page edge [from, to] above, below, left and right: where the printer prints and no card lies.
+function edgeRooms({ xs, ys, paper: [paperW, paperH] }, marginMm, bleed) {
+  const margin = printNumber("margin_mm", marginMm), away = MARK_AWAY + bleed;
+  return [[margin, ys[0] - away], [ys.at(-1) + away, paperH - margin], [margin, xs[0] - away], [xs.at(-1) + away, paperW - margin]];
+}
+
+/**
+ * The cut marks of a page as rectangles [x, y, width, height]. The cards are drawn over them. A mark at the page edge stands 0.5 mm
+ * from the cards, outside their `bleed`, and ends where the printer cannot print any more; a rest shorter than 0.5 mm is dropped.
+ */
+export function cutMarks(grid, cardW, cardH, kind, lengthMm, widthMm, margin, bleed = 0) {
+  const length = printNumber("mark_length_mm", lengthMm), width = printNumber("mark_width_mm", widthMm);
+  const { xs, ys, paper: [paperW, paperH] } = grid;
+  if (kind === MARK_KINDS[0]) {
+    const [above, below, left, right] = edgeRooms(grid, margin, bleed);
+    const near = ([from, to]) => [Math.max(from, to - length), to], far = ([from, to]) => [from, Math.min(to, from + length)];     // the part next to the cards
+    const parts = (...rooms) => rooms.filter(([from, to]) => to - from >= LEAST_MARK - 1e-9).map(([from, to]) => [from, to - from]);
+    const besideColumns = parts(near(above), far(below)), besideRows = parts(near(left), far(right));
+    return [...xs.flatMap((x) => besideColumns.map(([from, size]) => [x - width / 2, from, width, size])),
+      ...ys.flatMap((y) => besideRows.map(([from, size]) => [from, y - width / 2, size, width]))];
+  }
+  if (kind === MARK_KINDS[1]) {
+    return xs.flatMap((x) => ys.flatMap((y) => {
+      const from = Math.max(0, x - length), to = Math.min(paperW, x + length), top = Math.max(0, y - length), bottom = Math.min(paperH, y + length);
+      return [[from, y - width / 2, to - from, width], [x - width / 2, top, width, bottom - top]];
+    }));
+  }
+  if (kind === MARK_KINDS[2]) return [...xs.map((x) => [x - width / 2, 0, width, paperH]), ...ys.map((y) => [0, y - width / 2, paperW, width])];
+  return [];
+}
+
+/** Whether a mark at the page edge has less room than its length, on any side. */
+export function shortMarks(grid, lengthMm, margin, bleed = 0) {
+  const length = printNumber("mark_length_mm", lengthMm);
+  return edgeRooms(grid, margin, bleed).some(([from, to]) => to - from < length - 1e-9);
+}
+
+/** What a person should know about the cut marks of a page, or "". */
+export function marksNote(grid, kind, lengthMm, margin, bleed = 0) {
+  const length = printNumber("mark_length_mm", lengthMm);
+  // Shorter than asked is the usual case and can be seen (poker cards on A4 leave 1.25 mm at the sides): a word only when a mark is
+  // shorter than a millimetre, or left out.
+  const least = Math.min(length, SAID_MARK);
+  if (kind === MARK_KINDS[0] && edgeRooms(grid, margin, bleed).some(([from, to]) => to - from < least - 1e-9)) {
+    return `Cut marks at the page edge are shorter than ${inMm(least)} mm or left out: there is no more room between the cards and `
+      + "the edge the printer can print. A smaller gap gives them room.";
+  }
+  if (kind === MARK_KINDS[1] && bleed >= length) return `The bleed of the cards covers the crosses: only a mark length above ${inMm(bleed)} mm shows.`;
+  return "";
+}
+
+/**
+ * [order, notes]: the place of each card in the deck, as often as its column `copies` says, and what is wrong there. Empty or missing is
+ * once, 0 is none, at most 999. Anything else is once, with a note.
+ */
+export const expandCopies = (cards, column = "copies") => guarded(() => {
+  const notes = [];
+  let odd = 0, sum = 0;
+  const counts = cards.map((card, i) => {
+    const text = stripChars(cellText(card, column), NAME_EDGE), isCount = COPIES.test(text), count = isCount ? Number(text) : 1;
+    if (text && !isCount && ++odd <= MOST_COPY_NOTES) notes.push(`card ${i + 1}: "${quoted(text)}" is no number of copies, it is printed once`);
+    sum += count;
+    return count;
+  });
+  if (odd > MOST_COPY_NOTES) notes.push(`${odd - MOST_COPY_NOTES} more cards have no number of copies there, they are printed once`);
+  if (sum > MOST_ON_SHEETS) {
+    throw new Refused(`${inThousands(sum)} cards on the sheets are more than the ${inThousands(MOST_ON_SHEETS)} one run can lay out. `
+      + "Print fewer copies, or fewer cards at a time.");
+  }
+  return [counts.flatMap((count, i) => Array(count).fill(i)), notes];
+});
+
+/**
+ * [order, notes]: which picture of a batch of `count` goes where on the sheets, as places in the batch. `cards` are those of the deck, or
+ * null without one. Copies count only when the batch has a picture for every card of it.
+ */
+export const sheetOrder = (count, cards) => guarded(() => {
+  const once = Array.from({ length: count }, (_, i) => i);
+  if (cards === null) return [once, []];
+  const inDeck = cards.length;
+  if (count === inDeck) {
+    const copies = expandCopies(cards);
+    if (copies.ok === false) throw new Refused(copies.error);
+    if (!copies[0].length) throw new Refused("There is nothing to print: the column copies of every card says 0.");
+    return copies;
+  }
+  return [once, [count < inDeck ? `The sheet holds ${count} of ${inDeck} cards.`
+    : `There are ${count} pictures in cards, but the deck has ${inDeck} card${inDeck === 1 ? "" : "s"}: each picture is printed once.`]];
+});
+
+/** The places of the first `count` backs of a page: in the rows of their cards, with the columns counted from the right. */
+export const mirrorPlaces = ({ cols, places }, count) => Array.from({ length: count }, (_, i) => places[i - i % cols + cols - 1 - i % cols]);
+
+/** How many pages of fronts a list of cards takes. */
+export const pageCount = (cards, perPage) => (perPage ? Math.ceil(cards.length / perPage) : 0);
 
 // ---------- a picture in its box ----------
 // A placing is three numbers in percent, [across, down, zoom]. Across and down are those of `background-position` in CSS: 0

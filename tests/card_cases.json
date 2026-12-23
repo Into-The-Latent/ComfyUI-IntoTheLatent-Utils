@@ -700,5 +700,46 @@
     [{"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "a.png", "size": 11, "modified": 5}, {"name": "b.jpg", "size": 7, "modified": 0}]}, "icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}}, "fed3ea20"],
     [{"art": {"folder": "Art", "subfolder": "itl_cards/d/art-1a2b", "files": [{"name": "b.jpg", "size": 7, "modified": 0}, {"name": "a.png", "size": 10, "modified": 5}]}, "icons": {"folder": "i", "subfolder": "itl_cards/d/icons-9z", "files": []}}, "78df0ca9"],
     [{"__proto__": {"folder": "", "subfolder": "itl_cards/d/x-1", "files": [{"name": "\u6771\ud83d\udc09.webp", "size": 9007199254740991, "modified": 1}]}, "2": {"folder": "y", "subfolder": "itl_cards/d/y-1", "files": []}}, "b4c4c507"]
+  ],
+  "print_grid": [
+    {"paper": [210, 297], "card": [63.5, 88.9], "gap": 3, "margin": 5, "cols": 3, "rows": 3, "landscape": false,
+     "first": [6.75, 12.15], "last": [139.75, 195.95], "xs": [6.75, 70.25, 73.25, 136.75, 139.75, 203.25]},
+    {"paper": [210, 297], "card": [63.5, 88.9], "gap": 0, "margin": 5, "cols": 3, "rows": 3, "landscape": false,
+     "first": [9.75, 15.15], "last": [136.75, 192.95], "xs": [9.75, 73.25, 73.25, 136.75, 136.75, 200.25]},
+    {"paper": [215.9, 279.4], "card": [63.5, 88.9], "gap": 3, "margin": 5, "cols": 4, "rows": 2, "landscape": true},
+    {"paper": [297, 420], "card": [63.5, 88.9], "gap": 3, "margin": 5, "cols": 6, "rows": 3, "landscape": true},
+    {"paper": [210, 297], "card": [70, 120], "gap": 3, "margin": 5, "cols": 2, "rows": 2, "landscape": false},
+    {"paper": [210, 297], "card": [88.9, 63.5], "gap": 3, "margin": 5, "cols": 3, "rows": 3, "landscape": true},
+    {"paper": [210, 297], "card": [70, 99], "gap": 0, "margin": 0, "cols": 3, "rows": 3, "landscape": false},
+    {"paper": [210, 297], "card": [49.85, 88.9], "gap": 0.2, "margin": 5, "cols": 4, "rows": 3, "landscape": false}
+  ],
+  "cut_marks": [
+    {"gap": 3, "margin": 5, "kind": 0, "length": 3, "bleed": 0, "count": 24, "short": true, "has": [[6.625, 8.65, 0.25, 3], [5, 12.025, 1.25, 0.25]]},
+    {"gap": 3, "margin": 5, "kind": 0, "length": 1, "bleed": 0, "count": 24, "short": false, "has": [[5.25, 12.025, 1, 0.25], [203.75, 12.025, 1, 0.25]]},
+    {"gap": 0, "margin": 5, "kind": 0, "length": 3, "bleed": 0, "count": 24, "short": false, "has": [[6.25, 15.025, 3, 0.25]]},
+    {"gap": 3, "margin": 0, "kind": 0, "length": 99, "bleed": 0, "count": 24, "short": true, "has": [[6.625, 0, 0.25, 11.65], [0, 12.025, 6.25, 0.25]]},
+    {"gap": 3, "margin": 5.8, "kind": 0, "length": 3, "bleed": 0, "count": 12, "short": true, "has": [[6.625, 8.65, 0.25, 3]]},
+    {"gap": 6, "margin": 5, "kind": 0, "length": 3, "bleed": 3, "count": 24, "short": false, "has": [[12.375, 6.6, 0.25, 3], [6, 12.975, 3, 0.25]]},
+    {"gap": 3, "margin": 5, "kind": 1, "length": 3, "bleed": 0, "count": 72, "short": true, "has": [[3.75, 12.025, 6, 0.25], [6.625, 9.15, 0.25, 6]]},
+    {"gap": 3, "margin": 5, "kind": 1, "length": 20, "bleed": 0, "count": 72, "short": true, "has": [[0, 12.025, 26.75, 0.25], [6.625, 0, 0.25, 32.15]]},
+    {"gap": 3, "margin": 5, "kind": 2, "length": 3, "bleed": 0, "count": 12, "short": true, "has": [[6.625, 0, 0.25, 297], [0, 12.025, 210, 0.25]]},
+    {"gap": 3, "margin": 5, "kind": 3, "length": 3, "bleed": 0, "count": 0, "short": true, "has": []}
+  ],
+  "copies": [
+    [["3", "", null, "0", "x", " 2 ", "2.5", "-1"], [0, 0, 0, 1, 2, 4, 5, 5, 6, 7], ["card 5: \"x\"", "card 7: \"2.5\"", "card 8: \"-1\""]],
+    [["0"], [], []],
+    [[3, 2.0, "007"], [0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2], []],
+    [["1000", "\u00a01\t", "\u0662", "1\n", true], [0, 1, 2, 3, 4], ["card 1: \"1000\"", "card 3: \"\u0662\"", "card 4: \"1\n\"", "card 5: \"true\""]]
+  ],
+  "sheet_order": [
+    {"count": 3, "copies": ["3", "", "0"], "order": [0, 0, 0, 1], "notes": []},
+    {"count": 2, "copies": ["x", "2"], "order": [0, 1, 1], "notes": ["card 1: \"x\" is no number of copies, it is printed once"]},
+    {"count": 1, "copies": ["3"], "order": [0, 0, 0], "notes": []},
+    {"count": 1, "copies": ["5", "", "x"], "order": [0], "notes": ["The sheet holds 1 of 3 cards."]},
+    {"count": 5, "copies": ["9", "9"], "order": [0, 1, 2, 3, 4], "notes": ["There are 5 pictures in cards, but the deck has 2 cards: each picture is printed once."]},
+    {"count": 2, "copies": ["9"], "order": [0, 1], "notes": ["There are 2 pictures in cards, but the deck has 1 card: each picture is printed once."]},
+    {"count": 3, "copies": null, "order": [0, 1, 2], "notes": []},
+    {"count": 2, "copies": ["0", "0"], "error": "There is nothing to print: the column copies of every card says 0."},
+    {"count": 1, "copies": ["0", "0"], "order": [0], "notes": ["The sheet holds 1 of 2 cards."]}
   ]
 }

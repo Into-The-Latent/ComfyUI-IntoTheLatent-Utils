@@ -1,6 +1,7 @@
 # tests/test_card_core.py
 import json
 import random
+import re
 import time
 from pathlib import Path
 
@@ -1004,3 +1005,118 @@ def test_a_long_run_of_blanks_inside_a_text_takes_no_time(call):
     except ValueError:                                      # a refusal must be quick too
         pass
     assert time.perf_counter() - started < 1
+
+
+# ---------- the print sheet ----------
+A4_POKER = (210, 297, 63.5, 88.9)
+
+
+@pytest.mark.parametrize("case", CASES["print_grid"])
+def test_the_print_grid(case):
+    g = C.print_grid(*case["paper"], *case["card"], case["gap"], case["margin"])
+    assert (g["cols"], g["rows"], g["landscape"]) == (case["cols"], case["rows"], case["landscape"])
+    assert len(g["places"]) == case["cols"] * case["rows"]
+    assert g["paper"] == (tuple(reversed(case["paper"])) if case["landscape"] else tuple(case["paper"]))
+    if "first" in case:
+        assert g["places"][0] == pytest.approx(tuple(case["first"])) and g["places"][-1] == pytest.approx(tuple(case["last"]))
+        assert g["xs"] == pytest.approx(case["xs"])
+
+
+def test_a_card_that_fits_no_page_and_numbers_out_of_range():
+    with pytest.raises(ValueError, match="does not fit the page of 210 x 297 mm with a margin of 5 mm"):
+        C.print_grid(210, 297, 250, 250, 3, 5)
+    wide = C.print_grid(210, 297, 63.5, 88.9, 500, 200)             # held: gap 50, margin 50
+    assert (wide["cols"], wide["rows"], wide["landscape"]) == (2, 1, True)
+    for size in (0.1, 5e-324):
+        with pytest.raises(ValueError, match="more than 20,000 of them"):
+            C.print_grid(2000, 2000, size, size, 0, 0)
+    odd = [float("nan"), float("inf"), "3", None, True]
+    assert [C.print_number("gap_mm", v) for v in (*odd, -1, 51, 2.5)] == [3] * 5 + [0, 50, 2.5]
+    assert C.paper_size("US Letter, 8.5 x 11 in", 1, 1) == (215.9, 279.4)
+    assert C.paper_size(C.CUSTOM_PAPER, 1, 9999) == (20, 2000) and C.paper_size("Custom", 300, 200) == (300, 200)
+
+
+@pytest.mark.parametrize("case", CASES["cut_marks"])
+def test_the_places_of_the_cut_marks(case):
+    g, kind = C.print_grid(*A4_POKER, case["gap"], case["margin"]), C.MARK_KINDS[case["kind"]]
+    marks = [tuple(round(v, 3) for v in m) for m in C.cut_marks(g, 63.5, 88.9, kind, case["length"], 0.25, case["margin"], case["bleed"])]
+    assert len(marks) == case["count"] and all(tuple(mark) in marks for mark in case["has"]), marks[:3]
+    assert C.short_marks(g, case["length"], case["margin"], case["bleed"]) is case["short"]
+
+
+def test_no_mark_at_the_page_edge_lies_on_a_card_or_where_the_printer_cannot_print():
+    rnd, dropped = random.Random(7), 0
+    for _ in range(3000):
+        paper = rnd.choice([(210, 297), (215.9, 279.4), (rnd.uniform(60, 600), rnd.uniform(60, 600))])
+        card = rnd.choice([(63.5, 88.9), (70, 120), (rnd.uniform(20, 150), rnd.uniform(20, 150))])
+        margin, length, width = rnd.choice([0, 5, rnd.uniform(0, 30)]), rnd.uniform(0.5, 20), rnd.uniform(0.05, 2)
+        bleed = rnd.choice([0, 0, 3])
+        try:
+            g = C.print_grid(*paper, *card, rnd.choice([2 * bleed, rnd.uniform(2 * bleed, 20)]), margin)
+        except ValueError:
+            continue
+        w, h = g["paper"]
+        marks = C.cut_marks(g, *card, C.MARK_KINDS[0], length, width, margin, bleed)
+        if len(marks) < 2 * len(g["xs"]) + 2 * len(g["ys"]):
+            dropped += 1
+            assert C.short_marks(g, length, margin, bleed)
+        for left, top, across, down in marks:
+            upright = any(abs(left + width / 2 - x) < 1e-9 for x in g["xs"]) and abs(across - width) < 1e-9
+            start, end, room = (top, top + down, h) if upright else (left, left + across, w)
+            assert margin - 1e-6 <= start and end <= room - margin + 1e-6
+            assert not any(left < x + card[0] + bleed and x - bleed < left + across and top < y + card[1] + bleed and y - bleed < top + down
+                           for x, y in g["places"])
+    assert dropped > 50
+
+
+def test_the_notes_of_the_sheet():
+    g = C.print_grid(*A4_POKER, 3, 5)
+    assert C.short_marks(g, 3, 5) and C.marks_note(g, C.MARK_KINDS[0], 3, 5) == ""        # 1.25 mm at the sides: shorter than asked, and no word
+    note = C.marks_note(C.print_grid(*A4_POKER, 4, 5), C.MARK_KINDS[0], 3, 5)                # a gap of 4 leaves 0.25 mm: the marks at the sides are left out
+    assert note.startswith("Cut marks at the page edge are shorter than 1 mm or left out") and "A smaller gap" in note
+    assert C.marks_note(C.print_grid(*A4_POKER, 4, 5), C.MARK_KINDS[0], 0.5, 5).startswith("Cut marks at the page edge are shorter than 0.5 mm")
+    assert C.marks_note(g, C.MARK_KINDS[0], 1, 5) == C.marks_note(g, C.MARK_KINDS[1], 3, 5) == C.marks_note(g, C.MARK_KINDS[3], 3, 5) == ""
+    assert "above 3 mm" in C.marks_note(g, C.MARK_KINDS[1], 3, 5, bleed=3) and C.marks_note(g, C.MARK_KINDS[1], 4, 5, bleed=3) == ""
+    tight = C.print_grid(210, 297, 63.5, 94, 2, 5)                                         # 2.25 mm at the sides, nothing above and below
+    assert tight["cols"] == tight["rows"] == 3 and C.marks_note(tight, C.MARK_KINDS[0], 3, 5) == note
+    lay = {"size": {"bleed_mm": 2.54}}
+    assert C.grid_note(lay, True, 1.0) == (5.08, "The gap is 5.08 mm: cards with bleed need twice the bleed between them.")
+    assert C.grid_note(lay, True, 6.0) == (6.0, "") and C.grid_note(lay, False, 1.0) == (1.0, "")
+    with pytest.raises(ValueError, match="at most 25 mm"):
+        C.grid_note({"size": {"bleed_mm": 25.5}}, True, 3.0)
+
+
+@pytest.mark.parametrize("values, order, said", CASES["copies"])
+def test_the_copies_of_a_deck(values, order, said):
+    found, notes = C.expand_copies([{} if value is None else {"copies": value} for value in values])
+    assert found == order and len(notes) == len(said)
+    assert all(note == f"{start} is no number of copies, it is printed once" for note, start in zip(notes, said))
+
+
+@pytest.mark.parametrize("case", CASES["sheet_order"])
+def test_which_picture_goes_where_on_the_sheets(case):
+    cards = None if case["copies"] is None else [{"copies": text} for text in case["copies"]]
+    if "error" in case:
+        with pytest.raises(ValueError, match="^" + re.escape(case["error"]) + "$"):
+            C.sheet_order(case["count"], cards)
+    else:
+        assert C.sheet_order(case["count"], cards) == (case["order"], case["notes"])
+
+
+def test_too_many_copies_and_many_wrong_ones():
+    assert len(C.expand_copies([{"copies": "999"}] * 20 + [{"copies": "20"}])[0]) == 20_000
+    with pytest.raises(ValueError, match="^20,979 cards on the sheets are more than the 20,000 one run can lay out"):
+        C.expand_copies([{"copies": "999"}] * 21)
+    order, notes = C.expand_copies([{"copies": "x"}] * 25)
+    assert len(order) == 25 and len(notes) == 21 and notes[-1].startswith("5 more cards")
+    assert C.expand_copies([{"number": "2"}], column="number")[0] == [0, 0]
+
+
+def test_mirrored_backs_and_pages():
+    g = C.print_grid(*A4_POKER, 3, 5)
+    back = C.mirror_places(g, 4)                                    # 3 in the first row, 1 in the second
+    assert back[0] == pytest.approx(g["places"][2]) and back[2] == pytest.approx(g["places"][0])
+    assert back[3] == pytest.approx(g["places"][5])                 # the first of a row lies at the right end on the back
+    turned = C.print_grid(215.9, 279.4, 63.5, 88.9, 3, 5)           # 4 columns
+    assert C.mirror_places(turned, 5)[4] == turned["places"][7]
+    assert (C.page_count(list(range(10)), 9), C.page_count([], 9)) == (2, 0)
