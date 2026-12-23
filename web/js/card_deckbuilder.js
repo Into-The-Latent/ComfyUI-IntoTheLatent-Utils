@@ -115,6 +115,7 @@ injectStyle("itl-card-deck-style", `
   .itl-card-deck-about{min-width:0;overflow-wrap:anywhere}
   .itl-card-deck-about b{display:block;font-weight:600;color:#eee}
   .itl-card-deck-about div{color:#e0a030;font-size:11.5px;margin-top:4px}
+  .itl-card-deck-about .itl-card-deck-wire{color:#999}
   .itl-card-deck-main.table{flex-direction:row}
   .itl-card-deck-main.table .itl-card-deck-side{flex:none;width:${DRAFT_WIDTH}px;flex-direction:column;gap:6px}
   .itl-card-deck-main.table .itl-card-deck-side.none{width:110px}
@@ -264,6 +265,10 @@ export function composersBehind(node, { resting = false } = {}) {
   });
 }
 
+/** The picture columns that a wire into a Composer fills, in every run of the deck of this node. */
+const wiredColumns = (node) => C.wiredByAll(composersBehind(node)
+  .map((composer) => C.WIRED_COLUMNS.filter((name) => composer.inputs?.some((i) => i.name === name && i.link != null))));
+
 /** Whether a wire says which cards a Composer makes: what its widgets hold, or give in their place, does not count then. */
 const isMadeByWire = (composer) => Boolean(composer.inputs?.some((i) => ["make", "card_number"].includes(i.name) && i.link != null));
 
@@ -362,6 +367,15 @@ const labelOf = (column) => (Object.hasOwn(COLUMN_LABELS, column) ? COLUMN_LABEL
 const folderWord = (column) => (column === "frame" ? "frames" : "art");       // as in the sentence of drawCard
 const keptFolder = (name) => C.cutText(name, C.MOST_FOLDER_NAME)[0] || "folder";       // its name in a deck; "" is for single pictures
 
+/** The pictures of a deck for drawCard. A column that a wire into the Composer fills has one for every card; the page cannot show it. */
+function drawnPictures(deck, wired) {
+  const { url, iconUrl } = deckPictures(deck);
+  return { url: (column, name) => (wired.includes(column) ? NO_FILE : url(column, name)), iconUrl };
+}
+
+const saidOfWires = (columns) => (columns.length > 1 ? `${columns.join(" and ")} come through wires into the ITL Card Composer. A run shows them.`
+  : `${columns[0]} comes through a wire into the ITL Card Composer. A run shows it.`);
+
 /** A small picture, loaded when it comes into sight; without an address the words instead. */
 function setThumb(box, url, words = "") {
   const shows = url ?? `: ${words}`;
@@ -443,13 +457,14 @@ class DeckEditor {
       known: null, lastBox: null, helper: null, spent: "", isPressed: false,
       // Of the check. `turn` counts its starts: a pass that is not the last one ends. `judged` has what is known of a card, `counts` of all.
       // `progress` is the number of cards a pass has judged, once it tells how far it is, else null. `isLookNew` says that no pass is over yet
-      // since the layout or the lists of pictures changed: then every card is in doubt, and a pass is on its way.
+      // since the layout, the lists of pictures or the wires changed: then every card is in doubt, and a pass is on its way.
       checking: 0, turn: 0, lookAt: 0, typedAt: -Infinity, isOpened: false, judged: new WeakMap(), counts: null, progress: null, isLookNew: false,
       filter: "", chips: new Map(),
-      // What the wired layout and the lists of pictures are now, as texts, and their stamps: what a run says counts only by the same two.
-      drawnWith: { layout: undefined, lists: "", stamps: null },
+      // What the wired layout and the lists of pictures are now, as texts, with the stamps of both, and the columns that a wire into the
+      // Composer fills: what a run says counts only by the same three.
+      drawnWith: { layout: undefined, lists: "", wired: [], stamps: null },
       // What stays when the node is built anew: `look` is what all cards are judged by, as text, `drawn` holds what the drawing said of
-      // a card by it, and `run` what the runs said, by the stamps of the layout, of the pictures and of the card.
+      // a card by it, and `run` what the runs said, by the key of the layout, the pictures, the wires and the card (runKey).
       check: { look: null, drawn: new Map(), run: new Map(), secondsPerCard: undefined } });
     node._cardDeck = null;
     node._cardChosen = 0;
@@ -928,10 +943,11 @@ class DeckEditor {
       else this.noLayout.replaceChildren("Wire an ITL Card Layout into ", el("code", "", "layout"), " to see the card.");
       return;
     }
-    const drawn = drawCard(this.pic, layout, card, DRAFT_WIDTH, deckPictures(this.deck));
+    const { wired } = this.drawnWith, drawn = drawCard(this.pic, layout, card, DRAFT_WIDTH, drawnPictures(this.deck, wired));
     const wrong = (this.runOf(C.cardStamp(card)) ?? drawn).map((w) => w.message);
+    const sources = wired.length ? C.pictureSources(layout, []) : [], empty = wired.filter((name) => sources.includes(name));         // what the draft cannot show
     this.about.replaceChildren(el("b", "", shortened(C.cardLabel(card, this.node._cardChosen))),
-      `Card ${this.node._cardChosen + 1} of ${this.cards.length}`,
+      `Card ${this.node._cardChosen + 1} of ${this.cards.length}`, ...(empty.length ? [el("div", "itl-card-deck-wire", saidOfWires(empty))] : []),
       ...(wrong.length ? [el("div", "", shortened(`\u26a0 ${wrong[0]}${wrong.length > 1 ? ` (and ${wrong.length - 1} more)` : ""}`), wrong.join("\n"))] : []));
   }
 
@@ -944,12 +960,12 @@ class DeckEditor {
   // ----- the check -----
   /**
    * Judge every card by the warnings of its drawing. A card whose text has not changed is not drawn again, so after a change of one card
-   * this is one drawing. All of them are drawn after a change of the layout or of the lists of pictures; that one waits until the changes
-   * rest. A new start ends the one before.
+   * this is one drawing. All of them are drawn after a change of the layout, of the lists of pictures or of the wires into the Composer;
+   * that one waits until the changes rest. A new start ends the one before.
    */
   recheck() {
     this.takeStamps();
-    const { check } = this, layout = upstreamLayout(this.node), look = `${JSON.stringify(layout)} ${this.drawnWith.lists}`, turn = ++this.turn;
+    const { check, drawnWith: { lists, wired } } = this, layout = upstreamLayout(this.node), look = `${JSON.stringify(layout)} ${lists} ${wired.join("+")}`, turn = ++this.turn;
     if (look !== check.look) {
       check.look = look;
       check.drawn.clear();
@@ -966,7 +982,7 @@ class DeckEditor {
 
   /** One pass over all cards, in slices. A card cannot be stopped half way, so none begins while someone types: the letters come first. */
   judge(layout, turn) {
-    const { cards, check: { drawn } } = this, root = el("div"), shown = deckPictures(this.deck), began = performance.now(), isNew = this.isOpened || !this.counts;
+    const { cards, check: { drawn } } = this, root = el("div"), shown = drawnPictures(this.deck, this.drawnWith.wired), began = performance.now(), isNew = this.isOpened || !this.counts;
     // The drawing only has to know that there is a picture: with its address the browser would load the pictures of the whole deck.
     const pictures = { url: (...of) => shown.url(...of) && NO_FILE, iconUrl: (name) => shown.iconUrl(name) && NO_FILE };
     let at = 0, told = 0;
@@ -1045,16 +1061,23 @@ class DeckEditor {
     return this.list.contains(at) ? [...this.blocks].find(([, block]) => block.contains(at))?.[0] ?? null : null;
   }
 
-  /** Note the stamps of the wired layout and of the lists of pictures, as the report of a run has them. Without a wired layout there are none. */
+  /**
+   * Note the stamps of the wired layout and of the lists of pictures, as the report of a run has them, and the columns that a wire into the
+   * Composer fills. Without a wired layout there are no stamps.
+   */
   takeStamps() {
     const layout = upstreamLayoutNode(this.node)?.widgets?.find((w) => w.name === "layout_json")?.value, lists = JSON.stringify(this.deck?.pictures ?? {});
-    if (layout === this.drawnWith.layout && lists === this.drawnWith.lists) return;
-    const stamps = typeof layout === "string" ? `${C.cardStamp({ layout })} ${C.picturesStamp(this.deck?.pictures ?? {})}` : null;
-    this.drawnWith = { layout, lists, stamps };
+    const wired = wiredColumns(this.node), before = this.drawnWith;
+    if (layout === before.layout && lists === before.lists && wired.join() === before.wired.join()) return;
+    const stamps = typeof layout === "string" ? [C.cardStamp({ layout }), C.picturesStamp(this.deck?.pictures ?? {})] : null;
+    this.drawnWith = { layout, lists, wired, stamps };
   }
 
-  /** The warnings a run had for a card with this stamp, or null: none made it as it is now, with the layout and the pictures there are now. */
-  runOf(stamp) { return this.check.run.get(`${this.drawnWith.stamps} ${stamp}`) ?? null; }
+  /** The warnings a run had for a card with this stamp, or null: none made it as it is now, with the layout, the pictures and the wires there are now. */
+  runOf(stamp) {
+    const { stamps, wired } = this.drawnWith;
+    return (stamps && this.check.run.get(C.runKey(...stamps, wired, stamp))) ?? null;
+  }
 
   /** The warnings of a card: those of the last run, where it speaks of this card, else those of the draft; null while there are none. */
   warningsOf(card) {
@@ -1068,14 +1091,14 @@ class DeckEditor {
   }
 
   /**
-   * Keep what a run says of the cards it made: { layout, pictures, seconds, cards: [{ stamp, warnings }] }. It is kept by the stamps of what
-   * the run had, not of what there is now: with another job in line, the layout can have been changed long before the run began. So a
+   * Keep what a run says of the cards it made: { layout, pictures, wired, seconds, cards: [{ stamp, warnings }] }. It is kept by what the run
+   * had, not by what there is now: with another job in line, the layout can have been changed long before the run began. So a
    * Composer with a layout of its own has no word here, a card may stand at another place, and a run of one card leaves the others.
    */
   takeReport(report) {
     const { check } = this, { run } = check, most = RUNS_KEPT * Math.max(this.cards.length, report.cards.length) + PIECE;
     for (const { stamp, warnings } of report.cards) {
-      const key = `${report.layout} ${report.pictures} ${stamp}`;
+      const key = C.runKey(report.layout, report.pictures, report.wired, stamp);
       run.delete(key);                                      // the newest stand last
       run.set(key, warnings);
     }

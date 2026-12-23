@@ -7,9 +7,10 @@
  *
  * The report has a line for every card that was made: its file, and what is wrong with it. A click on a line chooses that card in
  * the ITL Card Deckbuilder wired into `deck`, which hears of every run from here (node._cardTakeReport). The report comes as
- * `itl_card_report`, one JSON text: { layout, pictures, folder, saved, seconds, notes, cards: [{ index, label, file, stamp, warnings }] }.
- * `layout` and `pictures` are the stamps of what the run was made with. A run of fewer cards than the deck has adds `stamps` and `files`,
- * of every card of the deck: the lines of the others stay as long as they still hold (linesAfter in web/js/card_core.js).
+ * `itl_card_report`, one JSON text: { layout, pictures, wired, folder, saved, seconds, notes, cards: [{ index, label, file, stamp, warnings }] }.
+ * `layout` and `pictures` are the stamps of what the run was made with, `wired` has the names of the inputs `art` and `frame` that had a
+ * picture. A run of fewer cards than the deck has adds `stamps` and `files`, of every card of the deck: the lines of the others stay as
+ * long as they still hold (linesAfter in web/js/card_core.js).
  */
 import { addMiddleClickPan, addWheelPassthrough, chainCallback } from "./utility.js";
 import { supportBar } from "./card_support.js";
@@ -184,7 +185,10 @@ app.registerExtension({
 
     chainCallback(nodeType.prototype, "onExecuted", function (message) { this._cardReport?.takeRun(message); });
 
-    chainCallback(nodeType.prototype, "onConnectionsChange", function () { this._cardReport?.showLink(); });
+    chainCallback(nodeType.prototype, "onConnectionsChange", function () {
+      this._cardReport?.showLink();
+      deckbuilderOf(this)?._cardRedraw?.();         // a picture wired into art or frame is one that no card has to have
+    });
 
     // ComfyUI puts its preview behind the last widget when the first pictures are there; the report goes under it. In the new node design
     // the preview is no widget and has its place under all of them.

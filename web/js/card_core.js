@@ -1123,6 +1123,15 @@ export function linesAfter(before, { folder, cards, stamps, files }) {
   });
 }
 
+export const WIRED_COLUMNS = ["art", "frame"];          // the columns that a wire into the ITL Card Composer can fill
+
+/** The columns that every Composer behind a deck gets through a wire; `ofEach` has the wired inputs of each. Without a Composer, none. */
+export const wiredByAll = (ofEach) => WIRED_COLUMNS.filter((name) => ofEach.length > 0 && ofEach.every((wired) => wired.includes(name)));
+
+/** The key of what a run said of a card. It counts only for the same layout, lists of pictures, wires into the Composer and card. */
+export const runKey = (layout, pictures, wired, card) =>
+  `${layout} ${pictures} ${WIRED_COLUMNS.filter((name) => Array.isArray(wired) && wired.includes(name)).join("+")} ${card}`;
+
 // The check is made of the warnings of the drawing (drawCard, or the report of a run), and is for the page alone. By the name of
 // its count: the kind of a warning and the word a card carries for it, in the order the words stand in. A warning of another
 // kind says its own message.

@@ -1335,6 +1335,23 @@ t("the stamp of the picture lists", () => {
   }
 });
 
+t("the columns that every Composer gets through a wire", () => {
+  for (const [ofEach, wired] of [[[], []], [[["art"]], ["art"]], [[["frame", "art"], ["art"]], ["art"]], [[["art"], []], []], [[["frame", "art"]], ["art", "frame"]]]) {
+    assert.deepEqual(C.wiredByAll(ofEach), wired, JSON.stringify(ofEach));
+  }
+});
+
+t("the key of what a run said of a card", () => {
+  const key = C.runKey("l", "p", ["art"], "c");
+  for (const other of [["m", "p", ["art"], "c"], ["l", "q", ["art"], "c"], ["l", "p", [], "c"], ["l", "p", ["frame"], "c"], ["l", "p", ["art", "frame"], "c"], ["l", "p", ["art"], "d"]]) {
+    assert.notEqual(C.runKey(...other), key, JSON.stringify(other));
+  }
+  assert.equal(C.runKey("l", "p", ["art"], "c"), key);
+  assert.equal(C.runKey("l", "p", ["frame", "art"], "c"), C.runKey("l", "p", ["art", "frame"], "c"));
+  assert.equal(C.runKey("l", "p", ["deck", "art", "x"], "c"), key);
+  for (const none of [undefined, null, "art"]) assert.equal(C.runKey("l", "p", none, "c"), C.runKey("l", "p", [], "c"));        // a report without `wired`
+});
+
 t("the lines of the report after a run", () => {
   const line = (index, stamp, file, label = stamp) => ({ index, stamp, file, label, warnings: [] });
   const before = { folder: "cards", cards: [line(0, "s1", "1.png"), line(1, "s2", "2.png"), line(2, "s3", "3.png")] };

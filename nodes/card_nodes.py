@@ -158,16 +158,17 @@ def _save_card(picture, path, folder, file):
         raise ValueError(f"The card could not be saved as output/{folder}/{file}: {getattr(e, 'strerror', None) or e}") from e
 
 
-def _report_for_page(layout, deck, files, folder, seconds, notes, made):
+def _report_for_page(layout, deck, wired, files, folder, seconds, notes, made):
     """The report of a run as JSON text. ``files`` has the file name of every card of the deck, ``made`` has ``(place in the
     deck, card, warnings)`` of every made card.
 
-    The stamps of the text of the layout and of the picture lists say what the run was made with: both can be others on the
-    page by the time the report comes there. When the run made only some of the cards, the page also gets the stamp and the
-    file name of all of them: by these it knows which lines of the report before still hold.
+    The stamps of the text of the layout and of the picture lists say what the run was made with, and ``wired`` names those of
+    the inputs ``art`` and ``frame`` that had a picture: all this can be different on the page by the time the report comes
+    there. When the run made only some of the cards, the page also gets the stamp and the file name of all of them: by these
+    it knows which lines of the report before still hold.
     """
-    report = {"layout": card_stamp({"layout": layout}), "pictures": pictures_stamp(deck["pictures"]), "folder": folder,
-              "saved": len(made) if folder else 0, "seconds": round(seconds, 2), "notes": notes, "cards": [
+    report = {"layout": card_stamp({"layout": layout}), "pictures": pictures_stamp(deck["pictures"]), "wired": wired,
+              "folder": folder, "saved": len(made) if folder else 0, "seconds": round(seconds, 2), "notes": notes, "cards": [
                   {"index": place, "label": card_label(card, place)[:MOST_LABEL], "file": files[place], "stamp": card_stamp(card),
                    "warnings": [{"kind": w["kind"], "message": w["message"][:MOST_MESSAGE]} for w in found[:MOST_WARNINGS]]}
                   for place, card, found in made]}
@@ -377,7 +378,8 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
         lines = report_lines(cards, warnings, places) + notes
         if folder:
             lines.append(f"Saved {saved} card{'' if saved == 1 else 's'} to output/{folder}")
-        told = _report_for_page(layout, deck, all_files, folder, seconds, notes, list(zip(places, cards, warnings)))
+        wired = [name for name, images in (("art", art), ("frame", frame)) if images is not None]
+        told = _report_for_page(layout, deck, wired, all_files, folder, seconds, notes, list(zip(places, cards, warnings)))
         return io.NodeOutput(batch, mask, "\n".join(lines), "\n".join(files),
                              ui={"images": _save_previews(made), "itl_card_report": [told]})
 

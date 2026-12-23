@@ -661,9 +661,12 @@ second click, or "Show all cards", shows all again.
   guess until the first run, then it is the one your last run took per card.
 - **While you type** the marks come from the draft, a moment after the last key. A change of the layout or of the picture folders
   checks all cards again; with thousands of cards that takes a while, and the chip says how far it is. The check rests while you type.
+- **A picture wired into `art` or `frame`** of the ITL Card Composer counts as there, so the cards need none of their own in that column.
+  The draft leaves its box empty and says so under the card. With several Composers behind the deck, only a wire that all of them have
+  counts.
 - **After a run** the finished cards have the last word, and the chip says "checked by the last run". The run's word counts as long as
-  the card, the layout and the picture folders are as the run had them: change one of them, and the draft speaks again until the next
-  run. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
+  the card, the layout, the picture folders and these wires are as the run had them: change one of them, and the draft speaks again until
+  the next run. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
 
 #### Bold, italic, icons and costs
 
