@@ -610,6 +610,7 @@ seven kinds:
 - **On the card,** drag a box to move it and its white corner to resize it. With "Snap 0.5 mm" on it lands on half
   millimetres. "Flat sketch" shows the panels of the frame as flat areas with their names, see [A frame that fits](#a-frame-that-fits).
 - **Card size:** six standard sizes, your own, and a button that turns the card, see [below](#card-size-bleed-and-safe-edge).
+- **Fonts:** five come with the pack, and you can add [your own](#your-own-fonts).
 - **The draft** is drawn by your browser with the same fonts and rules as the finished card, in boxes 2 % narrower, so
   a text that fits here also fits there. Where the two differ, the finished card is right. It shows the card you have chosen in the ITL Card Deckbuilder behind it;
   without one a starter shows its sample cards. The two arrows step through them. A column the
@@ -643,6 +644,33 @@ The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
   gets a yellow corner and a line in its settings; it is a hint and stops nothing. For a text turned by another angle
   than a quarter turn, its box before the turn is looked at.
 - **Guides** shows the three lines on the card: red for the bleed, white for the cut, green for the safe edge.
+
+#### Your own fonts
+
+A layout has **font roles**: names such as `title` and `body` that stand for font files. The setting **Font** of a text, a text block or a list
+picks a role, so one change of a role changes every field that uses it. **Fonts…** beside that setting shows the roles of the layout, each with its three
+files and a sample word set in it:
+
+- **regular** is the file the role is drawn with.
+- **italic** draws the words in `*italic*`. Without one they are drawn upright, and the card says so.
+- **bold** draws the words in `**bold**` and fields of a heavy weight. Most roles need none: a variable font, the kind with `[wght]` in its
+  name at Google Fonts, is made bolder by itself. A font that has just one weight and no bold file is not drawn bold, and the card says so.
+- Words that are bold and italic take the italic file and make it bolder. An italic file with just one weight stays as it is; the card
+  says that too.
+
+**+ Add a role** asks for a name. The bin beside a role that no field uses removes it.
+
+**Add a font file…** brings in your own `.ttf` and `.otf` files, up to 10 MB each. They then stand under "My fonts" in every list, for all your layouts.
+Web fonts (`.woff2`) and collections (`.ttc`) are not taken, and neither is a file with a percent sign in its name: rename that one. Your fonts are kept in
+`ComfyUI/user/default/itl/cards/fonts/`. You can also put files there by hand: the next run finds them without a restart, and the page
+when you open **Fonts…**. If you use ComfyUI with several users, note that a run always reads the fonts of the user `default`.
+
+**A layout names its fonts, it does not hold them.** When you open a layout whose fonts are not here, a line under the file bar names them,
+with a button to add them. Until then their roles are drawn in EB Garamond, in the draft and in the finished cards, and the report of a run says
+so once. As soon as the files are there, everything is right again.
+
+Give a font away with a layout only when its licence allows it. Fonts under the Open Font License, such as those from Google Fonts, may be
+passed on; fonts that came with Windows may not.
 
 #### Your layouts are files
 
@@ -745,6 +773,8 @@ second click, or "Show all cards", shows all again.
   alone; hold the pointer over it for the reason.
 - **The line under the list** counts: "60 cards, 57 ready, 3 need a look. One run makes them all, about 2 minutes." The time is a
   guess until the first run, then it is what your last run of several cards took per card.
+- **A yellow chip "2 fonts missing"** means that the layout names fonts that are not here; hold the pointer over it for their names, and see
+  [Your own fonts](#your-own-fonts). It is said once, no card is marked for it.
 - **While you type** the marks come from the draft, a moment after the last key. A change of the layout or of the picture folders
   checks all cards again; with thousands of cards that takes a while, and the chip says how far it is. The check rests while you type.
 - **A picture wired into `art` or `frame`** of the ITL Card Composer counts as there, so the cards need none of their own in that column.
@@ -754,7 +784,7 @@ second click, or "Show all cards", shows all again.
   end is muted or bypassed; it looks at that again at every change in the deck, and a run corrects it.
 - **After a run** the finished cards have the last word, and the chip says "checked by the last run". The run's word counts as long as
   the card, the layout, the picture folders and these wires are as the run had them: change one of them, and the draft speaks again until
-  the next run. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
+  the next run. A font file that is added or replaced does the same. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
 
 #### Bold, italic, icons and costs
 
@@ -1031,7 +1061,8 @@ picture that is missing or cannot be read leaves its box empty and is named in t
 
 A star only marks words when it stands right next to them: `2 * 3` stays as you typed it, `2*3*4` would set
 the 3 in italics. The same holds inside words that are bold and italic: `***Gain 5 * X.***` keeps its star. A line that is italic as a whole stays flavour text when some of its words are bold as well. Bold and
-italic words are set in the italic font file of the layout, at the weight of bold.
+italic words are set in the italic font file of the layout, at the weight of bold. What a font needs for this is in
+[Your own fonts](#your-own-fonts).
 
 A text that is too long gets smaller until it fits its box. When it does not fit at the smallest size the
 layout allows, it is cut there and the report says so. A line breaks only at a space, so `**Swift**.` and
@@ -1067,7 +1098,8 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
   layout itself `frameWords` for the whole frame; at most 300 characters each.
 - `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.
 - `fonts` names the files of the roles the fields use. These come with the pack: `Cinzel[wght].ttf`,
-  `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`.
+  `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`. A role has a `regular`
+  file and can have an `italic` and a `bold` one. [Your own fonts](#your-own-fonts) go by their file names too, without a folder.
 
 | Kind | Shows | Its own keys |
 |---|---|---|
@@ -1147,12 +1179,13 @@ on the pages three times, one with `0` not at all, and an empty cell is one. Cop
 
 ### Files and folders
 
-What you make is in three places, all inside the ComfyUI folder. Layouts, decks and sizes are small text files:
+What you make is in three places, all inside the ComfyUI folder. Layouts, decks and sizes are small text files, and your fonts lie beside them:
 
 ```
 ComfyUI/user/default/itl/cards/
 ├── layouts/       your layouts, one .json each
 ├── decks/         your decks, one .json each
+├── fonts/         your own font files, .ttf and .otf
 └── sizes.json     the card sizes under "My sizes"
 ```
 
@@ -1171,7 +1204,7 @@ The finished cards and the print sheet go to `ComfyUI/output/cards/<name of the 
 **Save** keeps a layout or a deck in the first of these places, for this ComfyUI. **Export** writes the same file to your downloads, to
 give it away or to take it to another PC, and **Import** reads such a file from anywhere. A deck file names its pictures but does not hold
 them, see [Your decks are files](#your-decks-are-files). A workflow carries its own copy of the layout and the deck, so it opens without
-any of these files; only your pictures are not in it.
+any of these files; only your pictures and your own fonts are not in it.
 
 ### Why the text is not drawn by AI
 

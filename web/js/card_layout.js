@@ -254,8 +254,8 @@ class LayoutEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [],
       ownSample: [{}],                                      // the sample cards while no Deckbuilder is wired
-      // The fonts of the layout as they were loaded last, as text; `fontLoads` counts the loadings, and `lost` has what the last one missed.
-      fontLook: "", fontLoads: 0, lost: [], fontsPanel: null });
+      // The fonts of the layout as they were loaded last, as text, and the number of loadings: only what the last one finds counts.
+      fontLook: "", fontLoads: 0, fontsPanel: null });
     node._cardLayout = null;
     node._cardSample = { cards: [{}], index: 0 };
     node._cardLayoutChanged = (reason) => this.changed(reason);
