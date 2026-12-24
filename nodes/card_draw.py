@@ -706,7 +706,7 @@ class _Card:
         except OSError:                     # out of a font: pictures and icons have their own errors, see Pictures
             if field["kind"] not in WORD_KINDS:
                 raise
-            self.warn("font", "its text cannot be drawn with the font of this field, so the field is left empty")
+            self.warn_text("cannot be drawn with its font, so the field is left empty", "font")
             return
         if layer is None:
             return

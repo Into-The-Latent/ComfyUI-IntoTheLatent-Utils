@@ -512,3 +512,42 @@ Replace the sentences; keep the rest.
 - Three fast replacements of one file can leave a `FontFace` behind (read in the code, not seen in 12 tries).
 - No check in the repo runs the page's loading, storing and panel; they are driven by browser scripts outside the repo.
 - Not tried: Firefox, Safari, Linux, macOS, a disk that tells capitals apart, ComfyUI with several users, 5,000 cards in one run.
+
+#### How Task 5 ended
+
+Built in `0df434a`, `d56a8a0`, `178b06e`, `5b9be98`, `f8064ee`, with two inline changes after them (`6d4b6c0` and the commit of
+this paragraph). A second fresh review of these commits alone: every line of Parts A to D fulfilled, 325 font files tried and only
+`monbaiti.ttf` newly refused, 216 cards with the pack's fonts the same pixels as before, 42 of 46 deliberate breaks noticed and all
+14 of Part C among them, no stale report taken in any sequence.
+
+Different from the text above, on purpose:
+
+- **Part C, the one-line `text` field with `**bold**`:** such a field reads no marks, so the test takes a line that is italic as a
+  whole. It guards the same check in `cell`.
+- **B2:** the report reaches the Deckbuilder in `takeReport`, so the flag (`check.isOutrun`) is asked there. The Print Sheet's page
+  keeps no word of a run about cards; nothing was needed there.
+- **B1:** `isFontMissing()` keeps the missing names of all layouts of the page, not of the newest `loadFonts` alone: a second Layout
+  node would else hide a missing font.
+- **B6:** `sameFont` (A to Z, the rule of the run) is joined by `fontInPlace(names, name)`, which `storeFont` asks for the file a
+  stored font would overwrite: it also takes a name in another case of any letter. Windows takes `Ä.ttf` and `ä.ttf` for one file, and
+  with `sameFont` alone the second was written over the first without a question.
+- **A1:** Pillow's error for letters of a mad size (`DecompressionBombError`) counts as "no font that can be read" too.
+- **A2:** the sentence names its field as the other text warnings do: `"<field>" cannot be drawn with its font, so the field is left
+  empty`.
+- **README:** a file replaced by hand under the same name is seen by the page when "Fonts…" is opened, not by a run; the two
+  sentences say so now.
+
+Known and left, in addition to the list above:
+
+- A font file replaced by hand under its own name: the next run draws with the new one, the draft keeps the old letters until
+  "Fonts…" is opened or the page is loaded again, and the chip says "checked by the last run" (which is true of the finished cards).
+- A font put into the folder by hand and two runs queued at once: the page hears of the change when the first run ends, and can
+  then drop the word of the second, which had the new font already. The chip lacks "checked by the last run" until one more run.
+- Opening "Fonts…" after a font could not be fetched once forgets the word of the last run, although the file is the same.
+- While the flag of B2 is set, the whole report is dropped, also what it says of the wires and of the seconds per card.
+- A font name that no open layout uses any more keeps counting as missing for the page: one request for the folder at the end of
+  every run, per Composer.
+- No test has an error out of a font in a text block, a list, an icons or a stat bar field; the second reviewer forced 13 such
+  errors by hand and each field came out cleanly empty.
+- Right after a run of many cards the new node design loads every preview, and other requests of the page wait behind them: "Add a
+  font file…" can seem to do nothing for some seconds then.

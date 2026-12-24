@@ -663,8 +663,8 @@ files and a sample word set in it:
 
 **Add a font file…** brings in your own `.ttf` and `.otf` files, up to 10 MB each. They then stand under "My fonts" in every list, for all your layouts.
 Web fonts (`.woff2`) and collections (`.ttc`) are not taken, and neither is a file with a percent sign in its name: rename that one. Your fonts are kept in
-`ComfyUI/user/default/itl/cards/fonts/`. You can also put files there by hand: the next run finds them without a restart, and the page
-when you open **Fonts…**. If you use ComfyUI with several users, note that a run always reads the fonts of the user `default`.
+`ComfyUI/user/default/itl/cards/fonts/`. You can also put files there by hand: the next run finds them without a restart. The page sees a file that came or went
+with that run or when you open **Fonts…**; a file you replaced by another of the same name it sees when you open **Fonts…**. If you use ComfyUI with several users, note that a run always reads the fonts of the user `default`.
 
 **A layout names its fonts, it does not hold them.** When you open a layout whose fonts are not here, a line under the file bar names them,
 with a button to add them. Until then a role without its regular file is drawn in EB Garamond, and a role without its italic or bold
@@ -789,7 +789,7 @@ second click, or "Show all cards", shows all again.
 - **After a run** the finished cards have the last word, and the chip says "checked by the last run". The run's word counts as long as
   the card, the layout, the picture folders and these wires are as the run had them: change one of them, and the draft speaks again until
   the next run. A font file that is added or replaced through **Fonts…** does the same, and so
-  does one that a run found changed. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
+  does one that came into the folder or went from it by hand, once a run has found that. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
 
 #### Bold, italic, icons and costs
 

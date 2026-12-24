@@ -174,7 +174,7 @@ def test_an_error_out_of_a_font_empties_one_field_and_not_the_run(monkeypatch):
     monkeypatch.setattr(D.Fonts, "run_font", run_font)
     img, warnings = draw(lay, {"name": "Drake"})
     assert warnings == [{"field": "name", "kind": "font",
-                         "message": "its text cannot be drawn with the font of this field, so the field is left empty"}]
+                         "message": '"name" cannot be drawn with its font, so the field is left empty'}]
     half = (0, 50, 100, 100)
     assert img.crop(half).tobytes() == whole.crop(half).tobytes() and img.crop((0, 0, 100, 50)).getextrema()[0] == (0, 0)
     monkeypatch.setattr(D._Card, "draw_shape", lambda self, w, h: run_font(None, "bad"))        # only words come out of a font
