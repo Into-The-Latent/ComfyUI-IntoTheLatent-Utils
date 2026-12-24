@@ -7,6 +7,9 @@
  * as files (fileBar in web/js/card_ui.js), in itl/cards/layouts/ of ComfyUI's user folder; the sizes a person keeps are
  * in itl/cards/sizes.json beside it, one list for all layouts.
  *
+ * "Fonts…" beside the Font setting of a field shows the font files of the layout and brings in files of the user's own; they are kept
+ * in itl/cards/fonts/. A line under the bar names the fonts of the layout that are not there.
+ *
  * It also says what every field is in the frame that an image model draws (web/js/card_frame.js), shows the flat sketch
  * the node gives out, and sends the panels of the frame as boxes to an ITL Ideogram 4 Prompt Builder of the same workflow.
  *
@@ -28,7 +31,8 @@ import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGoo
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import * as F from "./card_frame.js";
-import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, isTextField, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
+import { ask, askName, claimKey, el, fileBar, files, fontFamily, injectStyle, isAsking, isOtherUser, isTextField, loadFonts, numberField, onFontsChanged, pickFiles, popover,
+  roleSlots, starterDecks, starterLayouts, statusLine, storeFont, userFonts } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { deckPictures } from "./card_pictures.js";
 import { deckbuildersBehind, keepStep } from "./card_deckbuilder.js";
@@ -48,6 +52,10 @@ const MOST_TYPED = 2;                   // the largest width and height that can
 const UNITS = ["mm", "in", "px"];
 const DPIS = [300, 600];
 const SLOW_PX = 4096;                   // above this a run takes long
+const MOST_LISTED = 300;                // of the user's own font files in a list of the panel "Fonts…"
+const MOST_LOST = 5;                    // fonts that are not there and are named in the line under the bar; its tooltip names all
+const ADD_FONT = "Add a font file\u2026", SAMPLE_WORDS = "Cinderwing 123";
+const FONTS_WIDTH = 760;                // px of the panel "Fonts…"
 const COPY_STEP = 0.03;                 // how far beside the field its copy lands, as a part of the card
 
 const KIND_LOOK = {
@@ -117,6 +125,16 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-four{display:flex;gap:5px}
   .itl-card-layout-four label{display:flex;align-items:center;gap:3px;color:#999;flex:1;min-width:0}
   .itl-card-layout-four .itl-card-btn{flex:1}
+  .itl-card-layout-lost{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:#e0a030;overflow-wrap:anywhere}
+  .itl-card-layout-lost[hidden]{display:none}
+  .itl-card-layout-lost span{min-width:0}
+  .itl-card-fonts-line{display:grid;grid-template-columns:86px repeat(3,minmax(0,1fr)) 132px 26px;gap:6px;align-items:center;margin-bottom:5px}
+  .itl-card-fonts-line b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .itl-card-fonts select{box-sizing:border-box;width:100%;min-width:0;height:26px;background:#1e1e1e;color:#e6e6e6;border:1px solid #4b4b4b;
+    border-radius:5px;font:12px ${FONT};padding:2px 4px}
+  .itl-card-fonts select:focus{outline:none;border-color:#e0a030}
+  .itl-card-fonts select.lost,.itl-card-fonts-user{color:#e0a030}
+  .itl-card-fonts-sample{overflow:hidden;white-space:nowrap;font-size:19px;line-height:26px;color:#eee;font-synthesis:none}
 `);
 
 // The sample cards of a layout: those of the starter it came from. A starter's name stays in the file, so this also
@@ -161,11 +179,83 @@ async function previewLayout(text, element) {
   drawCard(card, layout, filledCard(layout, cards[0]), Math.min(40, 52 * width_mm / height_mm), samplePictures, { quick: true });
 }
 
+// ---------- the panel "Fonts…" ----------
+/**
+ * The fonts of the layout, one line per role: its three files and a word set in it. It stays the same while it is open: show() writes what
+ * has changed into the lines there are, so a dropdown keeps the focus and the panel its place when a font has been loaded.
+ */
+class FontsPanel {
+  constructor(editor) {
+    Object.assign(this, { editor, lines: new Map(), own: [] });
+    this.root = el("div", "itl-card-fonts");
+    const head = el("div", "itl-card-fonts-line itl-card-hint"), buttons = el("div", "itl-card-pop-row");
+    head.append(...["role", ...C.FONT_SLOTS, "", ""].map((words) => el("span", "", words)));
+    this.list = el("div");
+    this.more = el("div", "itl-card-hint");
+    buttons.style.justifyContent = "space-between";
+    buttons.append(editor.button("+ Add a role", "A name that the Font setting of a field can choose", () => editor.job(() => editor.addRole())),
+      editor.button(ADD_FONT, "Keep .ttf and .otf files in ComfyUI's user folder", () => editor.job(() => editor.addFonts(editor.fontsButton))));
+    this.root.append(el("div", "itl-card-pop-head", "Fonts of this layout"), head, this.list, this.more, buttons,
+      el("div", "itl-card-hint itl-card-pop-foot", "Give a font away with a layout only when its licence allows it. Fonts under the Open Font License, "
+        + "such as those from Google Fonts, may be passed on; fonts that came with Windows may not."));
+    if (isOtherUser()) this.root.append(el("div", "itl-card-fonts-user", "Fonts are read from the user 'default' when cards are made."));
+  }
+
+  makeLine(role) {
+    const { editor } = this, root = el("div", "itl-card-fonts-line");
+    const boxes = C.FONT_SLOTS.map((slot) => {
+      const box = el("select", "", null, `The ${slot} font file of ${role}`);
+      box.addEventListener("change", () => editor.edit(() => { editor.node._cardLayout = C.setRoleFont(editor.layout, role, slot, box.value); }));
+      return box;
+    });
+    const sample = el("span", "itl-card-fonts-sample", SAMPLE_WORDS), bin = el("button", "itl-card-bin", "\u{1F5D1}", "Remove this role");
+    bin.addEventListener("click", () => editor.job(() => editor.dropRole(role)));
+    root.append(el("b", "", role, role), ...boxes, sample, bin);
+    return { root, boxes, sample, bin };
+  }
+
+  /** The user's own files for the lists, the names in the order of the alphabet. */
+  takeOwn(names) {
+    this.own = names.sort((a, b) => a.localeCompare(b));
+    this.more.textContent = names.length > MOST_LISTED ? `The folder holds ${names.length} font files; the first ${MOST_LISTED} are listed.` : "";
+    this.show();
+  }
+
+  showFiles(box, { slot, name, lack }) {
+    const own = this.own.slice(0, MOST_LISTED), isPack = C.PACK_FONTS.includes(name);
+    if (name && !isPack && (lack || !own.includes(name))) own.unshift(name);                   // so opening the panel changes nothing by itself
+    const look = JSON.stringify([own, name, lack]);
+    if (box.itlLook === look) return;
+    box.itlLook = look;
+    const group = (words, options) => { const g = el("optgroup"); g.label = words; g.append(...options); return g; };
+    const entry = (file) => option(file === name && lack ? `${file} (${lack})` : file, file);
+    box.replaceChildren(...(slot !== "regular" || !name ? [option("none", "")] : []), group("Fonts of the pack", C.PACK_FONTS.map(entry)),
+      ...(own.length ? [group("My fonts", own.map(entry))] : []));
+    box.value = name;
+    box.classList.toggle("lost", lack !== "");
+  }
+
+  show() {
+    const layout = this.editor.shown(), roles = Object.keys(layout.fonts), used = C.rolesInUse(layout);
+    for (const [role, line] of this.lines) if (!roles.includes(role)) { line.root.remove(); this.lines.delete(role); }
+    roles.forEach((role, i) => {
+      if (!this.lines.has(role)) this.lines.set(role, this.makeLine(role));
+      const { root, boxes, sample, bin } = this.lines.get(role), family = fontFamily(layout, role);
+      if (this.list.children[i] !== root) this.list.insertBefore(root, this.list.children[i] ?? null);
+      roleSlots(layout.fonts[role]).forEach((slot, k) => this.showFiles(boxes[k], slot));
+      if (sample.itlFamily !== family) sample.style.fontFamily = sample.itlFamily = family;
+      bin.style.visibility = used.includes(role) || roles.length < 2 ? "hidden" : "";
+    });
+  }
+}
+
 // ---------- the editor of one node ----------
 class LayoutEditor {
   constructor(node, widget) {
     Object.assign(this, { node, widget, chosen: -1, guides: true, snap: true, flat: false, loads: 0, typing: 0, sizes: [],
-      ownSample: [{}] });                                   // the sample cards while no Deckbuilder is wired
+      ownSample: [{}],                                      // the sample cards while no Deckbuilder is wired
+      // The fonts of the layout as they were loaded last, as text; `fontLoads` counts the loadings, and `lost` has what the last one missed.
+      fontLook: "", fontLoads: 0, lost: [], fontsPanel: null });
     node._cardLayout = null;
     node._cardSample = { cards: [{}], index: 0 };
     node._cardLayoutChanged = (reason) => this.changed(reason);
@@ -174,7 +264,11 @@ class LayoutEditor {
     this.inner = el("div", "itl-card-layout-in");
     this.root.append(this.inner);
     this.bar = supportBar(node);
-    this.inner.append(this.bar.el);
+    this.lostLine = el("div", "itl-card-layout-lost");
+    this.lostWords = el("span");
+    this.lostLine.append(this.lostWords, this.button(ADD_FONT, "Keep .ttf and .otf files in ComfyUI's user folder", (e) => this.job(() => this.addFonts(e.currentTarget))));
+    this.lostLine.hidden = true;
+    this.inner.append(this.bar.el, this.lostLine);
     const line = statusLine(this.inner);
     this.status = { say: (text, kind) => { this.said = text; line.say(text, kind); } };
     this.files = fileBar({
@@ -196,7 +290,8 @@ class LayoutEditor {
     this.build();
     const onKey = (e) => this.key(e);
     window.addEventListener("keydown", onKey, true);
-    chainCallback(node, "onRemoved", () => { window.removeEventListener("keydown", onKey, true); clearTimeout(this.typing); });
+    const unfollow = onFontsChanged(() => this.readFonts());
+    chainCallback(node, "onRemoved", () => { window.removeEventListener("keydown", onKey, true); clearTimeout(this.typing); unfollow(); });
   }
 
   get layout() { return this.node._cardLayout; }
@@ -289,6 +384,9 @@ class LayoutEditor {
     this.card.addEventListener("pointerdown", (e) => this.grab(e));
     this.warnings = el("div", "itl-card-layout-warn");
     this.settings = el("div", "itl-card-layout-set");
+    // One button for every field: the panel hangs on it and stays open while the settings are written anew.
+    this.fontsButton = this.button("Fonts\u2026", "The font files of this layout, and your own", () => this.openFonts());
+    this.fontsButton.style.flex = "none";
     right.append(this.tools, this.around, this.legend, this.warnings, this.settings);
     cols.append(left, right);
     this.right = right;
@@ -527,7 +625,7 @@ class LayoutEditor {
     this.draw();
     this.tellDecks();
     const load = ++this.loads, layout = this.shown();
-    Promise.all([sampleCards(layout), loadFonts(layout)]).then(([cards]) => {
+    Promise.all([sampleCards(layout), this.readFonts()]).then(([cards]) => {
       if (load !== this.loads) return;
       this.ownSample = cards;
       this.takeSample();
@@ -560,6 +658,77 @@ class LayoutEditor {
       this.showSteps();
     } else this.keepStep();
     if (reason) { this.drawCard(); this.drawList(); } else this.draw();
+    this.followFonts();
+  }
+
+  // ----- the fonts -----
+  /** Load the fonts when the layout names others than before. */
+  followFonts() { if (JSON.stringify(this.shown().fonts) !== this.fontLook) this.readFonts(); }
+
+  /** Load the fonts of the layout, draw with them, and say which are not there. */
+  async readFonts() {
+    const load = ++this.fontLoads, layout = this.shown();
+    this.fontLook = JSON.stringify(layout.fonts);
+    const { missing } = await loadFonts(layout);
+    if (load !== this.fontLoads) return;
+    this.showLost(missing);
+    this.drawCard();
+    this.fontsPanel?.show();
+  }
+
+  showLost(missing) {
+    const names = [...new Map(missing.map(({ file, lack }) => [file, lack === "missing" ? file : `${file} (${lack})`])).values()], one = names.length === 1;
+    const more = names.length > MOST_LOST ? ` and ${names.length - MOST_LOST} more` : "";
+    this.lostWords.textContent = `This layout uses ${names.length} font${one ? " that is" : "s that are"} not installed: ${names.slice(0, MOST_LOST).map(C.quoted).join(", ")}${more}.`;
+    this.lostWords.title = names.join("\n");
+    this.lostLine.hidden = !names.length;
+  }
+
+  openFonts() {
+    if (this.fontsPanel) { this.fontsPanel.close(); return; }
+    if (!this.layout) { this.edit(null); return; }          // says what is wrong with it
+    const panel = this.fontsPanel = new FontsPanel(this);
+    panel.show();
+    panel.close = popover(this.fontsButton, panel.root, FONTS_WIDTH, () => { if (this.fontsPanel === panel) this.fontsPanel = null; }).close;
+    this.job(async () => panel.takeOwn(await userFonts()));
+  }
+
+  /** Ask something while the panel "Fonts…" may be open: there is one pop-over at a time, so it comes back afterwards, at its place. */
+  async askBesideFonts(question) {
+    const top = this.fontsPanel?.root.parentElement.scrollTop, answer = await question();
+    if (top !== undefined && !this.fontsPanel && this.fontsButton.isConnected) {
+      this.openFonts();
+      this.fontsPanel?.root.parentElement?.scrollTo(0, top);
+    }
+    return answer;
+  }
+
+  /** Bring in font files. What becomes of each is said; no role is given one by itself. */
+  async addFonts(anchor) {
+    const stored = [], refused = [];
+    for (const file of await pickFiles(".ttf,.otf")) {
+      const { ok, name, error } = await storeFont(file, (there) => this.askBesideFonts(async () =>
+        await ask(anchor, `"${C.quoted(there)}" is there already. Overwrite it?`, ["Overwrite", "Cancel"]) === "Overwrite"));
+      if (ok) stored.push(C.quoted(name)); else if (error) refused.push(error);
+    }
+    const said = [stored.length ? `Added ${stored.join(", ")}.` : "", ...refused].filter(Boolean).join(" ");
+    if (said) this.status.say(said, refused.length ? "error" : "ok");
+    if (stored.length) this.job(async () => this.fontsPanel?.takeOwn(await userFonts()));
+  }
+
+  async addRole() {
+    const name = await this.askBesideFonts(() => askName(this.fontsButton, "Name of the role", "", "Add"));
+    if (name === null || !this.layout) return;
+    if (Object.hasOwn(this.layout.fonts, name)) throw new Error(`There is a role "${C.quoted(name)}" already.`);
+    const read = C.readLayout(C.addRole(this.layout, name));                    // it can be one role too many, or a name that is too long
+    if (!read.ok) throw new Error(read.error);
+    this.edit(() => { this.node._cardLayout = read.layout; });
+  }
+
+  dropRole(role) {
+    const { ok, layout, error } = C.removeRole(this.layout, role);
+    if (!ok) throw new Error(error);
+    this.edit(() => { this.node._cardLayout = layout; });
   }
 
   // ----- undo and redo: the texts of the widget -----
@@ -591,6 +760,7 @@ class LayoutEditor {
     this.status.say("");
     this.showSteps();
     this.draw();
+    this.followFonts();
     if (inside) this.root.focus({ preventScroll: true });   // the input that had it is gone; the keys stay with the node
   }
 
@@ -602,7 +772,7 @@ class LayoutEditor {
   }
 
   key(e) {
-    const at = document.activeElement, inside = this.root.contains(at);
+    const at = document.activeElement, isInPanel = Boolean(this.fontsPanel?.root.contains(at)), inside = isInPanel || this.root.contains(at);
     if (isTextField(at) && !inside) return;
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, name = e.key.toLowerCase();
     if (ctrl && (name === "z" || name === "y")) {
@@ -612,7 +782,7 @@ class LayoutEditor {
       this.travel(name === "y" || e.shiftKey ? "redo" : "undo");
       return;
     }
-    if (isTextField(at) || !this.card.matches(":hover")) return;
+    if (isTextField(at) || isInPanel || !this.card.matches(":hover")) return;
     const way = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[name];
     const isRemove = (name === "delete" || name === "backspace") && !ctrl, isCopy = ctrl && name === "d";
     if (!isRemove && !isCopy && !(way && !ctrl && !e.altKey)) return;
@@ -668,7 +838,6 @@ class LayoutEditor {
       const { layout } = this;
       if (!Object.keys(layout.fonts).length) {              // a text cannot be set without one, nor a number of a cost
         layout.fonts = structuredClone(C.FIRST_FONTS);
-        loadFonts(layout).then(() => this.drawCard());
       }
       layout.fields.push(C.newField(kind, layout));
       this.chosen = layout.fields.length - 1;
@@ -708,6 +877,7 @@ class LayoutEditor {
     this.drawCard();
     this.drawList();
     this.drawSettings();
+    this.fontsPanel?.show();
     this.frameWords.value = textOnly(this.shown().frameWords);
   }
 
@@ -901,7 +1071,9 @@ class LayoutEditor {
       const roles = Object.entries(layout.fonts).map(([role, files]) => [role, `${role} (${(files.regular ?? "").replace(/(\[.*)?\.[^.]*$/, "")})`]);
       const used = field.font ?? "";
       if (!Object.hasOwn(layout.fonts, used)) roles.unshift([used, used || "the layout's own"]);
-      row("Font", select("font", roles, used));
+      const fontRow = el("span", "itl-card-layout-row");
+      fontRow.append(select("font", roles, used), this.fontsButton);
+      row("Font", fontRow);
     }
     if (is("textblock")) {
       const textSize = (words, key, read) => {

@@ -3,9 +3,9 @@
  *
  * What the card nodes share on the page: elements and styles, pop-overs and small questions, the status line, inputs for
  * typed numbers, the files under ComfyUI's user folder (its userdata API), the files the pack ships under web/cards/, the fonts of a
- * layout, and the file bar (New, Open, Save, Save as, Import, Export, JSON), used for layouts and for decks.
+ * layout (the pack's and the user's own), and the file bar (New, Open, Save, Save as, Import, Export, JSON), used for layouts and for decks.
  */
-import { isListedName, isSafeName, safeName, sameJson, STARTER_DECKS, STARTERS } from "./card_core.js";
+import * as C from "./card_core.js";
 const { app } = window.comfyAPI.app;
 
 // ---------- elements and styles ----------
@@ -87,49 +87,182 @@ function shipped(folder, names) {
   }));
   return () => (kept ??= read().catch((e) => { kept = null; throw e; }));
 }
-export const starterLayouts = shipped("layouts", STARTERS);
-export const starterDecks = shipped("decks", STARTER_DECKS);
+export const starterLayouts = shipped("layouts", C.STARTERS);
+export const starterDecks = shipped("decks", C.STARTER_DECKS);
 
 // ---------- fonts ----------
-const loading = new Map();              // font file -> the promise of its loading
-const missing = new Set();              // font files that are not there or cannot be read
-const familyName = (file) => "itl-card-" + file.replace(/\.[^.]*$/, "");
+const FONTS_DIR = "itl/cards/fonts";     // of the user's own ones, in ComfyUI's user folder
+const MOST_FONT_MB = 10, MB = 1024 * 1024;
+const LIST_REST = 5000;                 // ms until the page looks again for a font that a layout names and that was not there
+let ownFonts = new Map();               // the user's font files in code point order -> the size and the date of each
+let listedAt = -Infinity, listing = null, lookAgain = 0;        // when their folder was read last, the reading that is under way, and the next one
+// Font file -> { stamp, family, axes, face, ready, lostAt }. axes are its fontAxes, null for a file that cannot be used, undefined
+// until that is known. A file that was replaced is loaded under another family, so nothing measured with the old one counts for it.
+const loaded = new Map();
+let ownLoads = 0;
+let looks = new Map();                  // the files of a role in a layout -> the ones it draws with now
+let fontTurn = 0;                       // counts every change of what the roles draw with
+const followers = new Set();
+
+/** A number that is another one after every change of the fonts: what was measured before counts no more. */
+export const fontsNow = () => fontTurn;
+
+/** Call `run` when a font file of the user came, went or was replaced: every card has to be drawn again. Gives a function that ends it. */
+export function onFontsChanged(run) {
+  followers.add(run);
+  return () => followers.delete(run);
+}
+
+function forgetLooks() { looks = new Map(); fontTurn++; }
+
+function tellFollowers() {
+  for (const run of [...followers]) try { run(); } catch (e) { console.error("[ITL Card Maker]", e); }
+}
+
+const presentFonts = () => [...C.PACK_FONTS, ...ownFonts.keys()];
+
+// Reads the folder of the user's fonts and gives whether it has changed since the last time.
+function listFonts() {
+  listing ??= (async () => {
+    const isFirst = listedAt === -Infinity;
+    try {
+      const found = (await app.api.listUserDataFullInfo(FONTS_DIR)).map((f) => [f.path.replace(/\\/g, "/"), `${f.size} ${f.modified}`]);
+      const now = new Map(found.filter(([name]) => C.fontFileOk(name)).sort(([a], [b]) => C.compareText(a, b)));
+      const isOther = now.size !== ownFonts.size || [...now].some(([name, stamp]) => ownFonts.get(name) !== stamp);
+      ownFonts = now;
+      if (isOther) forgetLooks();
+      if (isOther && !isFirst) setTimeout(tellFollowers, 0);
+      return isOther && !isFirst;
+    } catch (e) { throw new Error(`The folder ${FONTS_DIR} could not be read (${e.message}).`); } finally {
+      listedAt = performance.now();
+      listing = null;
+    }
+  })();
+  return listing;
+}
+
+/** The names of the user's font files, read anew. It throws an Error with a sentence when that fails. */
+export async function userFonts() {
+  await listFonts();
+  return [...ownFonts.keys()];
+}
+
+async function fontBytes(file, isPack) {
+  const answer = isPack ? await fetch(assetUrl("fonts/" + file)) : await app.api.getUserData(`${FONTS_DIR}/${file}`, { cache: "no-store" });
+  if (!answer.ok) throw new Error(`${answer.status}`);
+  return answer.arrayBuffer();
+}
 
 function loadFont(file) {
-  if (!loading.has(file)) {
-    loading.set(file, (async () => {
-      try {
-        if (!file || /[\/\\]/.test(file)) throw new Error("not a plain file name");
-        // One family per file, for every weight: a variable font then gets the weight that is asked for.
-        const face = new FontFace(familyName(file), `url("${assetUrl("fonts/" + file)}")`, { weight: "1 1000" });
-        document.fonts.add(await face.load());
-      } catch { missing.add(file); }
-    })());
-  }
-  return loading.get(file);
+  const isPack = C.PACK_FONTS.includes(file), stamp = isPack ? "" : ownFonts.get(file), known = loaded.get(file);
+  const isToTry = known?.lostAt && performance.now() - known.lostAt > LIST_REST;                // it could not be fetched; the server may be back
+  if (known && known.stamp === stamp && !isToTry) return known.ready;
+  const font = { stamp, family: `itl-card-${isPack ? file.replace(/\.[^.]*$/, "") : `own-${++ownLoads}`}`, axes: undefined };
+  loaded.set(file, font);
+  font.ready = (async () => {
+    let axes = null;
+    try {
+      const bytes = await fontBytes(file, isPack).catch((e) => { font.lostAt = performance.now(); throw e; });
+      axes = C.fontAxes(new Uint8Array(bytes));
+      // One family per file, for every weight: a variable font then gets the weight that is asked for.
+      if (axes) font.face = await new FontFace(font.family, bytes, { weight: "1 1000" }).load();
+    } catch { axes = null; }
+    if (loaded.get(file) !== font) return;                  // replaced again meanwhile
+    font.axes = axes;
+    if (known?.face) document.fonts.delete(known.face);
+    if (font.face) document.fonts.add(font.face);
+    forgetLooks();
+  })();
+  return font.ready;
 }
 
-/** Load the font files of a layout. Resolves when all are there or known to be missing (see missingFont). */
+/**
+ * What a role of a layout names and what of it is there: [{ slot, file, name, lack }] for every one of FONT_SLOTS. `file` is what the
+ * layout says, `name` the same as its folder spells it; `lack` is "missing", "cannot be read", or "".
+ */
+export function roleSlots(files) {
+  const found = C.roleFiles(files, presentFonts()), missing = new Map(found.missing);
+  return C.FONT_SLOTS.map((slot) => {
+    const file = files[slot] ?? "", name = file && !missing.has(slot) ? found[slot] : file;
+    return { slot, file, name, lack: missing.has(slot) ? "missing" : file && loaded.get(name)?.axes === null ? "cannot be read" : "" };
+  });
+}
+
+/**
+ * Load the font files of a layout, the pack's and the user's. Resolves when all are there or known to be missing, with the missing ones:
+ * { missing: [{ role, slot, file, lack }] }. Their roles are drawn with the files that roleFiles of web/js/card_core.js gives.
+ */
 export async function loadFonts(layout) {
-  await Promise.all([...new Set(Object.values(layout.fonts).flatMap((files) => Object.values(files)))].map(loadFont));
+  if (C.missingFonts(layout, presentFonts()).length) {
+    const look = () => listFonts().catch((e) => console.warn("[ITL Card Maker]", e.message)), rest = listedAt + LIST_REST - performance.now();
+    if (rest <= 0) await look();
+    else lookAgain ||= setTimeout(() => { lookAgain = 0; look(); }, rest);                     // what is new there then is told to the followers
+  }
+  const roles = Object.entries(layout.fonts), present = presentFonts();
+  const files = roles.flatMap(([, named]) => { const found = C.roleFiles(named, present); return C.FONT_SLOTS.map((slot) => found[slot]); });
+  await Promise.all([...new Set(files)].filter(Boolean).map(loadFont));
+  const missing = roles.flatMap(([role, named]) => roleSlots(named).filter(({ lack }) => lack).map(({ slot, file, lack }) => ({ role, slot, file, lack })));
+  if (missing.some(({ slot }) => slot === "regular")) await loadFont(C.FALLBACK_FONT);
+  return { missing };
 }
 
-const fontFile = (layout, role, italic, weight) => {
-  const files = Object.hasOwn(layout.fonts, role) ? layout.fonts[role] : {};
-  return files[italic ? "italic" : weight >= 600 ? "bold" : "regular"] || files.regular || "";
-};
+// The files a role draws with now, by slot, "" for none; null for a role that is not among the fonts of the layout.
+function lookOf(layout, role) {
+  if (!Object.hasOwn(layout.fonts, role)) return null;
+  const files = layout.fonts[role], key = JSON.stringify(C.FONT_SLOTS.map((slot) => files[slot] ?? ""));
+  if (!looks.has(key)) {
+    if (looks.size > 500) looks = new Map();
+    const { missing, ...found } = C.roleFiles(files, presentFonts());
+    for (const slot of C.FONT_SLOTS) if (loaded.get(found[slot])?.axes === null) found[slot] = slot === "regular" ? C.FALLBACK_FONT : "";
+    looks.set(key, found);
+  }
+  return looks.get(key);
+}
 
 /** The CSS font family of a role. Without an italic or bold file it is the one of the regular file. */
 export function fontFamily(layout, role, italic = false, weight = 400) {
-  const name = familyName(fontFile(layout, role, italic, weight)).replace(/["\\]/g, "\\$&");
-  return `"${name}", serif`;
+  const look = lookOf(layout, role), font = look && loaded.get(look[italic ? "italic" : weight >= 600 ? "bold" : "regular"] || look.regular);
+  return font ? `"${font.family}", serif` : "serif";
 }
 
-/** The sentence for a role whose font cannot be used (the one of nodes/card_draw.py), or "". */
-export function missingFont(layout, role, italic = false, weight = 400) {
-  if (!Object.hasOwn(layout.fonts, role)) return `The font role "${role}" is not among the "fonts" of the card layout.`;
-  const file = fontFile(layout, role, italic, weight);
-  return !file || missing.has(file) ? `The font of the role "${role}" is missing: there is no font file "${file}".` : "";
+/**
+ * The axes of the files a role draws with, by slot, for fontLacks: null where it has none. Of a file that is not loaded yet nothing bad is
+ * said. null for a role that is not among the fonts of the layout.
+ */
+export function roleAxes(layout, role) {
+  const look = lookOf(layout, role);
+  return look && Object.fromEntries(C.FONT_SLOTS.map((slot) => [slot, look[slot] ? loaded.get(look[slot])?.axes ?? [C.WEIGHT_AXIS] : null]));
+}
+
+/** The sentence for a role that is not among the fonts of the layout (the one of nodes/card_draw.py), or "". */
+export const missingRole = (layout, role) => (Object.hasOwn(layout.fonts, role) ? "" : `The font role "${role}" is not among the "fonts" of the card layout.`);
+
+/** Whether ComfyUI runs with several users and this page is not the one whose fonts a run reads. */
+export const isOtherUser = () => Boolean(app.api.user) && app.api.user !== "default";
+
+/**
+ * Keep a font file (a File) in the user's folder: { ok, name, error }. `mayOverwrite` is asked with the name of the file that is there
+ * already, in any case of the letters: Windows takes both for one. Without its yes nothing is written, and error is "".
+ */
+export async function storeFont(file, mayOverwrite = async () => true) {
+  const shown = `"${C.quoted(file.name)}"`, refused = (error) => ({ ok: false, name: file.name, error }), inLower = file.name.toLowerCase();
+  if (!C.fontFileOk(file.name)) return refused(`${shown} is no font file name: it must end in .ttf or .otf and be a plain name.`);
+  if (C.PACK_FONTS.some((name) => name.toLowerCase() === inLower)) return refused(`${shown} is a font of the pack. Give your file another name.`);
+  if (file.size > MOST_FONT_MB * MB) return refused(`${shown} has ${Math.ceil(file.size / MB * 10) / 10} MB; a font file can have ${MOST_FONT_MB} MB at most.`);
+  try {
+    const bytes = await file.arrayBuffer();
+    if (!C.fontAxes(new Uint8Array(bytes))) return refused(`${shown} is no TrueType or OpenType font (collections and web fonts are not taken).`);
+    await new FontFace("itl-card-try", bytes).load();
+  } catch { return refused(`${shown} cannot be read as a font.`); }
+  try {
+    const same = (await userFonts()).find((name) => name.toLowerCase() === inLower), name = same ?? file.name;
+    if (same && !await mayOverwrite(same)) return refused("");
+    await app.api.storeUserData(`${FONTS_DIR}/${name}`, file, { overwrite: true, stringify: false, throwOnError: true });
+    if (loaded.has(name)) loaded.get(name).stamp = null;    // also when the new file has the size and the date of the old one
+    await listing?.catch(() => {});                         // one that began before the file was written
+    if (!await listFonts().catch(() => false)) { forgetLooks(); tellFollowers(); }              // it is written, whatever becomes of the list
+    return { ok: true, name, error: "" };
+  } catch (e) { return refused(`${shown} could not be saved (${e.message}).`); }
 }
 
 // ---------- pop-over, questions, window, status line ----------
@@ -201,13 +334,13 @@ export function ask(anchor, question, answers) {
 }
 
 /** Ask for a name. Gives what was typed, or null when it was closed or left empty. */
-export function askName(anchor, question, proposal) {
+export function askName(anchor, question, proposal, yes = "Save") {
   return new Promise((resolve) => {
     const box = el("div"), input = el("input"), row = el("div", "itl-card-pop-row");
     let given = null;
     input.value = proposal;
     const done = () => { given = input.value.trim() || null; pop.close(); };
-    const ok = el("button", "itl-card-btn", "Save"), cancel = el("button", "itl-card-btn", "Cancel");
+    const ok = el("button", "itl-card-btn", yes), cancel = el("button", "itl-card-btn", "Cancel");
     ok.addEventListener("click", done);
     cancel.addEventListener("click", () => pop.close());
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done(); } });
@@ -360,13 +493,15 @@ export const files = {
   },
 };
 
-function pickFile(accept) {
+/** The files that are chosen in the file dialog of the browser; [] when it is closed. */
+export function pickFiles(accept, isMultiple = true) {
   return new Promise((resolve) => {
     const input = el("input");
     input.type = "file";
     input.accept = accept;
-    input.addEventListener("change", () => resolve(input.files[0] ?? null));
-    input.addEventListener("cancel", () => resolve(null));
+    input.multiple = isMultiple;
+    input.addEventListener("change", () => resolve([...input.files]));
+    input.addEventListener("cancel", () => resolve([]));
     input.click();
   });
 }
@@ -387,9 +522,9 @@ const ORIGINS = ["starter", "mine", "import", "new"];
 function recalled(state) {
   if (state == null) return { name: "untitled", origin: "new", isNamed: true };
   const { name, origin } = state;
-  if (isSafeName(name) && ORIGINS.includes(origin)) return { name, origin, isNamed: true };
+  if (C.isSafeName(name) && ORIGINS.includes(origin)) return { name, origin, isNamed: true };
   const isText = typeof name === "string" || typeof name === "number";
-  return { name: isText ? safeName(String(name)) : "untitled", origin: "import", isNamed: false };
+  return { name: isText ? C.safeName(String(name)) : "untitled", origin: "import", isNamed: false };
 }
 
 /**
@@ -431,7 +566,7 @@ export function fileBar(opts) {
   const shownPath = (name) => `${dir}/${name}.json`;                  // for texts only
   // The path of a file. Everything that is read, written or removed goes through here, and nothing leaves the folder. A
   // file is written under a safe name only; one that is in the list is read and removed under the name it has.
-  function path(name, isAllowed = isSafeName) {
+  function path(name, isAllowed = C.isSafeName) {
     if (!isAllowed(name)) throw new Error(`"${name}" cannot be the name of a ${label} file.`);
     return shownPath(name);
   }
@@ -449,7 +584,7 @@ export function fileBar(opts) {
   file.append(title, mark);
   bar.append(file, buttons);
 
-  const isDirty = () => known && (saved === null || !sameJson(opts.current(), saved));
+  const isDirty = () => known && (saved === null || !C.sameJson(opts.current(), saved));
   function refresh() {
     title.textContent = `${name}.json`;
     title.title = origin === "starter" ? `A starter ${label} that comes with the pack. Save keeps a copy of your own.`
@@ -459,12 +594,12 @@ export function fileBar(opts) {
   }
   function setState(newName, newOrigin, text) {
     turn++;
-    [name, origin, isNamed, known, mineOnDisk] = [newName, newOrigin, isSafeName(newName), true, text];
+    [name, origin, isNamed, known, mineOnDisk] = [newName, newOrigin, C.isSafeName(newName), true, text];
     saved = text === null ? null : named(text, name);
     opts.remember({ name, origin });
     refresh();
   }
-  const setName = (newName, newOrigin) => setState(safeName(newName), newOrigin, newOrigin === "import" ? null : opts.current());
+  const setName = (newName, newOrigin) => setState(C.safeName(newName), newOrigin, newOrigin === "import" ? null : opts.current());
 
   async function reload() {
     const mine = ++turn, inNode = opts.current();
@@ -480,7 +615,7 @@ export function fileBar(opts) {
     if (mine !== turn) return;
     // A workflow brings its own text: a file that holds another one was never read into this node, so Save asks first.
     saved = text === null ? null : named(text, name);
-    [known, mineOnDisk] = [true, text !== null && sameJson(inNode, saved) ? text : null];
+    [known, mineOnDisk] = [true, text !== null && C.sameJson(inNode, saved) ? text : null];
     refresh();
   }
 
@@ -529,10 +664,10 @@ export function fileBar(opts) {
     return write(job, own);
   }
   async function writeUnderNewName(job) {
-    const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : safeName(name);
+    const proposal = origin === "starter" ? `${name}-2` : origin === "new" ? `my-${label}` : C.safeName(name);
     const typed = await askName(job.anchor, `Name of the ${label} file`, proposal);
     if (typed === null) return false;
-    const wanted = safeName(typed);
+    const wanted = C.safeName(typed);
     if (isStarter(wanted)) throw new Error(`${wanted} is the name of a starter ${label}. Take another name.`);
     return writeAsNew(job, wanted);
   }
@@ -607,7 +742,7 @@ export function fileBar(opts) {
         return;
       }
       disarm();
-      try { await files.remove(path(item.name, isListedName)); } catch (err) { say(err.message, "error"); return; }
+      try { await files.remove(path(item.name, C.isListedName)); } catch (err) { say(err.message, "error"); return; }
       row.remove();
       say(`Removed ${shownPath(item.name)}`);
       if (origin === "mine" && item.name === name) { saved = null; refresh(); }
@@ -630,18 +765,18 @@ export function fileBar(opts) {
     try { names = await files.list(dir); } catch (e) { own.append(el("div", "itl-card-hint", e.message)); return; }
     if (!names.length) { own.append(el("div", "itl-card-hint", "None yet. Save keeps one here.")); return; }
     const items = await Promise.all(names.map(async (n) => {
-      if (!isListedName(n)) {
+      if (!C.isListedName(n)) {
         return { name: n, text: null, advice: "rename this file to open it",
           error: `${n}.json cannot be opened under this name. Rename this file to open it.` };
       }
       try {
-        const text = await files.read(path(n, isListedName));
+        const text = await files.read(path(n, C.isListedName));
         return { name: n, text, error: `${n}.json cannot be read.` };
       } catch (e) { return { name: n, text: null, error: e.message }; }
     }));
     for (const item of items) {
       const row = entry(item, "mine", () => pop);
-      if (isListedName(item.name)) bin(item, row);
+      if (C.isListedName(item.name)) bin(item, row);
       own.append(row);
     }
   }
@@ -665,12 +800,12 @@ export function fileBar(opts) {
     try { read = importer.read(text, fileName); } catch (e) { read = { ok: false, error: e.message }; }
     if (!read.ok) { say(`${fileName}: ${read.error}`, "error"); return false; }
     if ((opts.mayImport && !await opts.mayImport(anchor)) || !await mayLeave(anchor)) return false;
-    open(read.text, safeName(read.name || fileName.replace(/\.[^.]*$/, "")), "import");
+    open(read.text, C.safeName(read.name || fileName.replace(/\.[^.]*$/, "")), "import");
     say([`Imported ${fileName}. Save keeps it in ${dir}.`, read.said?.()].filter(Boolean).join(" "), "ok");
     return true;
   }
   async function importWith(importer) {
-    const picked = await pickFile(importer.accept);
+    const [picked] = await pickFiles(importer.accept, false);
     if (picked) await importText(importer, await picked.text(), picked.name, importButton);
   }
   function exportWith(exporter) {

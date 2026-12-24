@@ -10,7 +10,7 @@
  * page: a node on the canvas is scaled by its zoom, and may not be on the page yet.
  */
 import * as C from "./card_core.js";
-import { assetUrl, el, fontFamily, injectStyle, missingFont } from "./card_ui.js";
+import { assetUrl, el, fontFamily, fontsNow, injectStyle, missingRole, roleAxes } from "./card_ui.js";
 
 // These are the constants of nodes/card_draw.py.
 const BLOCK_PAD = 0.022;                // the space around a text block, as a part of the card width
@@ -68,6 +68,7 @@ export function placeImage(img, [across, down, zoom]) {
 let stage = null, ruler = null, pen = null;
 let widths = new Map();                 // text in a font -> its width at 1 px
 let sizes = new Map();                  // a text block and its box -> what fitBlock gave, so a drag fits one block only
+let measuredWith = 0;                   // the fontsNow of both
 document.fonts.addEventListener("loadingdone", () => { widths = new Map(); sizes = new Map(); });
 
 function makeStage() {
@@ -174,7 +175,7 @@ class Draft {
   face(role, kind, weight) {
     let w = weight || REGULAR_WEIGHT;
     if (kind === "bold" || kind === "both") w = Math.max(BOLD_WEIGHT, w);
-    const italic = kind === "italic" || (kind === "both" && Boolean(this.layout.fonts[role]?.italic)), problem = missingFont(this.layout, role, italic, w);
+    const italic = kind === "italic" || (kind === "both" && Boolean(roleAxes(this.layout, role)?.italic)), problem = missingRole(this.layout, role);
     if (problem) this.warn("font", problem);
     return [fontFamily(this.layout, role, italic, w), w];
   }
@@ -183,9 +184,8 @@ class Draft {
     const [family, w] = this.face(role, kind, weight);
     node.style.fontFamily = family;
     node.style.fontWeight = w;
-    if ((kind === "italic" || kind === "both") && !this.layout.fonts[role]?.italic) {
-      this.warn("font", `the font "${role}" has no italic file, so nothing in it is drawn italic`);
-    }
+    const axes = kind === "text" ? null : roleAxes(this.layout, role);
+    if (axes) for (const problem of C.fontLacks(role, kind, axes)) this.warn("font", problem);
     return node;
   }
 
@@ -529,6 +529,7 @@ class Draft {
  */
 export function drawCard(root, layout, card, width, pictures, { quick = false } = {}) {
   makeStage();
+  if (measuredWith !== fontsNow()) [widths, sizes, measuredWith] = [new Map(), new Map(), fontsNow()];
   const job = new Draft(layout, card, width, pictures, quick);
   const sheet = el("div", "itl-card-draft");
   const look = { width: width + "px", height: job.px(job.size[1]), background: cssFill(layout.background),

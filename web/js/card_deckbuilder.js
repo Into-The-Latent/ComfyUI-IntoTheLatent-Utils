@@ -34,7 +34,7 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
-import { ask, assetUrl, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, popover, starterDecks, statusLine } from "./card_ui.js";
+import { ask, assetUrl, claimKey, el, fileBar, injectStyle, isAsking, isTextField, loadFonts, onFontsChanged, popover, starterDecks, statusLine } from "./card_ui.js";
 import { drawCard, placeImage } from "./card_draw.js";
 import { deckPictures, entryOf, fileUrl, isSameFolder, missingCopies, partOf, pickFiles, pickFolder, rememberFolder, rereadFolder, uploadPictures } from "./card_pictures.js";
 import { downstreamNodes, flowOf, isRoot, rootGraph } from "./ideogram4_prompt_builder.js";
@@ -513,7 +513,7 @@ class DeckEditor {
       // `progress` is the number of cards a pass has judged, once it tells how far it is, else null. `isLookNew` says that no pass is over yet
       // since the layout, the lists of pictures or the wires changed: then every card is in doubt, and a pass is on its way.
       checking: 0, turn: 0, lookAt: 0, typedAt: -Infinity, isOpened: false, judged: new WeakMap(), counts: null, progress: null, isLookNew: false,
-      filter: "", chips: new Map(),
+      filter: "", chips: new Map(), fontLoads: 0, lostFonts: [],          // the font files that the wired layout names and that are not there
       // What the wired layout and the lists of pictures are now, as texts, with the stamps of both, and the columns that a wire into the
       // Composer fills: what a run says counts only by the same three.
       drawnWith: { layout: undefined, lists: "", wired: [], stamps: null },
@@ -554,8 +554,10 @@ class DeckEditor {
     window.addEventListener("keydown", onKey, true);
     const onRelease = () => { this.isPressed = false; this.refilterSoon(); };
     for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, onRelease, true);
+    const unfollow = onFontsChanged(() => this.fontsChanged());
     chainCallback(node, "onRemoved", () => {
       this.isGone = true;
+      unfollow();
       app.api.removeEventListener("executed", onRun);
       window.removeEventListener("keydown", onKey, true);
       for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, onRelease, true);
@@ -960,7 +962,28 @@ class DeckEditor {
     this.drawList();
     this.drawFoot();
     this.drawDraft();
-    if (layout) loadFonts(layout).then(() => { if (upstreamLayout(this.node) === layout) this.drawDraft(); });
+    this.readFonts();
+    this.recheck();
+  }
+
+  /** Load the fonts of the wired layout, draw the chosen card with them, and name the ones that are not there. */
+  async readFonts() {
+    const load = ++this.fontLoads, layout = upstreamLayout(this.node), { missing } = layout ? await loadFonts(layout) : { missing: [] };
+    if (this.isGone || load !== this.fontLoads || upstreamLayout(this.node) !== layout) return;
+    if (layout) this.drawDraft();
+    this.lostFonts = [...new Set(missing.map(({ file }) => file))];
+    this.drawCheck();
+  }
+
+  /**
+   * A font file of the user came, went or was replaced: the letters of the cards are others. What the check drew and what the runs said
+   * is forgotten, as with a copy that was made again (showAgain). No card of the list is built anew: someone may be typing in one.
+   */
+  fontsChanged() {
+    this.check.run.clear();
+    this.check.look = null;
+    checks.keep(this.node, this.check);
+    this.readFonts();
     this.recheck();
   }
 
@@ -1204,6 +1227,8 @@ class DeckEditor {
     const number = layout?.fields.length, wrongWire = wrongLayoutWire(this.node);
     if (number) add("layout", `\u2713 Layout: ${shortened(this.layoutFile() || "not saved yet")}, ${counted(number, "field")}`, "good");
     else add("layout", `\u26a0 ${layout ? "The layout has no fields yet" : upstreamLayoutNode(this.node) ? "The wired layout cannot be read" : wrongWire ? saidOfWrongWire(wrongWire) : "No layout is wired in"}`, "warn");
+    // A font is a thing of the layout: it is said here once, and no card is marked for it.
+    if (number && this.lostFonts.length) add("fonts", `\u26a0 ${counted(this.lostFonts.length, "font")} missing`, "warn", this.lostFonts.join("\n"));
     // While a check runs: what it has found so far. That all is well can only be said at its end.
     const { progress } = this, isBusy = progress !== null, seen = isBusy ? C.checkCounts(cards.slice(0, progress).map((card) => this.reasonsOf(card) ?? [])) : counts;
     const say = (id, good, bad, end = "") => {
@@ -1227,7 +1252,7 @@ class DeckEditor {
       if (box.textContent !== words) box.textContent = words;
       box.className = `itl-card-deck-chip ${look}${id && id === this.filter ? " on" : ""}`;
       box.title = title;
-      box.disabled = look !== "warn" || id === "layout";
+      box.disabled = look !== "warn" || id === "layout" || id === "fonts";
       return box;
     });
     if (boxes.length !== this.strip.children.length || boxes.some((box, i) => box !== this.strip.children[i])) this.strip.replaceChildren(...boxes);
