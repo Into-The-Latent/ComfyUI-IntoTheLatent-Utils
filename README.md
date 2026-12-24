@@ -1107,7 +1107,7 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
 - `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.
 - `fonts` names the files of the roles the fields use. These come with the pack: `Cinzel[wght].ttf`,
   `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`. A role has a `regular`
-  file and can have an `italic` and a `bold` one. A role's name has a character that is no digit: `1` is refused, `cost 1` is read. [Your own fonts](#your-own-fonts) go by their file names too, without a folder.
+  file and can have an `italic` and a `bold` one. A role's name is not made of digits only: `1` is refused, `cost 1` is read. [Your own fonts](#your-own-fonts) go by their file names too, without a folder.
 
 | Kind | Shows | Its own keys |
 |---|---|---|

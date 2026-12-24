@@ -277,7 +277,7 @@ def _read_fonts(fonts):
     # a whole number to the front of an object and Python does not, so the two would draw with different fonts.
     numbered = sorted(role for role in fonts if _ONLY_DIGITS.fullmatch(role))
     if numbered:
-        raise ValueError(f'The font role "{numbered[0]}" of the card layout is named with digits only. Add a letter to its name: '
+        raise ValueError(f'The font role "{_quoted(numbered[0])}" of the card layout is named with digits only. Add a letter to its name: '
                          "a browser puts such a name before the other roles, so the draft would not match the cards.")
     for role, files in fonts.items():
         if len(role) > _MOST_FONT_NAME:

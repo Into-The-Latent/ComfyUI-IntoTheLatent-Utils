@@ -284,7 +284,7 @@ function readFonts(fonts) {
   // a whole number to the front of an object and Python does not, so the two would draw with different fonts.
   const numbered = roles.map(([role]) => role).filter((role) => ONLY_DIGITS.test(role)).sort();
   if (numbered.length) {
-    throw new Refused(`The font role "${numbered[0]}" of the card layout is named with digits only. Add a letter to its name: `
+    throw new Refused(`The font role "${quoted(numbered[0])}" of the card layout is named with digits only. Add a letter to its name: `
       + "a browser puts such a name before the other roles, so the draft would not match the cards.");
   }
   for (const [role, files] of roles) {

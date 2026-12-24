@@ -24,9 +24,14 @@ The owner on 2026-12-24, asked whether to fix it by refusing such a name: "fix t
 3. **The check runs before the other checks of the roles, and of several such names the first as a text is named** (`"20"` before `"3"`). The two languages walk the roles in different orders exactly when such a name is there, so a check inside that walk would name different roles. Sorted as texts, both name the same one.
 4. **Twins:** `_read_fonts` in `nodes/card_core.py` and `readFonts` in `web/js/card_core.js`.
 
+## What the review settled
+A fresh review on 2026-12-24 found the change fit to merge and compared the two readers on 12,000 `fonts` objects: no difference on this branch, 2,248 on the milestone branch before it. Fixed after it:
+- **The sentence shows a long name cut**, as every other sentence does (`_quoted`, `quoted`: 60 characters and `...`). The check stands before the check for a name of more than 200 characters, so a pasted number of 5,000 digits stood whole in the status line.
+- **Three edges got a case:** a name of 61 and one of 201 digits, 51 roles with such a name among them (the sentence about the number of roles comes first), and names with a line break (`"1\n"`), which are read.
+
 ## Tests
 - `tests/card_cases.json`, read by both languages: eight layouts in `layout_errors_top` that are refused with the role and "digits only" (`1`, `0` behind another role, `007`, `4294967295`, a name of 23 digits, three roles of which two are such names, and two where another role is wrong as well); a new list `role_names` of names that are read and keep their place (`1a`, `1.5`, `-1`, ` 1`, `1e3`, wide digits and others).
 - `tests/test_card_core.py` and `tests/js/card_core.check.mjs`: the whole sentence; every name of `role_names` is read and stands where it was written, alone and together; in JavaScript also that the layout "+ Add a role" makes for `7` is refused and for `7a` is read.
 
 ## Out of scope
-The order of other objects of a layout or a deck. The columns of a deck are a list of their own for this reason (see "Differences between Python and JavaScript" in the shared file); the maps of `colorBy` and `fillBy` are looked up by key, so their order does not change a card.
+The order of other objects of a layout or a deck. The columns of a deck are a list of their own for this reason (see "Differences between Python and JavaScript" in the shared file); the maps of `colorBy` and `fillBy` are looked up by key, so their order does not change a card. Where two colours of such a map are wrong, the two languages can name different ones; both refuse the layout (a known difference, see the shared file).
