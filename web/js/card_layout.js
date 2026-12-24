@@ -128,7 +128,7 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-lost{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:#e0a030;overflow-wrap:anywhere}
   .itl-card-layout-lost[hidden]{display:none}
   .itl-card-layout-lost span{min-width:0}
-  .itl-card-fonts-line{display:grid;grid-template-columns:86px repeat(3,minmax(0,1fr)) 132px 26px;gap:6px;align-items:center;margin-bottom:5px}
+  .itl-card-fonts-line{display:grid;grid-template-columns:86px repeat(3,minmax(0,1fr)) 150px 26px;gap:6px;align-items:center;margin-bottom:5px}
   .itl-card-fonts-line b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .itl-card-fonts select{box-sizing:border-box;width:100%;min-width:0;height:26px;background:#1e1e1e;color:#e6e6e6;border:1px solid #4b4b4b;
     border-radius:5px;font:12px ${FONT};padding:2px 4px}
