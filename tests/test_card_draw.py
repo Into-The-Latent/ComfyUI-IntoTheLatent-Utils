@@ -1118,6 +1118,19 @@ def test_a_bold_file_is_named_and_a_heavy_field_too(tmp_path):
         assert messages(draw(lay, {"rules": text}, font_dirs=[FONT_DIR, str(tmp_path)])) == found, (text, weight)
 
 
+@pytest.mark.parametrize("field, value", [
+    ({"kind": "text", "weight": 700}, "\u0416"),
+    ({"kind": "statbar", "label": "\u0416"}, "50"),                      # a label is set at weight 700 ...
+    ({"kind": "list"}, "x|\u0416|y"),                                    # ... and so is the second column of a list
+], ids=["text", "statbar", "list"])
+def test_the_weight_of_a_line_reaches_the_check(tmp_path, field, value):
+    own_font(tmp_path, "Heavy.ttf", of="Cinzel[wght].ttf")
+    lay = tiny([{"takes": "value", "box": [0, 0, 1, 1], "font": "mine", **field}])
+    lay["fonts"]["mine"] = {"regular": "Inter[opsz,wght].ttf", "bold": "Heavy.ttf"}
+    assert [m for m in messages(draw(lay, {"value": value}, font_dirs=[FONT_DIR, str(tmp_path)])) if "has no" in m] == [
+        'the bold file of the font "mine" has no "\u0416", so the card shows a box or a gap in its place']
+
+
 @needs_wingdings
 def test_a_symbol_font_names_what_it_cannot_draw(tmp_path):
     shutil.copy(WINGDINGS, tmp_path / "Signs.ttf")
