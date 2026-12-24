@@ -325,9 +325,12 @@ def test_the_font_files_count_for_the_fingerprint(tmp_path, monkeypatch):
     (fonts / "Mine.ttf").write_bytes(b"other")
     seen.append(N.fingerprint_inputs())
     assert N.fingerprint_inputs() == seen[-1]
+    (fonts / "Mine.ttf").write_bytes(b"third")                                     # of the same size, only the time is another
+    os.utime(fonts / "Mine.ttf", ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    seen.append(N.fingerprint_inputs())
     (fonts / "\u6f22\udce4.otf" if os.name != "nt" else fonts / "\u6f22.otf").write_bytes(b"two")
     seen.append(N.fingerprint_inputs())
-    assert len(set(seen)) == 4
+    assert len(set(seen)) == 5
     for file in fonts.iterdir():
         file.unlink()
     assert N.fingerprint_inputs() == without

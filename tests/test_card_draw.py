@@ -219,6 +219,16 @@ def test_bold_and_italic_without_their_files():
     assert [w for w in warnings if w["kind"] == "font"] == []           # the starter's fonts can do all
 
 
+def test_a_line_that_is_italic_as_a_whole_says_it_once_and_reads_no_marks():
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 1], "font": "display", "italic": True}])
+    lay["fonts"]["display"] = {"regular": "BebasNeue-Regular.ttf"}
+    said = ['the font "display" has no italic file, so nothing in it is drawn italic']
+    assert [w["message"] for w in draw(lay, {"name": "Drake"})[1]] == said
+    assert [w["message"] for w in draw(lay, {"name": "a **b** c"})[1]] == said                          # its stars are drawn as they stand
+    del lay["fields"][0]["italic"]
+    assert draw(lay, {"name": "a **b** c"})[1] == []
+
+
 def test_the_weight_goes_to_its_own_axis_and_to_no_other(tmp_path, monkeypatch):
     # The axis is found by its tag in the file: a font whose only axis is the width keeps its width
     data = Path(FONT_DIR, "Cinzel[wght].ttf").read_bytes()
@@ -242,6 +252,49 @@ def test_a_run_keeps_few_sizes_of_a_large_font():
     small.get("body", 36, 700)                                          # used again: it is not the oldest any more
     small.get("body", 50, 700)
     assert ("EBGaramond[wght].ttf", 36, 700) in small._cache
+
+
+def test_the_budget_of_a_run_counts_what_is_kept():
+    lay = layout("creature-duel")
+    fonts = D.Fonts(lay, [FONT_DIR], budget=0)
+    for i in range(200):
+        fonts.get(*[("title", 20 + i % 7), ("body", 20 + i % 11, 700), ("body", 30 + i % 5, None, True)][i % 3])
+        assert len(fonts._cache) == min(D.LEAST_FONTS, i + 1)
+        assert fonts._kept == sum(os.path.getsize(os.path.join(FONT_DIR, name)) for name, *_ in fonts._cache)
+
+
+def test_a_static_font_is_kept_once_for_all_weights():
+    lay = layout("creature-duel")
+    lay["fonts"]["display"] = {"regular": "BebasNeue-Regular.ttf"}
+    fonts = D.Fonts(lay, [FONT_DIR])
+    assert fonts.get("display", 30, 400) is fonts.get("display", 30, 700) and len(fonts._cache) == 1
+    assert fonts.get("title", 30, 400) is not fonts.get("title", 30, 700) and len(fonts._cache) == 3
+
+
+def test_a_line_end_in_a_name_does_not_end_the_line_of_its_note():
+    lay = tiny([])
+    lay["fonts"] = {f"a{end}b": {"regular": f"c{end}d.ttf"} for end in ("\u2028", "\n")}
+    notes = D.Fonts(C.read_layout(json.dumps(lay)), [FONT_DIR]).notes
+    assert notes[:2] == ['The font file "c d.ttf" of the role "a b" was not found: the role is drawn in the pack\'s body font.'] * 2
+    assert len(notes) == 3 and all(len(note.splitlines()) == 1 for note in notes)
+
+
+def test_a_font_file_that_goes_during_a_run_is_a_sentence(tmp_path):
+    own_font(tmp_path, "Mine.ttf")
+    lay = layout("creature-duel")
+    lay["fonts"]["title"] = {"regular": "Mine.ttf"}
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    (tmp_path / "Mine.ttf").unlink()
+    with pytest.raises(ValueError, match=r'^The font file "Mine\.ttf" cannot be read any more\.$'):
+        fonts.get("title", 30)
+
+
+def test_the_bold_file_draws_from_the_weight_600_on():
+    lay = layout("creature-duel")
+    lay["fonts"]["title"] = {"regular": "Cinzel[wght].ttf", "bold": "BebasNeue-Regular.ttf"}
+    fonts = D.Fonts(lay, [FONT_DIR])
+    assert [os.path.basename(fonts.get("title", 30, weight).path) for weight in (None, 599, 600, 900)] == [
+        "Cinzel[wght].ttf", "Cinzel[wght].ttf", "BebasNeue-Regular.ttf", "BebasNeue-Regular.ttf"]
 
 
 def test_a_run_lists_the_folders_and_reads_the_files_once(tmp_path, monkeypatch):
