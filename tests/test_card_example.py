@@ -41,3 +41,12 @@ def test_the_example_shows_the_files_of_the_pack():
     composers = sorted((n["widgets_values_named"]["starter"], n["widgets_values_named"]["save_to"]) for n in nodes if n["type"] == "ITLCardComposer")
     assert composers == [("card-back", ""), ("creature-duel", "cards/[deck]")]
     assert values["ITLCardPrintSheet"]["backs"] == "a back page after each page" and values["ITLCardPrintSheet"]["save_pdf"] is True
+
+
+def test_the_two_copies_of_the_values_agree_and_nothing_of_a_machine_is_in_the_file():
+    import re
+    text = EXAMPLE.read_text(encoding="utf-8")
+    for node in json.loads(text)["nodes"]:
+        # an older front-end reads the list, the newer one the names: both hold the same values in the same order
+        assert node["widgets_values"] == list(node["widgets_values_named"].values()), node["type"]
+    assert not re.search(r"[A-Za-z]:[\\/]{1,2}[A-Za-z]|/Users/|/home/|\\\\Users\\\\", text)          # no path of the machine it was made on

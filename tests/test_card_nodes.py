@@ -719,6 +719,11 @@ def test_no_back_pages_with_a_back_wired(out_dir):
     told = printed(out)
     assert out.result[0].shape[0] == 1 and (told["pages"], told["back_pages"]) == (1, 0)
     assert told["files"] == ["cards/untitled/print.pdf", "cards/untitled/print-01.png"]
+    unused = 'A picture is wired into "back", but "backs" says "no back pages": no back page is made.'
+    assert unused in told["notes"]                                              # a back that nothing uses is said
+    assert unused not in printed(sheet(3, back=BACK["back"], save_cards=True))["notes"]       # saved once: it is used
+    assert unused not in printed(sheet(3, back=BACK["back"], backs="a back page after each page"))["notes"]
+    assert unused not in printed(sheet(3))["notes"]
 
 
 def test_every_page_holds_its_own_picture(out_dir):

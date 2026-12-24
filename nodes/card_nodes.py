@@ -557,6 +557,8 @@ millimetre between front and back; cards with bleed forgive that.""",
             raise ValueError(f"A page of {width} x {height} pixels needs {page_gb:.1f} GB of memory, more than the {MAX_GB} GB one run "
                              "may use - choose a smaller paper, or make the cards at a lower dpi.")
         notes += [note for note in (gap_note, marks_note(grid, cut_marks, length, margin, size["bleed_mm"] if has_bleed else 0)) if note]
+        if back is not None and not has_backs and not save_cards:       # with save_cards the back is saved once: it is used
+            notes.append(f'A picture is wired into "back", but "backs" says "{NO_BACKS}": no back page is made.')
 
         folder, start, names, files = "", "", [], []
         if save_pdf or save_pages or save_cards:

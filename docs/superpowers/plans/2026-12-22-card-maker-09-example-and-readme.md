@@ -253,3 +253,22 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-example-readme
 gh pr create --base feature/card-maker --title "Card Maker: example workflow and README chapter" --body-file <a file with the report>
 ```
+
+---
+
+## How the plan ended
+
+Built on 2026-12-24 as written (pull request 43), with these differences, all accepted:
+- `.gitignore` ignored `Examples/` as a whole; it now ignores everything in it but the example of this plan.
+- The notes of the example are `MarkdownNote` nodes with their text as a heading, so they can be read at the zoom the file opens with.
+- The fresh install was tried in two new base folders, one per folder name of the pack, each also after a restart.
+- `assets/CardMaker-layout.jpg` was taken again: the old picture lacked the card size, the bleed and the frame settings.
+
+**The review** (a fresh reviewer on the whole pull request) found no fault in the code and ten in the text: places where a newcomer who follows the README ends up with something else than it says. Fixed by the session itself, checked with the tests and in the browser in both node designs (the example loaded and run, the notes still fit):
+- Another starter needs its own sample deck, or the cards stay empty while every chip is green. The five steps say it, and the table of the starters names the deck of each.
+- A picture in `back` alone makes no back page: `backs` starts as `no back pages`. The README says it in four places, and **the node says it too**, in its sketch and in the report of a run: `A picture is wired into "back", but "backs" says "no back pages": no back page is made.` It is silent with `save_cards` on, where the back is saved once.
+- A back from a second Composer needs `with bleed` there as well, or its border lies close to the cut.
+- Choosing a folder changes no card by itself; "nine cards a page" holds for poker cards on A4 at cut size; "Make this card" leaves the PDF as it was; where the example file is; how to change the name of the sample game on the fronts and on the back; five smaller sentences.
+- A test more: the two copies of the values in the example agree, and the file holds no path of a machine.
+
+**Known and left:** a layout opened without its deck shows green chips over empty cards (two grey lines name the other layout and the unused columns); the picture `assets/CardMaker-example.jpg` shows the notes of steps 1 and 5 with their first wording; ComfyUI's Templates window lists the example on Windows only, because it looks for a folder `examples` and ours is `Examples` (the owner's choice of the folder is open); the statements of the chapter on reading folders again, CSV and Excel, the writing buttons, placing a picture and own sizes were compared with the code, not tried again in a run; what the Manager offers somebody who opens the example without the pack was not tried.

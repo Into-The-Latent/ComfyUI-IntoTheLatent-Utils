@@ -401,10 +401,10 @@
       "outputs": [],
       "title": "Step 1",
       "widgets_values": [
-        "# Where things sit on the card. Drag a box, or open another starter with 'Open'."
+        "# Where things sit on the card. Drag a box, or open another starter with 'Open' (then its deck in step 3 too)."
       ],
       "widgets_values_named": {
-        "text": "# Where things sit on the card. Drag a box, or open another starter with 'Open'."
+        "text": "# Where things sit on the card. Drag a box, or open another starter with 'Open' (then its deck in step 3 too)."
       },
       "color": "#432",
       "bgcolor": "#653"
@@ -509,10 +509,10 @@
       "outputs": [],
       "title": "Step 5",
       "widgets_values": [
-        "# Nine cards a page with cut marks, as a PDF or as pictures. The back is any picture you wire into 'back'; here a second Composer makes it."
+        "# Nine poker cards on an A4 page with cut marks, as a PDF or as pictures. The back is any picture you wire into 'back'; here a second Composer makes it."
       ],
       "widgets_values_named": {
-        "text": "# Nine cards a page with cut marks, as a PDF or as pictures. The back is any picture you wire into 'back'; here a second Composer makes it."
+        "text": "# Nine poker cards on an A4 page with cut marks, as a PDF or as pictures. The back is any picture you wire into 'back'; here a second Composer makes it."
       },
       "color": "#432",
       "bgcolor": "#653"
