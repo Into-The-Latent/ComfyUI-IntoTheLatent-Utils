@@ -330,3 +330,16 @@ Decision 2 said: tables of characters but none for Unicode means the font draws 
 - **Older than this plan:** a role whose name is a number (`"1"`) stands first in the page and where it was written in the run, so the font of a cost disc, and its sentence, can differ between draft and card. A role can be given such a name in "Fonts…".
 - **The page's part has no test in the repository** (`card_ui.js`, `card_draw.js`): seven breaks there went unnoticed. It is driven by browser scripts outside the repository, as in every part.
 - **Reading the largest table one can build** (13 MB, form 12) takes 1.8 s in Python, once per run.
+
+#### How Task 5 ended
+
+Built in `2390731`, `0d9a0c6`, `846c6ef`, `c0c1090`; one README sentence moved to where it reads right in the commit of this paragraph.
+The fixes were checked by the session against the measurement, not by a second reviewer: the repository's `font_chars` against what
+Pillow draws on 340 fonts (the PC's, the pack's, the ten made ones) and 105,924 characters: none said to be missing that is drawn, six
+said to be there that look missing, all in the one font with empty glyphs. Every new case and test was seen to fail by its break, in
+both languages. 594 cards without a missing character: the same pixels and warnings as before the plan. In the browser, without a
+window, in both node designs: the heart plain and in italic words, a tab, an own font without Cyrillic, and the letters taken out
+again: the draft and the run say the same, 9 checks each.
+
+Seen and left: an OpenType font whose tables were renamed to a symbol table by hand drew other letters than the text had, and boxes for
+what it lacked, without a word, while the draft looked right. That is where "says nothing" ends; the font was made for the test.

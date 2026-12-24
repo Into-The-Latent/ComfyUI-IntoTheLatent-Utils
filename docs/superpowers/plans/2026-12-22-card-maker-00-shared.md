@@ -905,6 +905,44 @@ def render_card(..., fonts=None)                            # the Fonts of a run
   run stops it; a run reads the fonts of the user `default`; a file replaced by hand under its own name is seen by the page only when "Fonts…" is opened;
   no check in the repo runs the page's loading, storing and panel.
 
+### Plan 14
+```python
+# nodes/card_core.py (twins in web/js/card_core.js; shared cases "font_chars", "chars_lacking", "char_names", "lacking_sentences", "run_slot")
+MOST_CHARS_NAMED = 8; REGULAR_WEIGHT = 400; BOLD_WEIGHT = 700
+def font_chars(data: bytes) -> list[list[int]] | None       # the code points a font has a glyph for, as rising ranges; [] for a TrueType symbol font; None: not known
+def chars_lacking(text: str, chars) -> list[str]            # the characters of a text the font lacks, each once, in the text's order; [] for chars that are not known
+def char_name(char: str) -> str                             # "ß" in quotes, or U+FE0F for what a reader would not see
+def lacking_sentence(role: str, slot: str, lacking: list[str]) -> str
+def run_slot(kind: str, weight, has_italic: bool, has_bold: bool) -> str      # "regular", "italic" or "bold": the file of a role that draws a run
+# nodes/card_draw.py: Fonts.run_file(role, kind, weight) -> (slot, name); Fonts.lacking(role, kind, text, weight) -> (slot, [chars]);
+#   _Card.note_run, note_chars, say_lacking
+```
+```js
+// web/js/card_ui.js: runFile(layout, role, kind, weight) -> { slot, family, weight }; roleChars(layout, role) -> { regular, italic, bold } | null
+```
+
+**What the build and the two reviews of plan 14 settled** (merged 2026-12-24):
+
+- **A warning about the finished card is judged by what the finished card shows,** not by what a table says should be there. The rule
+  was compared with what Pillow draws, character by character, on every font of the owner's PC before the plan was written, and by the
+  reviewer again through the whole drawing.
+- **Where the rule cannot know, it says nothing.** The first rule took "no table for Unicode" for "draws no text"; an OpenType font
+  without one draws every letter by the names of its glyphs. Only a TrueType font with a table for symbols is known to draw none.
+- **Which of several tables counts was measured, not read up:** fonts were made that have one half of the alphabet in each table.
+- **What a font file can do is read from its bytes by a twin** (as `font_axes`): the page then says what the run will say, although its
+  own drawing borrows the character from another font.
+- **The file that draws a run is chosen in one place per language, through one twin rule** (`run_slot`): the check cannot name another
+  file than the one that draws.
+- **A thing of a field is collected while the field is drawn and said once at its end,** in both languages in the same order.
+- **Characters are named so that a reader sees them:** in quotes, or by number where they are unseen or would join their neighbours.
+  The list is fixed in both files; neither language's table of Unicode is asked.
+- **A tab in a text block is a blank,** in the run as in the page. Before, the run handed it to Pillow, which drew a box.
+- **A statement about data in an issue is checked against the data before it is written:** the issue said none of the pack's fonts has
+  `♥ ★ ✓`; Inter has them, and the builder found it.
+- **Known and left:** the two lists at the end of plan 14. In short: Pillow with its shaping library (Linux, macOS) hides some unseen
+  characters the warning names; the draft does not show the box; text drawn outside its box is looked at; a role named like a number
+  stands first in the page (older than this plan); no check in the repo runs the page's part.
+
 ## How to run the tests
 
 - **Everything without ComfyUI:** `python -m pytest -q` from the repo root (the system Python has Pillow; `conftest.py`

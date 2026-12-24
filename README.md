@@ -671,10 +671,10 @@ with a button to add them. Until then a role without its regular file is drawn i
 file as if it had none, in the draft and in the finished cards. The report of a run says so once. As soon as the files are there, everything is
 right again: at once when you add them here, and with the next run when you put them into the folder by hand.
 
-A character that a font does not have is a box or a gap on the finished card, while the draft borrows it from another font. With a symbol
-font such as Wingdings the draft shows the font's own signs, and the finished card boxes: look at the finished card. The card says so, in the
+A character that a font does not have is a box or a gap on the finished card, while the draft borrows it from another font. The card says so, in the
 draft and in the report of a run, and names the character; the Deckbuilder marks the card. Of the pack's fonts only Inter has signs such as `♥` or `★`:
-use an icon for them, or a font that has them. A font that your browser reads and the run cannot is drawn in EB Garamond on the finished cards, and the report names it.
+use an icon for them, or a font that has them. With a symbol font such as Wingdings the draft shows the font's own signs and the finished card
+boxes: look at the finished card. A font that your browser reads and the run cannot is drawn in EB Garamond on the finished cards, and the report names it.
 
 Give a font away with a layout only when its licence allows it. Fonts under the Open Font License, such as those from Google Fonts, may be
 passed on; fonts that came with Windows may not.

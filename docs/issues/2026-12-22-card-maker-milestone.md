@@ -144,7 +144,7 @@ are the owner's wishes in their order; steps 10 to 13 round it off.
 - **In the Utils pack, not in a pack of its own.** The card nodes are pure Pillow, with no model and no download, so
   they carry none of the registry risk that moved the speech nodes out.
 - **A milestone branch, `feature/card-maker`.** The owner on 2026-12-22: "make it a milestone branch dont merge to main
-  yet". The pull requests of all thirteen issues go into it. Nothing of the milestone goes to `main` before the owner
+  yet". The pull requests of all its issues go into it. Nothing of the milestone goes to `main` before the owner
   says so. The name starts with `feature/` because only `feature/`, `bugfix/` and `hotfix/` are allowed.
 - **Sample wording of our own.** A reviewer found the first sample decks close to the two best-known card games in
   their wording; the owner on 2026-12-22: "reword them". So the samples say `Beast · Drake` for a type line, `5 · 4`
