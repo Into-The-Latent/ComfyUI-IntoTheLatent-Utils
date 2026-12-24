@@ -220,7 +220,7 @@ def test_bold_and_italic_without_their_files():
 
 
 def test_a_line_that_is_italic_as_a_whole_says_it_once_and_reads_no_marks():
-    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 1], "font": "display", "italic": True}])
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "font": "display", "italic": True}])
     lay["fonts"]["display"] = {"regular": "BebasNeue-Regular.ttf"}
     said = ['the font "display" has no italic file, so nothing in it is drawn italic']
     assert [w["message"] for w in draw(lay, {"name": "Drake"})[1]] == said
