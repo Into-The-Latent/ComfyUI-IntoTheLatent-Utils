@@ -32,6 +32,115 @@ All of "Global constraints" in the shared file. For this plan in particular:
 4. A layout exported to another machine where its fonts are missing: it opens, shows the line with the missing files, makes cards in the body font, and is right again once the files are added, without a restart. Tasks 2 and 3.
 5. More than one ComfyUI user: Python reads the folder of the user `default`; the page says so when it runs as another user. Task 3.
 
+## Brought in line with plans 01 to 09 and 11 to 13
+
+Written on 2026-12-24, before the build, against the code of `feature/card-maker` after plan 09 (`de13522`). Where this section and a task below disagree, this section holds. Every point is decided; the prototypes behind them are in `E:\AI\ideas\trading-card-game-with-comfyui\11_milestone\drafts\proto\p10\` (`axes.py`, `mem.py`, `mem2.py`, `share.py`).
+
+### What was checked and holds
+
+- `read_layout` keeps `fonts` as the layout has it: an object of roles, each an object of file names (at most 50 roles, 200 characters a name). Nothing changes there.
+- `app.api.storeUserData(path, blob, { overwrite: true, stringify: false, throwOnError: true })` stores a binary file (the Prompt Builder stores its template pictures so); `getUserData(path)` gives a `Response`, so `.arrayBuffer()`; `listUserDataFullInfo(dir)` gives `path`, `size`, `modified`. `files` of `web/js/card_ui.js` is for `.json` texts; the fonts get their own three small functions beside it.
+- The server reads the user `default` unless ComfyUI runs with `--multi-user`; the page's user is `app.api.user` (empty or `default` in the usual case).
+- The Print Sheet takes finished pictures and the Layout's `sketch` has no text: nothing to do in either.
+
+### 1. A font's axes are read from its bytes, by a twin (new in Task 1)
+
+`font_axes(data)` in `nodes/card_core.py`, `fontAxes(bytes)` in `web/js/card_core.js`: the tags of the variation axes in the file's own order, e.g. `["opsz", "wght"]`; `[]` for a static font; `None` / `null` when the bytes are no single TrueType or OpenType font (the first four bytes are `00 01 00 00`, `OTTO` or `true`; a collection `ttcf`, `wOFF`, `wOF2` and everything else is none). It reads the table list (at most 512 tables), finds `fvar`, and reads at most 64 axes; whatever points outside the bytes gives `None`. It never raises.
+
+Reason: the page has to know as well as Python whether a font can be made bold, or the deck check and the run say different things of the same card; the browser's `FontFace` does not tell. And `_set_weight` goes by the axis *name* "Weight" today and sets the only axis of a one-axis font whatever it is: a font with only a width axis would get its width set to 700.
+
+Checked: on 345 files (the pack's five and Windows' own) the list has the length and the order of Pillow's `get_variation_axes()` (Inter: `opsz`, `wght`; Segoe UI Variable: `wght`, `opsz`); 15 collections give `None`; 3,000 cuts of a font and 20,000 random blobs give `None` without an error.
+
+- `_set_weight(font, weight, axes)` sets the axis at the place of `"wght"` in `axes` and leaves a font without one as it is. A weight outside the axis' range is taken by FreeType (5000 gave the heaviest).
+- Tests in both languages: the pack's four variable fonts and the static one by their real files; a collection head, `wOFF`, `wOF2`, an empty file, a text, a file cut after its table list, a table list that points at an `fvar` outside the bytes.
+
+### 2. Which file a role draws with: one rule, a twin (new in Task 1)
+
+`role_files(files, present)` / `roleFiles(files, present)`: `files` is the role's object from the layout, `present` the names that are there, the pack's first, then the user's, each in code point order. It gives `{"regular", "italic", "bold", "missing"}`: the names as they are spelled in `present` (or `""`), and `missing` as a list of `[slot, name]`.
+
+- A name is looked up exactly first, else without regard to the case of the letters A to Z only. Reason: that is the same in both languages and on every disk; Unicode case tables differ between Python and the browsers.
+- A name that fails `font_file_ok` is never found (it is in `missing` as it stands). **No name from a layout is ever made into a path:** Python opens only what its own listing of the two folders holds, so a name with a path, a drive or a device name of Windows reaches no file. This replaces the `ValueError` "must be a plain file name" of Task 2 and its test line: a layout with such a name makes cards like one whose font is not there.
+- **What is missing counts as not named.** A missing `italic` or `bold` file leaves the role without one (it is drawn as point 4 says). A missing or unnamed `regular` file is `FALLBACK_FONT`. A role that is not among the layout's fonts still raises in Python and warns in the page, as today.
+- `font_file_ok(name)`: a text of 1 to 200 characters that ends in `.ttf` or `.otf` (any case), has something in front of the ending, does not begin with a dot, and holds none of `/ \ : * ? " < > |` and no character below U+0020. The bad list of the plan's test gets: `"x\n.ttf"`, `"a*b.ttf"`, a name of 201 characters.
+- `PACK_FONTS` is pinned in both core files (the five names) with a test that it is the `.ttf` files of `web/cards/fonts/`: the page cannot list that folder.
+
+### 3. A missing font is said once, not on every card
+
+A font that is not there is a thing of the layout. On every card it would paint a deck of 60 yellow, fill the report with 60 long lines and bury what is wrong with single cards.
+
+- **Python:** `Fonts.notes` is a list of sentences, each once. `render_card(..., fonts=None)`: with a `Fonts` handed in, the notes stay with the caller; without one it makes its own and appends each note as `{"field": "", "kind": "font", "message": ...}`, so a lone call loses nothing. The Composer hands one in (point 5) and puts the notes **first** in the report's lines and into the `notes` of the report for the page.
+- **The sentences** (role and file in straight double quotes):
+  - `The font file "<file>" of the role "<role>" was not found: the role is drawn in the pack's body font.`
+  - `The italic font file "<file>" of the role "<role>" was not found: the role is drawn without an italic file.` (and `bold`)
+  - `... is no font that can be read: ...` in place of `was not found` when the file is there and `font_axes` gives `None` or Pillow cannot open it.
+  - Behind them, once: `Fonts are looked for in <pack folder> and <user folder>. Add your own with "Fonts…" in ITL Card Layout.`
+- The plan's test `report.startswith("\u26A0")` holds: each note line begins with the warning sign.
+- **The page:** `missingFont` no longer warns on a card for a file that is not there; the draft uses what `roleFiles` gives. It still warns for a role that is not among the fonts. `loadFonts(layout)` resolves to `{ missing }` with `missing` as `[{ role, slot, file }]`; the callers that ignore the result today (in `web/js/card_layout.js` and `web/js/card_deckbuilder.js`) stay as they are.
+- **Where it is said:** the Layout node's line under the file bar (Task 3, Step 3); a chip of its own in the Deckbuilder, `⚠ 2 fonts missing`, with the names as its tooltip; the Composer's report. `cardReasons` and the counts of plan 06 are not touched.
+
+### 4. Bold and italic without their files: the sentences of plan 13, once per field
+
+One form for all, as plan 13 settled it for italic (`check_italic`, once per field through `warn`). The plan's `The role "<role>" has no bold font; bold words are set regular.` and "once per card and role" are replaced.
+
+| The words are | The role has | Drawn with | Said on the card |
+|---|---|---|---|
+| bold | a `bold` file | that file | nothing |
+| bold | no `bold` file, `wght` in the regular file | the regular file at 700 or the field's weight if larger | nothing |
+| bold | neither | the regular file | `the font "<role>" has no bold file and no weight to raise, so nothing in it is drawn bold` |
+| italic | an `italic` file | that file | nothing |
+| italic | none | the regular file | `the font "<role>" has no italic file, so nothing in it is drawn italic` (as today) |
+| both | an `italic` file with `wght` | that file at the weight of bold | nothing |
+| both | an `italic` file without `wght` | that file | `the italic file of the font "<role>" has no weight to raise, so bold italic words are drawn italic` |
+| both | no `italic` file | as bold | the italic sentence, and the bold one when that row says so |
+
+- Only marked words are meant. A field whose own weight is 600 or more with a font that cannot do it is drawn as it is and says nothing: the draft shows it.
+- The page draws the same and says the same: `face()` of `web/js/card_draw.js` asks `card_ui.js` for the role's files and their axes. A family is registered with the weight range "1 1000" as today, so the browser makes no false bold of its own.
+- The plan's `test_bold_and_italic_without_their_files` holds with these sentences (two messages for one field).
+
+### 5. One `Fonts` for a run, and fonts opened from the path
+
+Today every card makes its own `Fonts`, so every card opens its fonts again. With own fonts it would also list two folders and read the files for their axes once per card.
+
+- The Composer makes one `Fonts(lay, [pack fonts, user_font_dir()])` per run and passes it to every `render_card`. Measured on the five starters, 40 cards each: 3.9 to 6.2 s become 3.0 to 4.1 s for four of them (the fifth was within the noise of the machine), and 120 to 220 openings become 3 to 7.
+- `Fonts` lists each folder once (`os.scandir`, files that end in `.ttf` or `.otf`; a folder that is not there is empty), reads each file it uses once for `font_axes`, and tries it once with Pillow. 2,000 files are listed in 6 ms.
+- **Fonts are opened from their path, never from bytes held in memory.** Measured: 512 sizes of a 0.9 MB font opened from bytes cost 470 MB, of a 22 MB font 11 GB; Pillow copies the bytes for every size. On Windows it does the same by itself when the path has a letter outside ASCII (128 sizes of a 22 MB font: 5.6 GB).
+- So the kept sizes have a budget: `Fonts` keeps a font object while the file sizes of all kept ones are at most 128 MB together, and always the last 4; the oldest goes first. A usual run keeps 3 to 7.
+- Test: a `Fonts` with a budget of two file sizes keeps drawing right through 20 sizes and holds at most 4 objects.
+
+### 6. A changed font folder makes the cards again
+
+A font added later, or replaced by another of the same name, changes the cards and none of the Composer's inputs. And the layout is wired, so the fingerprint cannot know which fonts it names.
+
+- `fingerprint_inputs` of the Composer adds the state of the whole user font folder: name, size and time of every `.ttf` and `.otf` file, sorted (`_fonts_on_disk()`, beside `_pictures_on_disk`). Test: a file added, replaced and removed each changes the fingerprint; no folder is the same as an empty one.
+- The page: when a font is stored, the fonts are loaded again (a new family name per load of a file, so no measuring kept for the old one is used), every Layout node and Deckbuilder draws again, and the Deckbuilder forgets what runs said of its cards, as `showAgain` does. The key of a run (`runKey`) is not changed.
+- A file replaced outside the page is used by the next run; the draft shows it after the Fonts panel was opened or the page was loaded again. The page lists the user's folder when it is loaded, when the panel opens, after storing, and when a layout names a file it does not know (at most once in 5 s), not at every change of the layout.
+
+### 7. Storing a font (Task 3)
+
+`storeFont(file)` refuses, each with its sentence in the status line:
+- a name that fails `fontFileOk`: `"<name>" is no font file name: it must end in .ttf or .otf and be a plain name.`
+- a name of the pack, without regard to case: `"<name>" is a font of the pack. Give your file another name.`
+- more than 10 MB: `"<name>" has <n> MB; a font file can have 10 MB at most.`
+- bytes for which `fontAxes` gives `null`: `"<name>" is no TrueType or OpenType font (collections and web fonts are not taken).`
+- a file the browser cannot load as a `FontFace`: `"<name>" cannot be read as a font.`
+
+A name that is there asks before it is overwritten. Check in the browser that a name with a blank, `#`, `%`, `+`, `&`, an umlaut and a CJK letter is stored and read back; if one of them is not, `font_file_ok` refuses that character in both languages and the README names it.
+
+The lists of the panel hold the pack's fonts, then at most 300 of the user's in name order, with `The folder holds <n> font files; the first 300 are listed.` when there are more; a file the layout names is always in its own list, as `<name> (missing)` when it is not there, so opening the panel changes nothing by itself.
+
+### 8. Tasks, changed
+
+- **Task 1** also makes `font_axes`, `role_files`, `PACK_FONTS` with their twins and shared cases in `tests/card_cases.json` (`font_names`, `role_files`). `missing_fonts(layout, present)` gives the file names of `role_files(...)["missing"]` over all roles, each once.
+- **Task 2:** `Fonts.warnings` of the plan is `Fonts.notes` (point 3); the `ValueError` for a name with a path is gone (point 2); `test_a_missing_font_is_a_sentence` of plan 01 is rewritten, not deleted: the role that is not there still raises. `user_font_dir()` as written. Add `_fonts_on_disk` (point 6) and the one `Fonts` per run (point 5).
+- **Task 3:** as written, with points 3, 6 and 7. The chip in the Deckbuilder is in `web/js/card_deckbuilder.js` (add it to the files of the task).
+- **Task 4:** checks on screen run without a window, in both node designs, with a screenshot each. The "own" font is one of the pack's under another name; the static one is `BebasNeue-Regular.ttf` under another name. Nothing is downloaded. Firefox stays untried and is named as such.
+
+### Review Focus, added
+
+6. A run of 5,000 cards with an own font: no folder is listed and no font file is read per card (count the calls in a test), and the memory does not grow with the number of cards.
+7. A layout whose font names are hostile (`../../x.ttf`, `CON.ttf`, `C:x.ttf`, a name of 200 emoji, the same name twice with other capitals): cards are made, each name is in the notes once, no file outside the two folders is opened.
+8. The page and Python say the same of the same card: for the four rows of point 4 that say something, the warnings of the draft and of the run are equal, word for word.
+
 ## File Structure
 
 | File | Does |
