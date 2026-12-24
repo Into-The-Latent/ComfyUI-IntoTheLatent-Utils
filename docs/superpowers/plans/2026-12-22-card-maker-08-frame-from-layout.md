@@ -350,3 +350,82 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-frame-from-layout
 gh pr create --base feature/card-maker --title "Card Layout: a frame from the layout" --body-file <a file with the report>
 ```
+
+---
+
+### Task 5: Fixes from the review
+
+Added on 2026-12-24, after Tasks 1 to 4 were built and reviewed (pull request 42, head `646506c`). The review found nothing that crashes or spoils a file: Python and JavaScript give the same panels, sizes and JSON text on 120,000 random layouts, 120 hostile layouts sent by the button arrive as `frame_panels` says, and the builder's own checks pass in both node designs. It found one case of lost work, one "all is well" that is not true, a gap in the README, two differences between the languages for hand-made files, and 18 broken rules of 40 that no test notices. Same branch, same pull request. Every point is decided.
+
+The reviewer's scripts and logs are in `C:\Users\Little God\AppData\Local\Temp\claude\s\806006330053\scratchpad\review08-pr42\`. Copy what helps; do not run them from there.
+
+**Files:** `web/js/card_layout.js`, `web/js/ideogram4_prompt_builder.js`, `web/js/card_deckbuilder.js`, `nodes/card_frame.py`, `web/js/card_frame.js`, `nodes/card_core.py`, `web/js/card_core.js`, `tests/*`, `README.md`.
+
+#### Part A: the button keeps what the builder owns
+
+Seen by the review: send once, type a description, a background, a style with its words and a lighting in the builder, pick a style colour, send again. After "Replace" the description is "a trading card frame", background and lighting are empty, the style is `none`, the colours are gone. The question named only the boxes; with texts and no boxes there was no question. This is the normal loop of step 4 of the issue, and style and lighting can only be typed in the builder.
+
+Decided: **the layout owns the boxes and the description, the builder owns the rest.** The button replaces the boxes and the description ("The frame as a whole", or its default). Background, style with its words, aesthetics, lighting, medium and the style colours of the builder stay as they are, also the ones that are not shown at the moment (a lighting typed while the style is `none`). Reason: the words of the panels and of the frame are typed in the Layout node, so they are sent each time; the rest has no place in a layout, so losing it at each send would make the loop useless. A question that only names the texts was ruled out: the person would have to type them again after every "Replace".
+
+- [ ] **A1: The builder hands out its scene and takes it back** (`web/js/ideogram4_prompt_builder.js`). This widens the "one line" of point 9 of "Brought in line" to four touched lines, and no more:
+  - `applyLayout(parsed, kept)`: the scene that is applied is `kept ?? ` the one read from the caption; the boxes always come from the caption.
+  - `loadCaption(cap, kept)` passes `kept` on.
+  - `node._itlScene = () => sceneFromWidgets();`
+  - `node._itlLoadCaption = (cap, kept) => loadCaption(cap, kept);`
+  - Check every other caller of `loadCaption` and `applyLayout`: none may pass a second argument by accident (a callback that gets an event or an index).
+- [ ] **A2: `sendBoxes`** (`web/js/card_layout.js`) reads `builder._itlScene()` before anything changes, and loads the caption with that scene, in which only `high_level_description` is replaced by the one of `F.frameCaption(this.layout)` (after Part C it is never empty).
+- [ ] **A3: The question names what goes.** With `old` boxes and `other` = the builder's description, trimmed, is not empty and differs from the one that is sent:
+  - boxes and another description: `Replace the 7 boxes and the description of the Prompt Builder?` (`the 1 box and the description`)
+  - boxes only: `Replace the 7 boxes of the Prompt Builder?` (as now)
+  - another description only: `Replace the description of the Prompt Builder?`
+  - neither: no question.
+  - The answers stay "Replace" and "Cancel"; Cancel, Escape and a click outside change nothing, as now.
+- [ ] **A4: A builder that cannot be seen.** `There is no ITL Ideogram 4 Prompt Builder in this workflow.` is not true when the builder is inside a subgraph or the Layout node is. New sentence: `No ITL Ideogram 4 Prompt Builder was found beside this node. One inside a subgraph, or outside this one, is not seen.` The MOSS half-sentence stays behind it.
+
+#### Part B: a wire from the wrong output
+
+The node has a second text output now, so `frame_boxes` can be wired into a `layout` input. Seen by the review: the Deckbuilder then shows "✓ Layout: creature-duel, 8 fields" and "✓ all texts fit", and the run stops in the Composer without naming the wire; with only the Deckbuilder wired wrongly the run succeeds and nothing says so.
+
+- [ ] **B1: Only the first output is a layout** (`web/js/card_deckbuilder.js`). `upstreamLayoutNode` gives the node only when the link's `origin_slot` is 0. A workflow saved before this part has one output, slot 0. A new `wrongLayoutWire(node)` gives the name of the other output (`sketch` cannot be wired into a text input, so in practice `frame_boxes`) or `""`.
+- [ ] **B2: The page says it.** The chip (line 1186 today) and the place of the draft (`noLayout`, line 979 today) say `"layout" is wired to the output frame_boxes: take the output layout` in place of "No layout is wired in". Look whether the Composer's or the Print Sheet's page says anything about its layout wire; if one does, the same there.
+- [ ] **B3: The run says it** (`read_layout` in `nodes/card_core.py` and `readLayout` in `web/js/card_core.js`, with a shared case). An object without the layout's format that has the key `compositional_deconstruction` gets its own sentence: `This is not a card layout but the boxes of a frame (the output "frame_boxes" of ITL Card Layout): a card layout comes from its output "layout".` Everything else keeps the sentence it has.
+
+#### Part C: the two languages agree on hand-made files
+
+- [ ] **C1: `hide`.** Python reads `"hide": []` and `{}` as shown, JavaScript as hidden. `framePanels` of `web/js/card_frame.js` uses the rule `card_core.js` has for it (`isSet`, as `fieldShown` does; export it or give it a small named twin). Shared cases in `frame_boxes` of `tests/card_cases.json` with `hide` as `[]`, `{}`, `""`, `0`, `false` (a panel) and `"0"`, `[0]`, `{"a": 1}`, `true`, `1` (none).
+- [ ] **C2: The edges of the words.** `_WORDS_EDGE` / `WORDS_EDGE` become the same 30 characters in both languages: everything Python's `str.strip()` or JavaScript's `trim()` takes off. Listed on 2026-12-24 with Python 3.13 and Node: U+0009 to U+000D, U+001C to U+001F, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 (Python's 29) and U+FEFF (JavaScript's own). Reason: `build_ideogram` drops a description that is blank by its own language's rule, so words of one em space gave a caption without a description, and U+FEFF, U+001F and U+0085 gave different captions in the two languages.
+  - Test in both languages: for every character `c` from U+0000 to U+FFFF outside the surrogates, the words `c + "a" + c` are read as `"a"` exactly when `c` is one of the 30, and what is read is unchanged by the language's own `strip()` / `trim()`. And `c` alone, for each of the 30, gives the default words for a panel and for the whole frame, so `high_level_description` is always there.
+- [ ] **C3: A badge thinner than its line.** The line around a badge is `min(SKETCH_LINE_PX, min(width, height) // 2)` px in the sketch, in Python and in the editor's flat sketch; with 0 there is no line. Reason: Pillow paints a line of 4 px up to 4 px outside a box that is thinner. Test: a badge 3 px high changes no pixel outside its box.
+
+#### Part D: tests that were missing
+
+The review broke 40 rules; these went unnoticed and get a test:
+
+- [ ] **The order in the sketch:** of two panels over the same place the later field is on top (a plate listed after a window is plate-coloured there). `tests/test_card_frame.py`.
+- [ ] **The defaults are one set in both languages:** a new entry `frame_defaults` in `tests/card_cases.json` holds the three panel words, the card words, the ground, the three colours, the line colour, the line's width and the long side as plain values; both test files compare their module's constants with it.
+- [ ] **A panel's name:** a field with only a `label` is named by it, one with only `takes` by that (both languages).
+- [ ] **A field of height 0 is no panel** (a shared case beside "no width").
+- [ ] **The tensor:** a pixel of the ground is exactly `128 / 255` in the `sketch` output (`tests/test_card_nodes.py`).
+
+The page code has no test in the repo; Parts A and B are checked in the browser.
+
+#### Part E: README
+
+- [ ] **E1: What the button replaces.** The bullet "Send boxes to the Prompt Builder" says: it gives the builder one box per panel, the description and the size of the sketch; the builder's background, style, lighting and colours stay; it asks first when there are boxes or a description of your own.
+- [ ] **E2: The wire does not bring the size.** Same bullet, the sentence about `import_json`: on this way set the builder's width and height by hand to the size of the sketch (the editor names it; 1120 x 1568 for a poker card), else the frame has other proportions than the card. The tooltip of the output `frame_boxes` in `nodes/card_nodes.py` gets half a sentence: `... of the ITL Ideogram 4 Prompt Builder; set its width and height to the sketch's size.`
+- [ ] **E3: The cards are made again.** One sentence under the table of "In the frame": these settings are part of the layout, so after a change the next run makes the cards again.
+
+#### Part F: close the task
+
+- [ ] **F1: Run everything** (`python -m pytest -q`, the nine `node tests/js/*.check.mjs`, the tests inside ComfyUI), commit and push per part.
+- [ ] **F2: Check in the browser,** without a window, in both node designs, one screenshot per point:
+  1. A: send; in the builder type a description, a background, the style `art_style` with its words, aesthetics, a lighting, a medium, and pick a style colour; hide a field in the layout and send again. The question names the boxes and the description; after "Replace" the boxes are the new ones, the description is the layout's, everything else is as typed. The same with the style on `none` and a lighting typed before: it is still there when the style is switched back.
+  2. A: a builder without boxes and with its own description: the question names the description only. A new builder: no question. Cancel, Escape and a click outside: builder, layout and undo list unchanged. One undo after sending brings back the boxes and the description.
+  3. A: the builder's own Import, Paste and a template still load a whole caption with its scene (the kept scene is used by the button only).
+  4. A4: a builder inside a subgraph and the Layout outside: the new sentence.
+  5. B: `frame_boxes` into `layout` of the Deckbuilder and of the Composer: the chip and the draft say the sentence of B2, a run says the sentence of B3; with `layout` wired right everything is as before, and a workflow saved before this part (one output) still shows its layout.
+  6. C1: a layout file with `"hide": []` on a field, opened: the editor, the button and `frame_boxes` of a run count the same panels.
+  7. The steps of `steps.py` and `extra.py` once more.
+- [ ] **F3: A comment on pull request 42** with what this task changed, the test output, and what was left. No new pull request, no merge.
+
+**Known and left, from the review:** a change of the frame settings alone makes every card again at the next run and the Deckbuilder checks every card again (the settings are part of the layout's text, which is handed on unchanged; 1,000 cards were checked again within 4 s); a panel thinner than a thousandth of the card arrives as a box of width or height 0; the inputs for the words count UTF-16 units, so they take 150 emoji where the README says 300 characters; a card 1e-323 mm wide with a turned field is a ZeroDivisionError; half emoji are escaped by JavaScript and not by Python (the same value). Not from this part: ComfyUI cannot turn the Prompt Builder into a subgraph (its saved data holds `ideo.dock`); Ctrl+M typed in an input of the Layout editor mutes the node in the old design.
