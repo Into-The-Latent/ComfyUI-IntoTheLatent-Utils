@@ -741,5 +741,30 @@
     {"count": 3, "copies": null, "order": [0, 1, 2], "notes": []},
     {"count": 2, "copies": ["0", "0"], "error": "There is nothing to print: the column copies of every card says 0."},
     {"count": 1, "copies": ["0", "0"], "order": [0], "notes": ["The sheet holds 1 of 2 cards."]}
+  ],
+  "frame_boxes": [
+    {"what": "a portrait card", "size": [63.5, 88.9], "field": {"kind": "text", "box": [0.085, 0.05, 0.56, 0.06]}, "kind": "plate", "box": [0.085, 0.05, 0.56, 0.06], "bbox": [50, 85, 110, 645]},
+    {"what": "a landscape card", "size": [88.9, 63.5], "field": {"kind": "picture", "box": [0, 0, 1, 0.5]}, "kind": "window", "box": [0, 0, 1, 0.5], "bbox": [0, 0, 500, 1000]},
+    {"what": "a square card", "size": [70, 70], "field": {"kind": "icons", "box": [0.75, 0.05, 0.2, 0.1]}, "kind": "badge", "box": [0.75, 0.05, 0.2, 0.1], "bbox": [50, 750, 150, 950]},
+    {"what": "halves of the grid go up", "size": [70, 70], "field": {"kind": "text", "box": [0.0125, 0.0625, 0.5, 0.25]}, "kind": "plate", "box": [0.0125, 0.0625, 0.5, 0.25], "bbox": [63, 13, 313, 513]},
+    {"what": "past the left edge and the lower one", "size": [70, 70], "field": {"kind": "list", "box": [-0.2, 0.9, 0.5, 0.5]}, "kind": "plate", "box": [0, 0.9, 0.3, 0.1], "bbox": [900, 0, 1000, 300]},
+    {"what": "off the card", "size": [70, 70], "field": {"kind": "text", "box": [2, 2, 1, 1]}, "kind": null},
+    {"what": "no width", "size": [70, 70], "field": {"kind": "text", "box": [0.2, 0.2, 0, 0.1]}, "kind": null},
+    {"what": "a width below zero", "size": [70, 70], "field": {"kind": "text", "box": [0.5, 0.2, -0.3, 0.1]}, "kind": null},
+    {"what": "a quarter turn", "size": [50, 100], "field": {"kind": "text", "rotate": 90, "box": [0.1, 0.45, 0.8, 0.1]}, "kind": "plate", "box": [0.4, 0.3, 0.2, 0.4], "bbox": [300, 400, 700, 600]},
+    {"what": "upside down", "size": [50, 100], "field": {"kind": "text", "rotate": 180, "box": [0.1, 0.45, 0.8, 0.1]}, "kind": "plate", "box": [0.1, 0.45, 0.8, 0.1], "bbox": [450, 100, 550, 900]},
+    {"what": "a shape", "size": [70, 70], "field": {"kind": "shape", "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "a shape as a plate", "size": [70, 70], "field": {"kind": "shape", "frame": "plate", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "a picture as a badge", "size": [70, 70], "field": {"kind": "picture", "fit": "fill", "frame": "badge", "box": [0, 0, 1, 1]}, "kind": "badge", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "a word that is none of the four", "size": [70, 70], "field": {"kind": "statbar", "frame": "Window", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]}
+  ],
+  "frame_words": [
+    {"words": "  a parchment plate \n", "read": "a parchment plate"},
+    {"words": "a \"parchment\" box\n{with} braces <b>and</b> tags", "read": "a \"parchment\" box\n{with} braces <b>and</b> tags"},
+    {"words": " \t\u00a0\r\n", "read": null},
+    {"words": "", "read": null},
+    {"words": null, "read": null},
+    {"words": 5, "read": null},
+    {"words": ["a plate"], "read": null}
   ]
 }

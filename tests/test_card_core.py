@@ -103,6 +103,8 @@ def test_a_broken_layout_gives_a_sentence():
     assert (lay["size"]["dpi"], lay["size"]["corner_mm"], lay["size"]["bleed_mm"], lay["size"]["safe_mm"]) == (300, 3, 3, 3)
     assert lay["background"] == "#ffffff" and lay["fonts"] == {}
     assert C.read_layout({**ok, "extra": 7})["extra"] == 7
+    framed = {"frameWords": "red and gold", "fields": [{"kind": "text", "box": [0, 0, 1, 1], "frame": "badge", "frameWords": "a disc"}]}
+    assert {key: C.read_layout({**ok, **framed})[key] for key in framed} == framed      # what a frame is made of stays too
     assert C.read_layout(json.dumps(ok))["name"] == "x"
     for change, words in [({"format": "something"}, "not a card layout"), ({"version": 2}, "newer"),
                           ({"fields": [{"kind": "hologram", "box": [0, 0, 1, 1]}]}, "field 1.*hologram"),
