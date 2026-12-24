@@ -644,9 +644,10 @@ These settings are part of the layout, so after a change of them the next run ma
   background, style, lighting and colours stay as they are. It asks first when there are boxes or a description of your own. With
   several builders it takes the one that `frame_boxes` is wired to, else it asks which.
 - **The other way is a wire** from `frame_boxes` into the builder's `import_json`: a run then fills a builder that has no boxes yet, and
-  with `import_mode` on `always` any builder. The wire does not bring the size: set the builder's `width` and `height` by hand to
-  the size of the sketch (1120 x 1568 for a poker card; a Preview Image on `sketch` shows it), else the frame has other
-  proportions than the card.
+  with `import_mode` on `always` any builder. An import replaces everything in the builder, so on this way its background, style
+  and lighting are emptied too. The wire does not bring the size: set the builder's `width` and `height` by hand to the size of
+  the sketch (1120 x 1568 for a poker card; a Preview Image on `sketch` shows it), else the frame has other proportions than the
+  card.
 - **The sketch** has the proportions of the card, its longer side is 1568 px and both sides are multiples of 32. There is no text
   in it: the names you see with "Flat sketch" on are only in the editor.
 - **A hidden field** (the dot in the list) is in neither. For a frame without the stats panel hide the stats, make the frame, and
