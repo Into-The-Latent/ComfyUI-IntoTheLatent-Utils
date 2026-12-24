@@ -10,6 +10,8 @@ then the art, then the text, then the placement. The nodes do each step; nothing
 ## What to build
 
 ### `Examples/Card Maker by Into The Latent.json`
+(Since 2026-12-24 it lies in `example_workflows/`, the folder ComfyUI's Templates window reads, with a preview picture of the same name.)
+
 One workflow, laid out left to right in numbered groups, each with a note of two or three sentences:
 
 | Group | Holds | The note says |
