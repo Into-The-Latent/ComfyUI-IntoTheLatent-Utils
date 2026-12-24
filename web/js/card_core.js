@@ -56,8 +56,10 @@ export const PACK_FONTS = ["BebasNeue-Regular.ttf", "Cinzel[wght].ttf", "EBGaram
 export const FALLBACK_FONT = "EBGaramond[wght].ttf";            // draws a role whose own font is not there
 const FONT_HEADS = ["\0\x01\0\0", "OTTO", "true"];             // how a file with one font begins
 const MOST_FONT_TABLES = 512, MOST_FONT_AXES = 64;
-// The tables of characters a font can have, best first: all of Unicode, then its first 65,536 code points.
-const CHAR_TABLES = [[3, 10], [0, 6], [0, 4], [3, 1], [0, 3], [0, 2], [0, 1], [0, 0]], MOST_CODE = 0x10ffff;
+// The tables of characters for Unicode a font can have, in the order FreeType (which draws the finished cards) takes them: the two for
+// all of Unicode, then the others from the last in a font's list to the first.
+const CHAR_TABLES = [[3, 10], [0, 4], [3, 1], [0, 6], [0, 3], [0, 2], [0, 1], [0, 0]], MOST_CODE = 0x10ffff;
+const SYMBOL_TABLE = "3,0";             // a TrueType font with this one and none for Unicode draws no text
 export const MOST_CHARS_NAMED = 8;      // characters a sentence names; the rest is counted
 // Code points that a sentence names as U+XXXX: a reader would not see them, or they would join their neighbours.
 const UNSEEN = [[0x00, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x300, 0x36f], [0x2000, 0x200f], [0x2028, 0x202f], [0x205f, 0x206f],
@@ -605,9 +607,9 @@ function fontList(b, at, end, wide) {
 }
 
 /**
- * The code points a font file (a Uint8Array) has a glyph for, as rising ranges [[first, last], ...] that do not touch. [] for a font
- * that has tables of characters but none for Unicode. null when it cannot be told: bytes that are no single font, a font without such
- * tables, one in a form that is not known, cut or not in order. It never throws.
+ * The code points a font file (a Uint8Array) has a glyph for, as rising ranges [[first, last], ...] that do not touch. [] for a
+ * TrueType font that has a table for symbols and none for Unicode. null when it cannot be told: bytes that are no single font, any other
+ * font without a table for Unicode, a table in a form that is not known, cut or not in order. It never throws.
  */
 export function fontChars(b) {
   const found = fontTable(b, "cmap");
@@ -619,10 +621,10 @@ export function fontChars(b) {
   const tables = new Map();
   for (let i = 0; i < count; i++) {
     const r = start + 4 + 8 * i, key = `${u16(b, r)},${u16(b, r + 2)}`;
-    if (!tables.has(key)) tables.set(key, start + u32(b, r + 4));
+    tables.set(key, start + u32(b, r + 4));                 // of two of one kind the last counts, as FreeType has it
   }
   const kind = CHAR_TABLES.find(([p, e]) => tables.has(`${p},${e}`));
-  if (!kind) return tables.size ? [] : null;
+  if (!kind) return tables.has(SYMBOL_TABLE) && tagAt(b, 0) !== "OTTO" ? [] : null;     // an OpenType font can draw by the names of its glyphs
   const at = tables.get(`${kind[0]},${kind[1]}`);
   if (at + 2 > end) return null;
   const form = u16(b, at);

@@ -3,6 +3,7 @@ import json
 import os
 import random
 import shutil
+import string
 import struct
 from pathlib import Path
 
@@ -1126,6 +1127,28 @@ def test_a_symbol_font_names_what_it_cannot_draw(tmp_path):
     assert warnings == [{"field": "name", "kind": "font", "message":
                          'the font "signs" has no "C", "i", "n", "d", "e", "r", "w", "g" and 4 more, so the card shows a box or a gap in their place'}]
     assert img.size == (100, 100)
+
+
+def test_a_font_with_only_a_table_for_symbols_draws_no_text(tmp_path):
+    # Made from a pack font by naming all its tables of characters as ones for symbols. An OpenType font (.otf) with only such a
+    # table draws text by the names of its glyphs; it cannot be made from the bytes of a TrueType font, so it is in the shared cases alone.
+    data = bytearray(Path(FONT_DIR, "BebasNeue-Regular.ttf").read_bytes())
+    at, _ = C._font_table(data, b"cmap")
+    for i in range(struct.unpack_from(">H", data, at + 2)[0]):
+        struct.pack_into(">HH", data, at + 4 + 8 * i, 3, 0)             # platform and encoding of the record
+    (tmp_path / "Signs.ttf").write_bytes(data)
+    assert C.font_chars(bytes(data)) == []
+    font = D.ImageFont.truetype(str(tmp_path / "Signs.ttf"), 24)
+
+    def look(char):
+        mask = font.getmask(char)
+        return mask.size, bytes(mask), font.getlength(char)
+
+    assert {look(char) for char in string.ascii_uppercase} == {look(chr(0x10FFFD))}
+    lay = tiny([rules_block("signs")])
+    lay["fonts"]["signs"] = {"regular": "Signs.ttf"}
+    assert messages(draw(lay, {"rules": "Ember"}, font_dirs=[FONT_DIR, str(tmp_path)])) == [
+        'the font "signs" has no "E", "m", "b", "e", "r", so the card shows a box or a gap in their place']
 
 
 def test_several_fields_and_files_each_say_their_own():

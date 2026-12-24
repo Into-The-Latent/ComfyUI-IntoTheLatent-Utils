@@ -64,8 +64,10 @@ FALLBACK_FONT = "EBGaramond[wght].ttf"          # draws a role whose own font is
 _FONT_HEADS = (b"\x00\x01\x00\x00", b"OTTO", b"true")         # how a file with one font begins
 _MOST_FONT_TABLES = 512
 _MOST_FONT_AXES = 64
-# The tables of characters a font can have, best first: all of Unicode, then its first 65,536 code points.
-_CHAR_TABLES = ((3, 10), (0, 6), (0, 4), (3, 1), (0, 3), (0, 2), (0, 1), (0, 0))
+# The tables of characters for Unicode a font can have, in the order FreeType (which draws for Pillow) takes them: the two for
+# all of Unicode, then the others from the last in a font's list to the first.
+_CHAR_TABLES = ((3, 10), (0, 4), (3, 1), (0, 6), (0, 3), (0, 2), (0, 1), (0, 0))
+_SYMBOL_TABLE = (3, 0)      # a TrueType font with this one and none for Unicode draws no text
 _MOST_CODE = 0x10FFFF
 MOST_CHARS_NAMED = 8        # characters a sentence names; the rest is counted
 # Code points that a sentence names as U+XXXX: a reader would not see them, or they would join their neighbours.
@@ -635,8 +637,9 @@ def _font_list(data, at, end, wide):
 def font_chars(data):
     """The code points a font file has a glyph for, as rising ranges ``[[first, last], ...]`` that do not touch.
 
-    ``[]`` for a font that has tables of characters but none for Unicode. ``None`` when it cannot be told: bytes that are no
-    single font, a font without such tables, one in a form that is not known, cut or not in order. It never raises.
+    ``[]`` for a TrueType font that has a table for symbols and none for Unicode. ``None`` when it cannot be told: bytes that
+    are no single font, any other font without a table for Unicode, a table in a form that is not known, cut or not in
+    order. It never raises.
     """
     found = _font_table(data, b"cmap")
     if found is None:
@@ -651,10 +654,10 @@ def font_chars(data):
     tables = {}
     for i in range(count):
         platform, encoding, offset = struct.unpack_from(">HHI", data, start + 4 + 8 * i)
-        tables.setdefault((platform, encoding), start + offset)
+        tables[platform, encoding] = start + offset         # of two of one kind the last counts, as FreeType has it
     at = next((tables[kind] for kind in _CHAR_TABLES if kind in tables), None)
-    if at is None:
-        return [] if tables else None       # a symbol font: Pillow draws none of its glyphs for a text
+    if at is None:                          # an OpenType font can draw by the names of its glyphs, which are not read here
+        return [] if _SYMBOL_TABLE in tables and bytes(data[:4]) != b"OTTO" else None
     if at + 2 > end:
         return None
     form = struct.unpack_from(">H", data, at)[0]
