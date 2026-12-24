@@ -852,11 +852,56 @@ values.
 
 ### Plan 10
 ```python
-def font_file_ok(name: str) -> bool                         # a plain file name ending in .ttf or .otf
-def layout_fonts(layout: dict) -> list[str]                 # every font file the layout names
-def missing_fonts(layout: dict, present: list[str]) -> list[str]
-# Fonts(layout, font_dirs) falls back to the role "body" of the pack and reports it
+# nodes/card_core.py (twins in web/js/card_core.js; shared cases "font_names", "role_files", "font_axes", "font_lacks" in tests/card_cases.json)
+FONT_SLOTS = ("regular", "italic", "bold")                  # the files a font role can have
+PACK_FONTS, FALLBACK_FONT = "EBGaramond[wght].ttf"          # the five files of web/cards/fonts/, and the one that draws a role whose own is not there
+def font_file_ok(name) -> bool                              # a plain name ending in .ttf or .otf: no path, no percent sign, at most 200 characters
+def layout_fonts(layout: dict) -> list[str]                 # every font file the layout names, each once
+def role_files(files: dict, present) -> dict                # {"regular", "italic", "bold", "missing": [[slot, name]]}: the name as it stands, else without regard to the case of A to Z
+def missing_fonts(layout: dict, present) -> list[str]
+def font_axes(data: bytes) -> list[str] | None              # the axis tags of the fvar table; [] for one weight; None for what is no single TrueType or OpenType font
+def font_lacks(role: str, kind: str, axes: dict) -> list[str]       # the sentences for marked words a role cannot draw
+# nodes/card_draw.py
+PACK_FONT_DIR, FONT_BUDGET = 128 MB, LEAST_FONTS = 4
+def font_files(folder) -> list[os.DirEntry]                 # the .ttf and .otf directly in a folder, by name; [] when it is not there
+class Fonts(layout, font_dirs, budget=FONT_BUDGET)          # .notes, .files(role), .lacks(role, kind), .get(role, px, weight, italic), .run_font(...)
+def render_card(..., fonts=None)                            # the Fonts of a run; without one the card makes its own and its notes are warnings of the card
+# nodes/card_nodes.py: def user_font_dir() -> str  (ComfyUI/user/default/itl/cards/fonts); _fonts_on_disk() is part of the Composer's fingerprint
 ```
+```js
+// web/js/card_core.js, JavaScript only: setRoleFont, addRole, removeRole, rolesInUse, fontRefusal(name, size), sameFont(names, name), fontInPlace(names, name), FIRST_FONTS (the roles of an empty layout)
+// web/js/card_ui.js: loadFonts(layout) -> { missing: [{ role, slot, file, lack }] }; userFonts(); storeFont(file, mayOverwrite); onFontsChanged(run); fontsNow();
+//   lookForFonts(); isFontMissing(); retryFonts(); roleSlots(files); roleAxes(layout, role); missingRole(layout, role); isOtherUser(); pickFiles(accept, isMultiple)
+```
+
+**What the build and the two reviews of plan 10 settled** (merged 2026-12-24):
+
+- **No name out of a layout is ever a path, a request or a font family.** Both languages look a name up among the names the folders
+  themselves have; a font of the user is loaded under a family the page makes up. A percent sign is refused: ComfyUI decodes such a file
+  name a second time.
+- **What a font file can do is read from its bytes by a twin** (`font_axes`), not asked of Pillow in one language and of the browser in the
+  other: the weight goes to the axis with the tag `wght`, wherever it stands.
+- **A font that opens is not yet a font that draws.** One of 325 font files of the owner's PC (`monbaiti.ttf`) opens in Pillow and fails at
+  the first letter. A file is tried with a few letters once per run, and an `OSError` out of the drawing of a field of words is a warning
+  that names the field, not the end of the run.
+- **A missing font is a thing of the layout, said once:** first in the report of a run, as a line on the Layout node and as a chip in
+  the Deckbuilder; no card is marked for it. What a role cannot do for marked words is a thing of the card, said once per field.
+- **One `Fonts` serves a run** and fonts are opened from their path: Pillow copies the bytes of a font for every size it is opened in
+  from memory.
+- **The page looks at the user's folder when it has a reason,** not at every load: when a layout names a font that is not the pack's,
+  when "Fonts…" is opened, and at the end of a run that had a note or when a font counts as missing.
+- **A change of the fonts takes the word from the runs before it,** also from one that was under way.
+- **A file of the user with the name of a pack font is not listed,** in either language.
+- **What decides in a page function is pulled into `card_core.js` where a check can reach it** (`fontRefusal`, `sameFont`,
+  `fontInPlace`).
+- **Two rules for "the same name":** what a role draws with goes by the letters A to Z, the same in Python and in every browser;
+  what a stored file would overwrite goes by every letter, because Windows takes `Ä.ttf` and `ä.ttf` for one file.
+- **A sentence about what the page shows is checked for every way the thing can change:** added, taken away, and replaced under
+  its own name. The first wording was true of two of the three.
+- **Known and left:** the two lists at the end of Task 5 of plan 10. In short: a letter the font does not have is an empty box on the card
+  while the draft borrows it from another font, and neither says so; a font replaced during a run can mix both; a font deleted during a
+  run stops it; a run reads the fonts of the user `default`; a file replaced by hand under its own name is seen by the page only when "Fonts…" is opened;
+  no check in the repo runs the page's loading, storing and panel.
 
 ## How to run the tests
 

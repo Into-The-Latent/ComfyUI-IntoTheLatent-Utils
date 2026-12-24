@@ -1129,3 +1129,59 @@ def test_mirrored_backs_and_pages():
     turned = C.print_grid(215.9, 279.4, 63.5, 88.9, 3, 5)           # 4 columns
     assert C.mirror_places(turned, 5)[4] == turned["places"][7]
     assert (C.page_count(list(range(10)), 9), C.page_count([], 9)) == (2, 0)
+
+
+# ---------- the fonts of a layout ----------
+def test_font_file_names():
+    for good in CASES["font_names"]["good"]:
+        assert C.font_file_ok(good), good
+    for bad in CASES["font_names"]["bad"]:
+        assert not C.font_file_ok(bad), bad
+
+
+def test_the_fonts_a_layout_needs_and_lacks():
+    lay = _layout("creature-duel")
+    assert C.layout_fonts(lay) == ["Cinzel[wght].ttf", "EBGaramond[wght].ttf", "EBGaramond-Italic[wght].ttf"]
+    assert C.missing_fonts(lay, ["cinzel[wght].ttf", "EBGaramond[wght].ttf"]) == ["EBGaramond-Italic[wght].ttf"]
+    assert C.missing_fonts(lay, C.layout_fonts(lay)) == []
+    lay["fonts"]["title"] = {"regular": "Almendra.ttf", "bold": "Almendra-Bold.ttf", "italic": ""}
+    assert C.layout_fonts(lay)[:2] == ["Almendra.ttf", "Almendra-Bold.ttf"]
+    lay["fonts"]["more"] = {"regular": "Almendra.ttf"}
+    assert C.missing_fonts(lay, C.PACK_FONTS) == ["Almendra.ttf", "Almendra-Bold.ttf"]              # each once
+    assert C.FALLBACK_FONT == "EBGaramond[wght].ttf"
+
+
+def test_the_pack_fonts_that_the_core_names_are_there():
+    assert C.PACK_FONTS == tuple(sorted(p.name for p in (CARDS / "fonts").iterdir() if p.suffix == ".ttf"))
+    assert C.FALLBACK_FONT in C.PACK_FONTS
+
+
+@pytest.mark.parametrize("case", CASES["role_files"], ids=lambda case: case["what"])
+def test_which_file_a_role_draws_with(case):
+    assert C.role_files(case["files"], case["present"]) == case["got"]
+    assert C.role_files(case["files"], dict.fromkeys(case["present"])) == case["got"]
+
+
+@pytest.mark.parametrize("what, data, axes", CASES["font_axes"], ids=[what for what, *_ in CASES["font_axes"]])
+def test_the_axes_of_a_font_file(what, data, axes):
+    assert C.font_axes(bytes.fromhex(data)) == axes
+
+
+def test_the_axes_of_the_packs_fonts_and_of_broken_ones():
+    fonts = {name: (CARDS / "fonts" / name).read_bytes() for name in C.PACK_FONTS}
+    assert {name: C.font_axes(data) for name, data in fonts.items()} == {
+        "BebasNeue-Regular.ttf": [], "Cinzel[wght].ttf": ["wght"], "EBGaramond-Italic[wght].ttf": ["wght"],
+        "EBGaramond[wght].ttf": ["wght"], "Inter[opsz,wght].ttf": ["opsz", "wght"]}
+    inter = fonts["Inter[opsz,wght].ttf"]
+    assert {str(C.font_axes(inter[:cut])) for cut in range(3000)} == {"None"}                       # its axes stand behind that
+    at = 12 + 16 * int.from_bytes(inter[4:6], "big")
+    assert C.font_axes(inter[:at]) is None                                                          # its table list alone
+    rnd = random.Random(1)
+    for _ in range(5000):
+        C.font_axes(rnd.choice((b"\0\1\0\0", b"OTTO", b"true")) + rnd.randbytes(rnd.randint(0, 200)))       # never an error
+    assert C.font_axes(b"\0\1\0\0\2\1" + bytes(20000)) is None                                      # 513 tables
+
+
+@pytest.mark.parametrize("kind, regular, italic, bold, said", CASES["font_lacks"])
+def test_what_the_fonts_of_a_role_cannot_do(kind, regular, italic, bold, said):
+    assert C.font_lacks("t", kind, {"regular": regular, "italic": italic, "bold": bold}) == said

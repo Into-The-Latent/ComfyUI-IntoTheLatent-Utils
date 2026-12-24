@@ -1,6 +1,8 @@
 # tests/test_card_nodes.py
 import json
+import os
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -277,6 +279,70 @@ def test_make_and_the_card_number_count_for_the_fingerprint():
     assert N.fingerprint_inputs() == N.fingerprint_inputs(make="all cards", card_number=1) != N.fingerprint_inputs(**one)
     assert N.fingerprint_inputs(**one) != N.fingerprint_inputs(**{**one, "card_number": 2})
     assert N.fingerprint_inputs(card_number=5) == N.fingerprint_inputs(card_number=1)       # it does not count for all cards
+
+
+def _user_fonts(tmp_path, monkeypatch):
+    import folder_paths
+    monkeypatch.setattr(folder_paths, "get_user_directory", lambda: str(tmp_path / "user"))
+    return tmp_path / "user" / "default" / "itl" / "cards" / "fonts"
+
+
+def _quiz(**fonts):
+    from nodes import card_draw as D
+    lay = json.loads(Path(D.CARDS_DIR, "layouts", "party-quiz.json").read_text(encoding="utf-8"))
+    lay["fonts"]["display"] = fonts
+    return {"layout": json.dumps(lay), "deck": json.dumps([{"id": str(i), "category": "Nature", "question": "Why?", "answer": "so"} for i in (1, 2)])}
+
+
+def test_the_composer_reads_the_users_fonts(tmp_path, monkeypatch):
+    fonts = _user_fonts(tmp_path, monkeypatch)
+    fonts.mkdir(parents=True)
+    from nodes import card_draw as D
+    shutil.copy(Path(D.CARDS_DIR, "fonts", "BebasNeue-Regular.ttf"), fonts / "Mine.ttf")
+    own, _, report = run(**_quiz(regular="Mine.ttf"))
+    assert report.startswith("\u2713")
+    assert torch.equal(own, run(**_quiz(regular="BebasNeue-Regular.ttf"))[0])
+    out = compose(**_quiz(regular="Gone.ttf"))
+    lines, notes = out.result[2].splitlines(), json.loads(out.ui["itl_card_report"][0])["notes"]
+    assert lines[0].startswith('\u26A0 The font file "Gone.ttf" of the role "display" was not found: ')
+    assert lines[1] == f'\u26A0 Fonts are looked for in {D.PACK_FONT_DIR} and {fonts}. Add your own with "Fonts\u2026" in ITL Card Layout.'
+    assert [line[0] for line in lines[2:]] == ["\u2713", "\u2713"]                 # once, and no word on the cards
+    assert notes == [line[2:] for line in lines[:2]]
+    assert all(card["warnings"] == [] for card in json.loads(out.ui["itl_card_report"][0])["cards"])
+    assert not torch.equal(out.result[0], own)
+
+
+def test_the_font_files_count_for_the_fingerprint(tmp_path, monkeypatch):
+    fonts = _user_fonts(tmp_path, monkeypatch)
+    from nodes.card_nodes import ITLCardComposer as N
+    without = N.fingerprint_inputs()
+    fonts.mkdir(parents=True)
+    assert N.fingerprint_inputs() == without                                       # no folder is the same as an empty one
+    (fonts / "notes.txt").write_text("x")
+    assert N.fingerprint_inputs() == without
+    (fonts / "Mine.ttf").write_bytes(b"one")
+    seen = [without, N.fingerprint_inputs()]
+    (fonts / "Mine.ttf").write_bytes(b"other")
+    seen.append(N.fingerprint_inputs())
+    assert N.fingerprint_inputs() == seen[-1]
+    (fonts / "Mine.ttf").write_bytes(b"third")                                     # of the same size, only the time is another
+    os.utime(fonts / "Mine.ttf", ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    seen.append(N.fingerprint_inputs())
+    (fonts / "\u6f22\udce4.otf" if os.name != "nt" else fonts / "\u6f22.otf").write_bytes(b"two")
+    seen.append(N.fingerprint_inputs())
+    assert len(set(seen)) == 5
+    for file in fonts.iterdir():
+        file.unlink()
+    assert N.fingerprint_inputs() == without
+
+
+def test_one_fonts_serves_the_whole_run(tmp_path, monkeypatch):
+    fonts = _user_fonts(tmp_path, monkeypatch)
+    from nodes import card_draw as D, card_nodes
+    made = []
+    monkeypatch.setattr(card_nodes, "Fonts", lambda *a: made.append(a[1]) or D.Fonts(*a))
+    run(**_quiz(regular="BebasNeue-Regular.ttf"))
+    assert made == [[D.PACK_FONT_DIR, str(fonts)]]
 
 
 def _deck_with_pictures(tmp_path, monkeypatch):
