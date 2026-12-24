@@ -48,6 +48,7 @@ const MOST_DPI = 2400;
 const MOST_BOX = 4;                     // how far the numbers of a box go, up and down: they are parts of the card
 export const MOST_FIELDS = 200;
 const MOST_FONT_ROLES = 50;             // of one layout
+const ONLY_DIGITS = /^[0-9]+$/;         // a name that a browser puts before the other keys of an object, or looks like one
 const MOST_FONT_NAME = 200;             // characters of a font role's name and of the name of one of its files
 export const FONT_SLOTS = ["regular", "italic", "bold"];        // the files a font role can have
 export const WEIGHT_AXIS = "wght";      // the axis of a variable font that makes it bolder
@@ -279,6 +280,13 @@ function readFonts(fonts) {
   if (!isDict(fonts)) throw new Refused('"fonts" of the card layout must be an object of font roles.');
   const roles = Object.entries(fonts), isLong = (text) => cutText(text, MOST_FONT_NAME)[1];
   if (roles.length > MOST_FONT_ROLES) throw new Refused(`The card layout has ${roles.length} font roles; it can have at most ${MOST_FONT_ROLES}.`);
+  // The first role of a layout draws what names no role, such as the number of a cost disc. A browser moves a name that is
+  // a whole number to the front of an object and Python does not, so the two would draw with different fonts.
+  const numbered = roles.map(([role]) => role).filter((role) => ONLY_DIGITS.test(role)).sort();
+  if (numbered.length) {
+    throw new Refused(`The font role "${quoted(numbered[0])}" of the card layout is named with digits only. Add a letter to its name: `
+      + "a browser puts such a name before the other roles, so the draft would not match the cards.");
+  }
   for (const [role, files] of roles) {
     if (isLong(role)) throw new Refused(`A font role of the card layout has a name of more than ${MOST_FONT_NAME} characters.`);
     if (!isDict(files) || !Object.values(files).every((f) => typeof f === "string")) {

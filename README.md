@@ -659,7 +659,7 @@ files and a sample word set in it:
 - Words that are bold and italic take the italic file and make it bolder. An italic file with just one weight stays as it is; the card
   says that too.
 
-**+ Add a role** asks for a name. The bin beside a role that no field uses removes it, except the last role of a layout.
+**+ Add a role** asks for a name. A name of digits only, such as `1`, is not taken: give it a letter, as in `cost 1`. The bin beside a role that no field uses removes it, except the last role of a layout.
 
 **Add a font file…** brings in your own `.ttf` and `.otf` files, up to 10 MB each. They then stand under "My fonts" in every list, for all your layouts.
 Web fonts (`.woff2`) and collections (`.ttc`) are not taken, and neither is a file with a percent sign in its name: rename that one. Your fonts are kept in
@@ -1107,7 +1107,7 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
 - `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.
 - `fonts` names the files of the roles the fields use. These come with the pack: `Cinzel[wght].ttf`,
   `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`. A role has a `regular`
-  file and can have an `italic` and a `bold` one. [Your own fonts](#your-own-fonts) go by their file names too, without a folder.
+  file and can have an `italic` and a `bold` one. A role's name is not made of digits only: `1` is refused, `cost 1` is read. [Your own fonts](#your-own-fonts) go by their file names too, without a folder.
 
 | Kind | Shows | Its own keys |
 |---|---|---|

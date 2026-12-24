@@ -327,7 +327,7 @@ Decision 2 said: tables of characters but none for Unicode means the font draws 
 - **A font without a table for Unicode that is no TrueType symbol font** says nothing, also when it draws boxes: its glyph names are not read.
 - **Combining marks outside 0300–036F and 20D0–20FF** (Hebrew, Arabic, Thai) are named in quotes and sit on the quotation mark.
 - **A damaged font** (glyph numbers beyond its count, a form 4 table broken by hand) can give a wrong word either way.
-- **Older than this plan:** a role whose name is a number (`"1"`) stands first in the page and where it was written in the run, so the font of a cost disc, and its sentence, can differ between draft and card. A role can be given such a name in "Fonts…".
+- **Older than this plan:** a role whose name is a number (`"1"`) stands first in the page and where it was written in the run, so the font of a cost disc, and its sentence, can differ between draft and card. A role can be given such a name in "Fonts…". **Fixed by issue 15** (`docs/issues/2026-12-24-card-maker-15-role-names.md`): a layout with a role named with digits only is refused when it is read.
 - **The page's part has no test in the repository** (`card_ui.js`, `card_draw.js`): seven breaks there went unnoticed. It is driven by browser scripts outside the repository, as in every part.
 - **Reading the largest table one can build** (13 MB, form 12) takes 1.8 s in Python, once per run.
 

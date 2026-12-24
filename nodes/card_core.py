@@ -182,6 +182,7 @@ _DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])", re.I | re.A)       
 _NO_FONT_NAME = r'/\\:*?"<>|%\x00-\x1f'
 _FONT_FILE = re.compile(rf"[^.{_NO_FONT_NAME}][^{_NO_FONT_NAME}]*\.(?:[tT][tT][fF]|[oO][tT][fF])")
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+_ONLY_DIGITS = re.compile(r"[0-9]+")        # a name that a browser puts before the other keys of an object, or looks like one
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -272,6 +273,12 @@ def _read_fonts(fonts):
         raise ValueError('"fonts" of the card layout must be an object of font roles.')
     if len(fonts) > _MOST_FONT_ROLES:
         raise ValueError(f"The card layout has {len(fonts)} font roles; it can have at most {_MOST_FONT_ROLES}.")
+    # The first role of a layout draws what names no role, such as the number of a cost disc. A browser moves a name that is
+    # a whole number to the front of an object and Python does not, so the two would draw with different fonts.
+    numbered = sorted(role for role in fonts if _ONLY_DIGITS.fullmatch(role))
+    if numbered:
+        raise ValueError(f'The font role "{_quoted(numbered[0])}" of the card layout is named with digits only. Add a letter to its name: '
+                         "a browser puts such a name before the other roles, so the draft would not match the cards.")
     for role, files in fonts.items():
         if len(role) > _MOST_FONT_NAME:
             raise ValueError(f"A font role of the card layout has a name of more than {_MOST_FONT_NAME} characters.")

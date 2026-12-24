@@ -27,6 +27,7 @@ should have the same experience here".
 | 12 | `2026-12-22-card-maker-09-example-and-readme.md` | 9 | `feature/card-example-readme` |
 | 13 | `2026-12-22-card-maker-10-own-fonts.md` | 10 | `feature/card-own-fonts` |
 | 14 | `2026-12-24-card-maker-14-missing-characters.md` | 14 | `feature/card-missing-characters` |
+| 15 | none: built from its issue, `docs/issues/2026-12-24-card-maker-15-role-names.md` | 15 | `bugfix/card-role-digit-names` |
 
 A plan is one issue and ends in one pull request.
 
@@ -230,7 +231,8 @@ fixes from the review) brings the code for the points that Tasks 1 to 7 did not 
 - **Differences between Python and JavaScript the twin must respect.** Add floats with a plain loop (Python's `sum()`
   corrects rounding errors, a JavaScript loop does not). Look up a map with an own-key test (`constructor` and
   `__proto__` are found in a plain JavaScript object). Never take the order of columns from the keys of a card:
-  JavaScript puts names that are whole numbers first. A number as a card value gives the same text in both only for
+  JavaScript puts names that are whole numbers first. For the same reason a font role cannot be named with digits only
+  (issue 15): the first role of a layout draws the number of a cost disc, and the two languages would not agree which it is. A number as a card value gives the same text in both only for
   ordinary numbers (not below 0.0001, not above 1e15); card values are texts in every file the nodes write.
   The breaker adds widths unit by unit onto the running width of the line, in the order `line_width` uses; the twin
   adds in the same order, or the two differ where a line fits exactly. `\s`, `.` and a bare `strip()` do not mean
@@ -941,7 +943,7 @@ def run_slot(kind: str, weight, has_italic: bool, has_bold: bool) -> str      # 
   `♥ ★ ✓`; Inter has them, and the builder found it.
 - **Known and left:** the two lists at the end of plan 14. In short: Pillow with its shaping library (Linux, macOS) hides some unseen
   characters the warning names; the draft does not show the box; text drawn outside its box is looked at; a role named like a number
-  stands first in the page (older than this plan); no check in the repo runs the page's part.
+  stood first in the page (older than this plan; issue 15 refuses such a name since); no check in the repo runs the page's part.
 
 ## How to run the tests
 

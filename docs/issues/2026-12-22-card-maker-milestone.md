@@ -74,7 +74,8 @@ ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► I
 One issue is one pull request, and each pull request goes into the milestone branch `feature/card-maker`, not into
 `main`. After each one there is something to use and to judge on screen. The rows are in the
 order to build them. Issues 11 and 12 were asked for after the first ten were written, issue 13 on 2026-12-23, while the
-milestone was built, and issue 14 on 2026-12-24, after its thirteen parts were merged, so their numbers are out of line.
+milestone was built, and issue 14 on 2026-12-24, after its thirteen parts were merged, so their numbers are out of line. Issue 15, of the same day,
+is a defect that the review of issue 14 found.
 
 | Step | Issue | Needs | What you can do afterwards |
 |---|---|---|---|
@@ -92,9 +93,10 @@ milestone was built, and issue 14 on 2026-12-24, after its thirteen parts were m
 | 12 | 9: [Example workflow and README chapter](2026-12-22-card-maker-9-example-and-readme.md) | 1 to 7 | Open one workflow that walks through the steps 1 to 5. |
 | 13 | 10: [Your own fonts in a card layout](2026-12-22-card-maker-10-own-fonts.md) | 2 | Bring in a font file and use it on the cards. |
 | 14 | 14: [A character the font does not have is said](2026-12-24-card-maker-14-missing-characters.md) | 1, 6, 10 | See in the draft which characters of a card its font cannot draw, before a run shows boxes. |
+| 15 | 15: [A font role cannot be named with digits only](2026-12-24-card-maker-15-role-names.md) | 2, 10 | The number of a cost disc has the same font in the draft and on the card, whatever the roles are called. |
 
 Issue 3 and issue 4 do not need each other, and neither do 7, 8 and 10. Steps 1 to 9 give a deck of finished cards and
-are the owner's wishes in their order; steps 10 to 13 round it off.
+are the owner's wishes in their order; steps 10 to 15 round it off.
 
 ## Rules for every issue of this milestone
 
