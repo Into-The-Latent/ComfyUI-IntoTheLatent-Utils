@@ -759,7 +759,17 @@
     {"what": "a shape", "size": [70, 70], "field": {"kind": "shape", "box": [0, 0, 1, 1]}, "kind": null},
     {"what": "a shape as a plate", "size": [70, 70], "field": {"kind": "shape", "frame": "plate", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
     {"what": "a picture as a badge", "size": [70, 70], "field": {"kind": "picture", "fit": "fill", "frame": "badge", "box": [0, 0, 1, 1]}, "kind": "badge", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
-    {"what": "a word that is none of the four", "size": [70, 70], "field": {"kind": "statbar", "frame": "Window", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]}
+    {"what": "a word that is none of the four", "size": [70, 70], "field": {"kind": "statbar", "frame": "Window", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide []", "size": [70, 70], "field": {"kind": "text", "hide": [], "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide {}", "size": [70, 70], "field": {"kind": "text", "hide": {}, "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide ''", "size": [70, 70], "field": {"kind": "text", "hide": "", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide 0", "size": [70, 70], "field": {"kind": "text", "hide": 0, "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide false", "size": [70, 70], "field": {"kind": "text", "hide": false, "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide '0'", "size": [70, 70], "field": {"kind": "text", "hide": "0", "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide [0]", "size": [70, 70], "field": {"kind": "text", "hide": [0], "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide {'a': 1}", "size": [70, 70], "field": {"kind": "text", "hide": {"a": 1}, "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide true", "size": [70, 70], "field": {"kind": "text", "hide": true, "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide 1", "size": [70, 70], "field": {"kind": "text", "hide": 1, "box": [0, 0, 1, 1]}, "kind": null}
   ],
   "frame_words": [
     {"words": "  a parchment plate \n", "read": "a parchment plate"},

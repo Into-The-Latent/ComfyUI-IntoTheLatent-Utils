@@ -78,6 +78,29 @@ t("the words of a panel and of the whole frame, as in Python", () => {
   assert.equal(F.frameCaption(long).high_level_description, "x".repeat(300));
 });
 
+t("the edges of the words", () => {
+  // all that strip() in Python or trim() in JavaScript takes off, in both languages
+  const edges = new Set([[9, 13], [0x1c, 0x20], [0x85, 0x85], [0xa0, 0xa0], [0x1680, 0x1680], [0x2000, 0x200a], [0x2028, 0x2029], [0x202f, 0x202f],
+    [0x205f, 0x205f], [0x3000, 0x3000], [0xfeff, 0xfeff]].flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => String.fromCharCode(from + i))));
+  assert.equal(edges.size, 30);
+  const lay = layoutOf({ kind: "text", box: [0, 0, 1, 1] });
+  for (let code = 0; code < 0x10000; code++) {
+    if (code >= 0xd800 && code < 0xe000) continue;
+    const c = String.fromCharCode(code);
+    lay.fields[0].frameWords = `${c}a${c}`;
+    const [{ words }] = F.framePanels(lay);
+    assert.ok((words === "a") === edges.has(c) && words === words.trim(), code.toString(16));
+  }
+  for (const c of edges) {
+    lay.fields[0].frameWords = lay.frameWords = c;
+    assert.deepEqual([F.frameCaption(lay).high_level_description, F.framePanels(lay)[0].words], [F.CARD_WORDS, F.PANEL_WORDS.plate], c.codePointAt(0).toString(16));
+  }
+});
+
+t("the line around a badge", () => {
+  assert.deepEqual([[100, 50], [9, 40], [8, 8], [7, 40], [40, 3], [2, 40], [1, 40]].map(([w, h]) => F.badgeLine(w, h)), [4, 4, 4, 3, 1, 1, 0]);
+});
+
 t("the size of the sketch", () => {
   assert.deepEqual(["creature-duel", "party-quiz", "oracle-deck"].map((name) => F.sketchSize(layout(name))), [[1120, 1568], [1568, 1120], [928, 1568]]);
   for (const [size, px] of [[[20, 300], [96, 1568]], [[70, 70], [1568, 1568]], [[2000, 0.5], [1568, 64]]]) {

@@ -20,9 +20,12 @@ SKETCH_LEAST = 64                   # px: no side is shorter
 SKETCH_GROUND = "#808080"
 SKETCH_COLOURS = {"plate": "#e8e0cc", "window": "#000000", "badge": "#e8e0cc"}
 SKETCH_LINE = "#202020"             # around a badge
-SKETCH_LINE_PX = 4
+SKETCH_LINE_PX = 4                  # its width, in a badge that has room for it
 
-_WORDS_EDGE = " \t\r\n\u00a0"       # what is stripped from the words of a panel
+# What is stripped from the words of a panel: all that strip() in Python or trim() in JavaScript takes off, so that neither finds
+# words blank that the other one keeps.
+_WORDS_EDGE = ("\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+               "\u2028\u2029\u202f\u205f\u3000\ufeff")
 _GRID = 1000                        # of the boxes in a caption
 
 
@@ -81,6 +84,11 @@ def sketch_size(layout):
     short = SKETCH_LONG * min(width, height) / max(width, height)
     short = max(SKETCH_LEAST, half_up(short / SKETCH_STEP) * SKETCH_STEP)
     return (SKETCH_LONG, short) if width > height else (short, SKETCH_LONG)
+
+
+def badge_line(width, height):
+    """The width in pixels of the line around a badge of this size in the sketch: never more than there is room for. 0 is no line."""
+    return min(SKETCH_LINE_PX, min(width, height) // 2)
 
 
 def _caption_box(panel):

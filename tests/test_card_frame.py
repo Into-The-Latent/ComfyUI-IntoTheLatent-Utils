@@ -87,6 +87,22 @@ def test_the_words_of_a_panel_and_of_the_whole_frame(case):
     assert cap["high_level_description"] == (case["read"] or F.CARD_WORDS)
 
 
+def test_the_edges_of_the_words():
+    # all that strip() in Python or trim() in JavaScript takes off, in both languages
+    edges = {chr(c) for r in [(9, 13), (0x1c, 0x20), (0x85, 0x85), (0xa0, 0xa0), (0x1680, 0x1680), (0x2000, 0x200a), (0x2028, 0x2029), (0x202f, 0x202f),
+                              (0x205f, 0x205f), (0x3000, 0x3000), (0xfeff, 0xfeff)] for c in range(r[0], r[1] + 1)}
+    assert len(edges) == 30
+    lay = layout_of({"kind": "text", "box": [0, 0, 1, 1]})
+    for c in map(chr, (*range(0xd800), *range(0xe000, 0x10000))):
+        lay["fields"][0]["frameWords"] = c + "a" + c
+        words = F.frame_panels(lay)[0]["words"]
+        assert (words == "a") == (c in edges) and words == words.strip(), hex(ord(c))
+    for c in edges:
+        lay["fields"][0]["frameWords"] = lay["frameWords"] = c
+        cap = F.frame_caption(lay)
+        assert (cap["high_level_description"], F.frame_panels(lay)[0]["words"]) == (F.CARD_WORDS, F.PANEL_WORDS["plate"]), hex(ord(c))
+
+
 def test_long_words_are_cut():
     lay = layout_of({"kind": "text", "box": [0, 0, 1, 1], "frameWords": "\U0001F409" * 301}, frameWords=" " + "x" * 5000)
     assert F.frame_panels(lay)[0]["words"] == "\U0001F409" * 300 and F.frame_caption(lay)["high_level_description"] == "x" * 300

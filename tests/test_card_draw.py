@@ -769,6 +769,19 @@ def test_a_badge_has_its_line_inside_its_box(size, px):
     assert row == [ground, line, line, inside] and column == [inside, line, line, ground]
 
 
+@pytest.mark.parametrize("px, line", [(8, 4), (7, 3), (3, 1), (2, 1), (1, 0)])
+def test_the_line_of_a_thin_badge_stays_in_its_box(px, line):
+    # Pillow paints a line of 4 px beside a rectangle that is thinner
+    lay = C.read_layout({"format": "itl-card-layout", "size": {"width_mm": 70, "height_mm": 70},
+                         "fields": [{"kind": "icons", "box": [0.25, 0.25, 0.5, px / 1568]}]})
+    img = D.render_sketch(lay)
+    ground = img.copy()
+    ground.paste((128, 128, 128), (392, 392, 392 + 784, 392 + px))
+    assert ground.getcolors() == [(1568 * 1568, (128, 128, 128))]     # nothing outside the box
+    column = [img.getpixel((784, 392 + dy)) for dy in range(px)]
+    assert column == [(32, 32, 32)] * line + [(232, 224, 204)] * (px - 2 * line) + [(32, 32, 32)] * line
+
+
 def test_a_sketch_of_odd_boxes():
     lay = layout("creature-duel")
     lay["fields"] = [{"kind": "text", "box": [-0.5, -0.5, 1, 1]}, {"kind": "icons", "box": [0.8, 0.8, 0.002, 0.002]},
@@ -776,4 +789,4 @@ def test_a_sketch_of_odd_boxes():
     img = D.render_sketch(lay)
     assert img.getpixel((0, 0)) == img.getpixel((559, 783)) == (232, 224, 204)
     assert img.getpixel((560, 784)) == img.getpixel((784, 400)) == img.getpixel((500, 1500)) == (128, 128, 128)
-    assert img.getpixel((897, 1255)) == (32, 32, 32)                  # smaller than its line: only the line is there
+    assert img.getpixel((897, 1255)) == (32, 32, 32)                  # 2 px wide: only its line has room

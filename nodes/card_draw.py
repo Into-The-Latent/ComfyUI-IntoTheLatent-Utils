@@ -699,7 +699,8 @@ def render_sketch(layout):
         x, y, w, h = panel["box"]
         left, top, right, bottom = round(x * width), round(y * height), round((x + w) * width), round((y + h) * height)
         if right > left and bottom > top:                               # Pillow counts the last pixel in
-            line = {"outline": colour(card_frame.SKETCH_LINE), "width": card_frame.SKETCH_LINE_PX} if panel["kind"] == "badge" else {}
+            line_w = card_frame.badge_line(right - left, bottom - top) if panel["kind"] == "badge" else 0
+            line = {"outline": colour(card_frame.SKETCH_LINE), "width": line_w} if line_w else {}
             draw.rectangle((left, top, right - 1, bottom - 1), fill=colour(card_frame.SKETCH_COLOURS[panel["kind"]]), **line)
     return sketch
 

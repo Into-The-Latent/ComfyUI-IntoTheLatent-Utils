@@ -102,7 +102,7 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-card>.itl-card-draft{position:absolute;inset:0;opacity:.6;pointer-events:none}
   .itl-card-layout-card.flat{background:${F.SKETCH_GROUND}}
   .itl-card-layout-card.flat>.itl-card-draft{display:none}
-  .itl-card-layout-panel{position:absolute;box-sizing:border-box;border:0 solid ${F.SKETCH_LINE}}
+  .itl-card-layout-panel{position:absolute}
   .itl-card-layout-box{position:absolute;box-sizing:border-box;border:2px dashed #ffffffaa;cursor:move}
   .itl-card-layout-chosen{position:absolute;box-sizing:border-box;border:2px solid #e0a030;background:#e0a03022;pointer-events:none}
   .itl-card-layout-panel span{position:absolute;left:2px;top:1px;max-width:calc(100% - 4px);box-sizing:border-box;overflow:hidden;
@@ -771,15 +771,19 @@ class LayoutEditor {
       return node;
     };
     // The sketch as render_sketch in nodes/card_draw.py makes it; only the names are the page's.
+    const [sketchW, sketchH] = F.sketchSize(layout), shownPart = parseFloat(this.card.style.width) / sketchW;
     this.sketch.replaceChildren(...(this.flat ? F.framePanels(layout) : []).map((panel) => {
       const area = place(el("div", "itl-card-layout-panel"), panel.box);
       area.style.background = F.SKETCH_COLOURS[panel.kind];
-      if (panel.kind === "badge") area.style.borderWidth = Math.max(1, F.SKETCH_LINE_PX * parseFloat(this.card.style.width) / F.sketchSize(layout)[0]) + "px";
+      // A shadow, because a border has a whole pixel at least and would make a thin badge larger.
+      const [x, y, w, h] = panel.box, px = (from, to, side) => Math.round(to * side) - Math.round(from * side);
+      const line = panel.kind === "badge" ? F.badgeLine(px(x, x + w, sketchW), px(y, y + h, sketchH)) : 0;
+      if (line) area.style.boxShadow = `inset 0 0 0 ${line * shownPart}px ${F.SKETCH_LINE}`;
       area.append(el("span", "", panel.name));
       return area;
     }));
     const boxes = fields.flatMap((field, i) => {
-      if (field.hide || (this.flat && F.panelKind(field) === "none")) return [];
+      if (C.isSet(field.hide) || (this.flat && F.panelKind(field) === "none")) return [];
       const box = place(el("div", "itl-card-layout-box"), field.box);
       box.dataset.i = i;
       if (!C.crossesSafeEdge(field, layout)) return [box];
@@ -790,7 +794,7 @@ class LayoutEditor {
     });
     const field = fields[this.chosen];
     if (this.near) this.near.hidden = !field || !C.crossesSafeEdge(field, layout);
-    if (field && !field.hide) {                             // over all boxes; the handle never outside the card
+    if (field && !C.isSet(field.hide)) {                    // over all boxes; the handle never outside the card
       const handle = el("div", "itl-card-layout-handle"), [x, y, w, h] = field.box;
       handle.style.left = `clamp(0px, ${(x + w) * 100}% - 7px, 100% - 11px)`;
       handle.style.top = `clamp(0px, ${(y + h) * 100}% - 7px, 100% - 11px)`;
@@ -803,7 +807,7 @@ class LayoutEditor {
   drawList() {
     const { fields } = this.shown(), scroll = this.list.scrollTop;
     this.list.replaceChildren(...fields.map((field, i) => {
-      const row = el("div", (i === this.chosen ? "on" : "") + (field.hide ? " hid" : ""));
+      const row = el("div", (i === this.chosen ? "on" : "") + (C.isSet(field.hide) ? " hid" : ""));
       const [words, colour] = KIND_LOOK[field.kind], tag = el("i", "", words);
       tag.style.background = colour;
       const act = (sign, title, run) => {
@@ -814,7 +818,7 @@ class LayoutEditor {
       row.append(tag, el("b", "", fieldName(field), fieldName(field)),
         act("\u25b2", "Bring forward", () => this.moveField(i, i + 1)),
         act("\u25bc", "Send back", () => this.moveField(i, i - 1)),
-        act(field.hide ? "\u25cb" : "\u25cf", "Show or hide on the card", () => this.edit(() => { if (field.hide) delete field.hide; else field.hide = true; })));
+        act(C.isSet(field.hide) ? "\u25cb" : "\u25cf", "Show or hide on the card", () => this.edit(() => { if (C.isSet(field.hide)) delete field.hide; else field.hide = true; })));
       row.addEventListener("click", () => this.choose(i));
       row.draggable = true;
       row.addEventListener("dragstart", (e) => { this.dragged = i; e.dataTransfer.effectAllowed = "move"; e.stopPropagation(); });
