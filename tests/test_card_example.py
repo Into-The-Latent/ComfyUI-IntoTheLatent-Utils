@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 
-EXAMPLE = Path(__file__).resolve().parent.parent / "Examples" / "Card Maker by Into The Latent.json"
+# ComfyUI lists the workflows of a pack in its Templates window from a folder of exactly this name (app/custom_node_manager.py).
+EXAMPLE = Path(__file__).resolve().parent.parent / "example_workflows" / "Card Maker by Into The Latent.json"
 
 
 def test_the_example_holds_the_five_steps_and_nothing_foreign():
@@ -50,3 +51,17 @@ def test_the_two_copies_of_the_values_agree_and_nothing_of_a_machine_is_in_the_f
         # an older front-end reads the list, the newer one the names: both hold the same values in the same order
         assert node["widgets_values"] == list(node["widgets_values_named"].values()), node["type"]
     assert not re.search(r"[A-Za-z]:[\\/]{1,2}[A-Za-z]|/Users/|/home/|\\\\Users\\\\", text)          # no path of the machine it was made on
+
+
+def test_the_example_has_its_preview_for_the_templates_window():
+    # ComfyUI lists a pack's workflows only from a folder of this name, and shows the .jpg of the same name beside each.
+    from PIL import Image
+    root = EXAMPLE.parent.parent
+    assert "example_workflows" in [p.name for p in root.iterdir()]                 # as the disk spells it: Windows forgives a capital
+    flows = sorted(p for p in EXAMPLE.parent.iterdir() if p.suffix == ".json")
+    assert EXAMPLE in flows and all(p.with_suffix(".jpg").name in [q.name for q in EXAMPLE.parent.iterdir()] for p in flows)
+    with Image.open(EXAMPLE.with_suffix(".jpg")) as preview:
+        assert preview.format == "JPEG" and preview.width == preview.height >= 400 and not preview.getexif()
+        dark, light = preview.convert("L").getextrema()                           # read whole, and a picture of something
+        assert light - dark > 150
+    assert EXAMPLE.with_suffix(".jpg").stat().st_size < 300_000

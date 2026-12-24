@@ -835,7 +835,8 @@ def frame_boxes(layout: dict) -> str                        # frame_caption as J
 
 ### Plan 09
 No new interface. `STARTERS` and `STARTER_DECKS` have six names: `card-back` is a layout with one text and no picture, and its deck
-has one card. The example is `Examples/Card Maker by Into The Latent.json`; `tests/test_card_example.py` guards its nodes, wires and
+has one card. The example is `example_workflows/Card Maker by Into The Latent.json` (moved there from `Examples/` on 2026-12-24, on the owner's word:
+ComfyUI's Templates window lists a pack's workflows from that folder name); `tests/test_card_example.py` guards its nodes, wires and
 values.
 
 **What the build and the review of plan 09 settled** (merged 2026-12-24):

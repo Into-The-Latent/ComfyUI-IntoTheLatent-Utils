@@ -6,8 +6,7 @@ __pycache__/
 .eggs/
 build/
 dist/
-Examples/*
-!Examples/Card Maker by Into The Latent.json
+Examples/
 
 # Virtual environments
 .venv/
