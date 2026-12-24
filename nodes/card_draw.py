@@ -23,76 +23,141 @@ LINE_PAD_MOST = 0.12                # ... and at most this part of its box width
 LIST_COLS = (0.3, 0.5, 0.2)         # the widths of the three columns of a list without "cols"
 WORD_KINDS = ("text", "textblock", "icons", "statbar", "list")      # the kinds that show what a card says
 _EMPTY_BRACES = re.compile(r"\{[ \t\u00a0]*\}")
+_LINE_ENDS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")        # a name in a line of the report must not end the line
 DISC_DARK, DISC_LIGHT = "#2a1d10", "#d9ccb0"
 MAX_FIELD_AREA = 16                 # a field bigger than this many cards is a mistake in the layout
 
 REGULAR_WEIGHT = 400
 BOLD_WEIGHT = 700
 
+PACK_FONT_DIR = os.path.join(CARDS_DIR, "fonts")
+FONT_BUDGET = 128 * 1024 * 1024     # bytes: the font files behind all sizes that are kept open, each size counted by itself
+LEAST_FONTS = 4                     # sizes that are kept however large their files are
 
-def _set_weight(font, weight):
-    """Set the weight axis of a variable font. A static font has none and stays as it is.
 
-    The axes go by name: Inter has an optical size in front of its weight, and the weight given as the
-    only value would be taken for that. The other axes keep the font's default.
-    """
+def font_files(folder):
+    """The font files directly in a folder as ``os.DirEntry``, in the order of their names; ``[]`` when it is not there."""
     try:
-        axes = font.get_variation_axes()
-        names = [str(a.get("name") or b"", "ascii", "replace") if isinstance(a.get("name") or b"", bytes)
-                 else a["name"] for a in axes]
-        if len(axes) > 1 and "Weight" not in names:
-            return
-        at = names.index("Weight") if "Weight" in names else 0
-        font.set_variation_by_axes([weight if i == at else a["default"] for i, a in enumerate(axes)])
+        with os.scandir(folder) as entries:
+            return sorted((e for e in entries if e.name.lower().endswith((".ttf", ".otf")) and e.is_file()), key=lambda e: e.name)
+    except OSError:
+        return []
+
+
+def _set_weight(font, weight, axes):
+    """Set the weight axis of a variable font. A font without one stays as it is.
+
+    ``axes`` are its ``font_axes``: Inter has an optical size in front of its weight, and the weight given as the only value
+    would be taken for that. The other axes keep the font's default.
+    """
+    if core.WEIGHT_AXIS not in axes:
+        return
+    at = axes.index(core.WEIGHT_AXIS)
+    try:
+        font.set_variation_by_axes([weight if i == at else a["default"] for i, a in enumerate(font.get_variation_axes())])
     except (OSError, AttributeError, NotImplementedError):
         pass
 
 
 class Fonts:
-    """The fonts of a layout: its roles (``title``, ``body``, ...) looked up in ``font_dirs``."""
+    """The fonts of a layout: its roles (``title``, ``body``, ...) looked up in ``font_dirs``, the pack's folder first.
 
-    def __init__(self, layout, font_dirs):
+    One object serves a whole run: the folders are listed once and each file is read once. A font that is not there, or
+    is none, does not stop the run: ``notes`` says it, once, and ``role_files`` what is drawn in its place. Only names that
+    the folders themselves have are opened, so no name of a layout is ever a path.
+    """
+
+    def __init__(self, layout, font_dirs, budget=FONT_BUDGET):
         self.roles = layout["fonts"]
         self.font_dirs = list(font_dirs)
-        self._paths = {}            # (role, style) -> the file, so the disk is asked once
-        self._cache = {}            # (role, style, px, weight) -> the Pillow font
+        self.budget = budget
+        self.notes = []             # what is wrong with the fonts of the layout, as sentences
+        self._there = {}            # the name of a font file -> its path
+        for folder in self.font_dirs:
+            for file in font_files(folder):
+                self._there.setdefault(file.name, file.path)
+        self._read = {}             # the name of a file -> its axes, or None when it is no font, and its size in bytes
+        self._cache = {}            # (file, px, weight) -> the Pillow font; the one used last stands at the end
+        self._kept = 0              # the bytes of the files behind the kept fonts
+        self._files = {role: self._files_of(role, files) for role, files in self.roles.items()}
+        if self.notes:
+            self.notes.append(f"Fonts are looked for in {' and '.join(map(str, self.font_dirs))}. "
+                              'Add your own with "Fonts\u2026" in ITL Card Layout.')
 
-    def _path(self, role, style):
-        if (role, style) not in self._paths:
-            self._paths[role, style] = self._find(role, style)
-        return self._paths[role, style]
+    def _files_of(self, role, files):
+        found = core.role_files(files, self._there)
+        missing = dict(found["missing"])
+        for slot in core.FONT_SLOTS:
+            if slot in missing:
+                self._note(role, slot, missing[slot], "was not found")
+            elif files.get(slot) and self._axes(found[slot]) is None:
+                self._note(role, slot, files[slot], "is no font that can be read")
+                found[slot] = core.FALLBACK_FONT if slot == "regular" else ""
+        return found
 
-    def _find(self, role, style):
-        files = self.roles.get(role)
-        if files is None:
+    def _note(self, role, slot, file, what):
+        role, file = (_LINE_ENDS.sub(" ", text) for text in (role, file))
+        which = "" if slot == "regular" else f"{slot} "
+        then = {"regular": "in the pack's body font", "italic": "without an italic file", "bold": "without a bold file"}[slot]
+        self.notes.append(f'The {which}font file "{file}" of the role "{role}" {what}: the role is drawn {then}.')
+
+    def _axes(self, name):
+        """The ``font_axes`` of a file of the folders, or ``None`` when it is no font that can be opened."""
+        if name not in self._read:
+            axes, size = None, 0
+            try:
+                with open(self._there[name], "rb") as f:
+                    data = f.read()
+                axes, size = core.font_axes(data), len(data)
+                if axes is not None:
+                    ImageFont.truetype(self._there[name], 20)
+            except (KeyError, OSError, ValueError):
+                axes = None
+            self._read[name] = axes, size
+        return self._read[name][0]
+
+    def files(self, role):
+        """The files a role draws with, by ``FONT_SLOTS``; ``""`` where it has none."""
+        if role not in self._files:
             raise ValueError(f'The font role "{role}" is not among the "fonts" of the card layout.')
-        name = files.get(style) or files.get("regular") or ""
-        if name and os.path.basename(name) == name:
-            for folder in self.font_dirs:
-                path = os.path.join(folder, name)
-                if os.path.isfile(path):
-                    return path
-        raise ValueError(f'The font of the role "{role}" is missing: there is no font file "{name}".')
+        return self._files[role]
 
     def has_italic(self, role):
-        return bool((self.roles.get(role) or {}).get("italic"))
+        return bool(self.files(role)["italic"])
+
+    def lacks(self, role, kind):
+        """What the role cannot do for words of this kind, as sentences (``font_lacks``)."""
+        files = self.files(role)
+        return core.font_lacks(role, kind, {slot: self._axes(files[slot]) if files[slot] else None for slot in core.FONT_SLOTS})
 
     def get(self, role, px, weight=None, italic=False):
         """The Pillow font of a role at a size. Without an italic or bold file the regular one is used."""
-        style = "italic" if italic else "bold" if weight and weight >= 600 else "regular"
-        size = max(1, round(px))
-        key = (role, style, size, weight)
-        if key not in self._cache:
-            path = self._path(role, style)
-            try:
-                font = ImageFont.truetype(path, size)
-            except OSError as e:
-                raise ValueError(f'The font file "{os.path.basename(path)}" of the role "{role}" '
-                                 "cannot be read.") from e
-            if weight:
-                _set_weight(font, weight)
-            self._cache[key] = font
+        files = self.files(role)
+        name = files["italic" if italic else "bold" if weight and weight >= 600 else "regular"] or files["regular"]
+        axes = self._axes(name)
+        if axes is None:                                    # only the pack's own font can be missing here
+            raise ValueError(f'The font file "{name}" of the pack is missing or cannot be read.')
+        key = (name, max(1, round(px)), weight if core.WEIGHT_AXIS in axes else None)
+        if key in self._cache:
+            self._cache[key] = self._cache.pop(key)
+        else:
+            self._cache[key] = self._open(*key, axes)
+            self._kept += self._read[name][1]
+            while self._kept > self.budget and len(self._cache) > LEAST_FONTS:
+                oldest = next(iter(self._cache))
+                del self._cache[oldest]
+                self._kept -= self._read[oldest[0]][1]
         return self._cache[key]
+
+    def _open(self, name, size, weight, axes):
+        # From its path, never from the bytes: Pillow copies those for every size, 11 GB for 512 sizes of a font of 22 MB.
+        try:
+            font = ImageFont.truetype(self._there[name], size)
+        except OSError as e:                                # it was there at the start of the run
+            raise ValueError(f'The font file "{name}" cannot be read any more.') from e
+        if weight:
+            _set_weight(font, weight, axes)
+        return font
 
     def run_font(self, role, kind, px, weight=None):
         """The font of a run: ``bold`` at weight 700 or the field's own if that is larger, ``italic`` from the
@@ -297,11 +362,11 @@ def _list_cols(field):
 class _Card:
     """Draws the fields of one card. Each ``draw_<kind>`` returns a layer and how far it reaches out of the box."""
 
-    def __init__(self, layout, card, pictures, dpi, font_dirs):
+    def __init__(self, layout, card, pictures, dpi, fonts):
         self.layout, self.card, self.pictures = layout, card, pictures
         self.size = core.card_px(layout, dpi)
         self.k = (dpi or layout["size"]["dpi"]) / 300           # sizes inside a field are given for 300 dpi
-        self.fonts = Fonts(layout, font_dirs)
+        self.fonts = fonts
         self.warnings = []
         self.field = {}
 
@@ -350,9 +415,10 @@ class _Card:
         layer = Image.new("RGBA", (w, h), (*colour[:3], 0))
         return layer, ImageDraw.Draw(layer)
 
-    def check_italic(self, role):
-        if not self.fonts.has_italic(role):
-            self.warn("font", f'the font "{role}" has no italic file, so nothing in it is drawn italic')
+    def check_marks(self, role, kind):
+        """Say what the fonts of a role cannot do for marked words: they are drawn as near to it as they can be."""
+        for problem in self.fonts.lacks(role, kind):
+            self.warn("font", problem)
 
     # ----- icons -----
     def number_disc(self, label, d):
@@ -402,8 +468,7 @@ class _Card:
                 if icon is not None:
                     _over(layer, icon, round(x + (core.ICON_ADVANCE * px - d) / 2), round(base - d * 0.86))
             else:
-                if kind in ("italic", "both"):
-                    self.check_italic(role)
+                self.check_marks(role, kind)
                 draw.text((x, base), text, font=self.fonts.run_font(role, kind, px, weight), fill=colour, anchor="ls")
             x += core.unit_width(unit, px, measure)
 
@@ -427,8 +492,7 @@ class _Card:
             self.warn_text("is too long for its box")
         elif shrunk:
             self.warn_text("had to shrink a lot")
-        if kind in ("italic", "both"):
-            self.check_italic(role)
+        self.check_marks(role, kind)
         x += {"left": 0, "center": (w - width) / 2, "right": w - width}.get(align, 0)
         draw.text((x, self.baseline(role, px, weight, top, h)), text, font=self.fonts.run_font(role, kind, px, weight),
                   fill=colour, anchor="ls")
@@ -669,7 +733,7 @@ def _with_bleed(picture, bleed):
     return Image.fromarray(np.pad(np.asarray(picture), (around, around, (0, 0)), mode="symmetric"))
 
 
-def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None, edge="cut"):
+def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs=None, edge="cut", fonts=None):
     """Draw one card. Returns the RGBA picture and what is wrong with it.
 
     ``layout`` comes from ``read_layout``, ``pictures`` is a ``Pictures``. ``corners="round"`` cuts the
@@ -677,11 +741,17 @@ def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs
     card with its own edge mirrored outwards. A warning is ``{"field", "kind", "message"}`` with the kinds
     text, picture, icon, font, place (a placing that cannot be read), value (a value the field cannot show) and layout (a box
     that is not on the card); the card is made anyway.
+
+    ``fonts`` is the ``Fonts`` of a run that makes several cards: its ``notes`` stay with it. Without one the card opens its
+    fonts from ``font_dirs`` by itself, and the notes are warnings of the card.
     """
     if edge == "bleed" and corners == "round":
         raise ValueError('A card with bleed is cut later, so it has square corners. Choose "square", or make it at cut size.')
-    job = _Card(layout, card, pictures, dpi, font_dirs or [os.path.join(CARDS_DIR, "fonts")])
+    own = Fonts(layout, font_dirs or [PACK_FONT_DIR]) if fonts is None else None
+    job = _Card(layout, card, pictures, dpi, fonts or own)
     picture = job.draw(corners)
+    if own:
+        job.warnings += [{"field": "", "kind": "font", "message": note} for note in own.notes]
     if edge == "bleed":
         picture = _with_bleed(picture, core.bleed_px(layout, dpi))
     return picture, job.warnings

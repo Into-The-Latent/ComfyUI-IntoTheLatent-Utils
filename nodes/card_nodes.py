@@ -31,7 +31,7 @@ from .card_core import (CUSTOM_PAPER, DEFAULT_FILE_NAME, MAKE, MARK_KINDS, MOST_
                         card_label, card_px, card_stamp, clean_name, folder_name, grid_note, marks_note, page_count, paper_size,
                         parse_colour, pictures_stamp, print_grid, print_number, read_deck, read_layout, select_cards, sheet_order,
                         slug, write_deck)
-from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, render_sketch, report_lines
+from .card_draw import CARDS_DIR, PACK_FONT_DIR, Fonts, Pictures, folders_of, font_files, render_card, render_sketch, report_lines
 from .card_frame import frame_boxes
 from .card_print import PdfWriter, back_name, build_pages, card_kind, page_px, save_picture, save_single_cards
 
@@ -101,6 +101,27 @@ def _pictures_on_disk(deck):
                 state.append(f"{st.st_size}:{st.st_mtime_ns}")
             except (OSError, ValueError):
                 state.append("missing")
+    return state
+
+
+def user_font_dir():
+    """The folder of the user's own fonts. The Fonts panel of ITL Card Layout puts them there."""
+    return os.path.join(folder_paths.get_user_directory(), "default", "itl", "cards", "fonts")
+
+
+def _fonts_on_disk():
+    """The state of every font file of the user: its name, size and modification time.
+
+    It belongs into the fingerprint of the Composer: a font that came or was replaced then makes the cards again. The layout
+    is not known yet when ComfyUI asks, so nor is which of them it names.
+    """
+    state = []
+    for file in font_files(user_font_dir()):
+        try:
+            st = file.stat()
+            state.append(f"{file.name!a}:{st.st_size}:{st.st_mtime_ns}")
+        except OSError:                                     # it went just now
+            pass
     return state
 
 
@@ -381,6 +402,7 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
 
         pictures = Pictures(folders=folders_of(deck, folder_paths.get_input_directory()),
                             samples_dir=os.path.join(CARDS_DIR, "samples"))
+        fonts = Fonts(lay, [PACK_FONT_DIR, user_font_dir()])        # one for the run: it lists the folders and reads the files once
         batch = torch.empty((len(cards), height, width, 3), dtype=torch.float32)
         mask = torch.empty((len(cards), height, width), dtype=torch.float32)
         made, warnings = [], []
@@ -389,7 +411,7 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
             comfy.model_management.throw_exception_if_processing_interrupted()
             pictures.wired = {"art": arts[places[i]], "frame": frames[places[i]]}
             picture, found = render_card(lay, card, pictures, dpi=dpi, corners="round" if corners == ROUND else "square",
-                                         edge="bleed" if edge == BLEED else "cut")
+                                         edge="bleed" if edge == BLEED else "cut", fonts=fonts)
             pixels = torch.from_numpy(np.array(picture, dtype=np.float32) / 255.0)
             batch[i], mask[i] = pixels[..., :3], pixels[..., 3]
             if folder:                      # at once: what is made stays when the run is stopped
@@ -398,7 +420,9 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
             warnings.append(found)
             progress.update(1)
         seconds, saved = time.perf_counter() - started, len(cards) if folder else 0
-        lines = report_lines(cards, warnings, places) + notes
+        # A font that is not there is a thing of the layout: it is said once and first, not on every card.
+        lines = [f"\u26A0 {note}" for note in fonts.notes] + report_lines(cards, warnings, places) + notes
+        notes = fonts.notes + notes
         if folder:
             lines.append(f"Saved {saved} card{'' if saved == 1 else 's'} to output/{folder}")
         wired = [name for name, images in (("art", art), ("frame", frame)) if images is not None]
@@ -415,7 +439,7 @@ ComfyUI's output folder. A file of the same name is overwritten: a card made aga
         parts = [starter, layout or "", deck or "", dpi, corners, edge, card_number if make == MAKE[1] else "all",
                  save_to or "", file_name or ""]
         parts += ["" if p is None else f"{tuple(p.shape)}:{float(p.sum())}" for p in (art, frame)]
-        parts += _pictures_on_disk(deck or "")
+        parts += _pictures_on_disk(deck or "") + _fonts_on_disk()
         return hashlib.sha256("\0".join(map(str, parts)).encode("utf-8")).hexdigest()
 
 

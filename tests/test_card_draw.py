@@ -1,5 +1,7 @@
 # tests/test_card_draw.py
+import json
 import os
+import shutil
 import struct
 from pathlib import Path
 
@@ -45,13 +47,141 @@ def test_italic_takes_the_italic_file():
     assert fonts.get("title", 30, italic=True).path == fonts.get("title", 30).path       # Cinzel has no italic file
 
 
-def test_a_missing_font_is_a_sentence():
+def test_a_missing_role_is_a_sentence():
     lay = layout("creature-duel")
-    lay["fonts"]["title"] = {"regular": "Nowhere.ttf"}
-    with pytest.raises(ValueError, match="title.*Nowhere.ttf"):
-        D.Fonts(lay, [FONT_DIR]).get("title", 30)
     with pytest.raises(ValueError, match="role.*headline"):
         D.Fonts(lay, [FONT_DIR]).get("headline", 30)
+    lay["fields"][-1]["font"] = "headline"                              # and so for a card with a field of that role
+    with pytest.raises(ValueError, match="role.*headline"):
+        draw(lay, {"id": "1", "name": "x", "power": "1"})
+
+
+def own_font(folder, name, of="BebasNeue-Regular.ttf"):
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy(os.path.join(FONT_DIR, of), folder / name)
+
+
+WHERE = 'Fonts are looked for in {} and {}. Add your own with "Fonts\u2026" in ITL Card Layout.'
+
+
+def test_an_own_font_is_found_in_the_second_folder(tmp_path):
+    own_font(tmp_path, "MyFont.ttf")
+    own_font(tmp_path, "Cinzel[wght].ttf")
+    lay = layout("creature-duel")
+    lay["fonts"]["title"] = {"regular": "myfont.TTF"}                   # found without regard to case
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    assert fonts.get("title", 30).path == str(tmp_path / "MyFont.ttf") and fonts.notes == []
+    fonts = D.Fonts(layout("creature-duel"), [FONT_DIR, str(tmp_path)])
+    assert fonts.get("title", 30).path == os.path.join(FONT_DIR, "Cinzel[wght].ttf")            # the pack's folder comes first
+
+
+def test_a_font_that_is_not_there_falls_back_and_says_so_once(tmp_path):
+    lay = layout("creature-duel")
+    lay["fonts"]["title"] = {"regular": "Nowhere.ttf", "italic": "Slanted.ttf", "bold": "Fat.otf"}
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    for px in (30, 40):
+        for more in ({}, {"weight": 700}, {"italic": True}):
+            assert fonts.get("title", px, **more).path.endswith("EBGaramond[wght].ttf")
+    assert not fonts.has_italic("title")
+    assert fonts.notes == [
+        'The font file "Nowhere.ttf" of the role "title" was not found: the role is drawn in the pack\'s body font.',
+        'The italic font file "Slanted.ttf" of the role "title" was not found: the role is drawn without an italic file.',
+        'The bold font file "Fat.otf" of the role "title" was not found: the role is drawn without a bold file.',
+        WHERE.format(FONT_DIR, tmp_path)]
+
+
+def test_a_file_that_is_no_font_counts_as_not_there(tmp_path):
+    (tmp_path / "Text.ttf").write_text("this is no font", encoding="utf-8")
+    (tmp_path / "Empty.ttf").write_bytes(b"")
+    whole = Path(FONT_DIR, "BebasNeue-Regular.ttf").read_bytes()
+    (tmp_path / "Head.ttf").write_bytes(whole[:12 + 16 * int.from_bytes(whole[4:6], "big")] + bytes(100))        # its table list is right
+    (tmp_path / "Folder.ttf").mkdir()
+    lay = layout("creature-duel")
+    for name, what in (("Text.ttf", "is no font that can be read"), ("Empty.ttf", "is no font that can be read"),
+                       ("Head.ttf", "is no font that can be read"), ("Folder.ttf", "was not found")):
+        lay["fonts"]["title"] = {"regular": name, "bold": name}
+        fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+        assert fonts.get("title", 30, 700).path.endswith("EBGaramond[wght].ttf")
+        assert fonts.notes[0] == f'The font file "{name}" of the role "title" {what}: the role is drawn in the pack\'s body font.'
+        assert fonts.notes[1].startswith(f'The bold font file "{name}" of the role "title" {what}: ') and len(fonts.notes) == 3
+
+
+def test_hostile_font_names_reach_no_file(tmp_path, monkeypatch):
+    own_font(tmp_path / "fonts", "Good.ttf")
+    own_font(tmp_path, "x.ttf")                                         # one folder up
+    names = ["../x.ttf", "..\\x.ttf", str(tmp_path / "x.ttf"), "CON.ttf", "C:x.ttf", "\U0001f525" * 200, "Gone.ttf", "GONE.ttf", "a\nb.ttf"]
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 1], "font": f"r{i}"} for i in range(len(names))])
+    lay["fonts"] = {f"r{i}": {"regular": name} for i, name in enumerate(names)}
+    lay = C.read_layout(json.dumps(lay))
+    opened, real = [], open
+    monkeypatch.setattr("builtins.open", lambda file, *a, **k: (opened.append(str(file)), real(file, *a, **k))[1])
+    tried, truetype = [], D.ImageFont.truetype
+    monkeypatch.setattr(D.ImageFont, "truetype", lambda file, *a, **k: (tried.append(str(file)), truetype(file, *a, **k))[1])
+    _, warnings = draw(lay, {"name": "x"}, font_dirs=[FONT_DIR, str(tmp_path / "fonts")])
+    notes = [w["message"] for w in warnings]
+    assert len(notes) == len(names) + 1 and all(w["kind"] == "font" and w["field"] == "" for w in warnings)
+    for name in names:
+        assert len([n for n in notes if f'"{name.replace(chr(10), " ")}"' in n]) == 1, name
+    assert not any("\n" in note for note in notes)
+    assert {os.path.dirname(p) for p in opened + tried if p.lower().endswith("ttf")} == {FONT_DIR}
+
+
+def test_bold_and_italic_without_their_files():
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "display"}])
+    lay["fonts"]["display"] = {"regular": "BebasNeue-Regular.ttf"}      # a static font: no weight axis, no italic
+    _, warnings = draw(lay, {"rules": "plain **bold** and **more bold** and *italic* and *more*"})
+    no_bold = 'the font "display" has no bold file and no weight to raise, so nothing in it is drawn bold'
+    no_italic = 'the font "display" has no italic file, so nothing in it is drawn italic'
+    assert [w["message"] for w in warnings if w["kind"] == "font"] == [no_bold, no_italic]              # once per field, not per word
+    assert [w["message"] for w in draw(lay, {"rules": "***both***"})[1]] == [no_italic, no_bold]
+    assert draw(lay, {"rules": "plain"})[1] == []
+    lay["fields"][0]["weight"] = 700                                    # only marked words are meant
+    assert draw(lay, {"rules": "plain"})[1] == []
+    lay["fonts"]["display"]["bold"] = "Cinzel[wght].ttf"
+    assert draw(lay, {"rules": "**bold**"})[1] == []
+    _, warnings = draw(layout("creature-duel"), {"rules": "**bold** and *italic* and ***both***", "name": "x"})
+    assert [w for w in warnings if w["kind"] == "font"] == []           # the starter's fonts can do all
+
+
+def test_the_weight_goes_to_its_own_axis_and_to_no_other(tmp_path, monkeypatch):
+    # The axis is found by its tag in the file: a font whose only axis is the width keeps its width
+    data = Path(FONT_DIR, "Cinzel[wght].ttf").read_bytes()
+    at = data.index(b"wght", int.from_bytes(data[data.index(b"fvar") + 8:data.index(b"fvar") + 12], "big"))
+    (tmp_path / "Wide.ttf").write_bytes(data[:at] + b"wdth" + data[at + 4:])
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 1], "font": "wide"}])
+    lay["fonts"]["wide"] = {"regular": "Wide.ttf"}
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    assert fonts.get("wide", 40, 700).getlength("Drake") == fonts.get("wide", 40).getlength("Drake")
+    assert "no weight to raise" in fonts.lacks("wide", "bold")[0]
+
+
+def test_a_run_keeps_few_sizes_of_a_large_font():
+    lay = layout("creature-duel")
+    size = os.path.getsize(os.path.join(FONT_DIR, "EBGaramond[wght].ttf"))
+    small, plain = D.Fonts(lay, [FONT_DIR], budget=2 * size), D.Fonts(lay, [FONT_DIR])
+    for px in [*range(20, 40), *range(20, 40)]:
+        assert small.get("body", px, 700).getlength("Swift strike") == plain.get("body", px, 700).getlength("Swift strike")
+        assert len(small._cache) <= D.LEAST_FONTS
+    assert small._kept == size * len(small._cache) and len(plain._cache) == 20
+    small.get("body", 36, 700)                                          # used again: it is not the oldest any more
+    small.get("body", 50, 700)
+    assert ("EBGaramond[wght].ttf", 36, 700) in small._cache
+
+
+def test_a_run_lists_the_folders_and_reads_the_files_once(tmp_path, monkeypatch):
+    own_font(tmp_path, "Mine.ttf")
+    lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body"}])
+    lay["fonts"]["body"]["regular"] = "Mine.ttf"
+    lay["fonts"]["other"] = {"regular": "Mine.ttf"}
+    listed, read, real_list, real_open = [], [], os.scandir, open
+    monkeypatch.setattr(os, "scandir", lambda folder: (listed.append(str(folder)), real_list(folder))[1])
+    monkeypatch.setattr("builtins.open", lambda file, *a, **k: (read.append(os.path.basename(str(file))), real_open(file, *a, **k))[1])
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    for i in range(50):
+        assert D.render_card(lay, {"rules": f"card {i} **bold** *italic*"}, D.Pictures(), fonts=fonts)[1] == [
+            {"field": "rules", "kind": "font", "message": fonts.lacks("body", "bold")[0]}]              # the notes stay with the run
+    assert listed == [FONT_DIR, str(tmp_path)]
+    assert sorted(f for f in read if f.endswith("ttf")) == ["EBGaramond-Italic[wght].ttf", "Mine.ttf"]
 
 
 def test_the_weight_reaches_a_font_with_two_axes():
@@ -60,8 +190,6 @@ def test_the_weight_reaches_a_font_with_two_axes():
     regular = D.Fonts(layout("party-quiz"), [FONT_DIR]).measure("sans")
     assert m("text", "Cinderwing", 40) > regular("text", "Cinderwing", 40)
 
-
-import json
 
 SAMPLES = os.path.join(D.CARDS_DIR, "samples")
 DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
@@ -238,7 +366,9 @@ def test_an_italic_file_of_one_weight_is_drawn_as_it_is():
     lay = tiny([{"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": "body"}])
     lay["fonts"]["body"]["italic"] = "BebasNeue-Regular.ttf"
     both, italic = draw(lay, {"rules": "***Swift***"}), draw(lay, {"rules": "*Swift*"})
-    assert both[0].tobytes() == italic[0].tobytes() and both[1] == []
+    assert both[0].tobytes() == italic[0].tobytes() and italic[1] == []
+    assert [w["message"] for w in both[1]] == [
+        'the italic file of the font "body" has no weight to raise, so bold italic words are drawn italic']
 
 
 def test_a_box_far_bigger_than_the_card_is_a_sentence():
@@ -342,14 +472,14 @@ def test_bold_words_are_never_lighter_than_their_field():
 
 def test_font_files_are_looked_up_per_card_not_per_measurement(monkeypatch):
     lay = layout("party-quiz")
-    seen = []
-    real = os.path.isfile
-    monkeypatch.setattr(os.path, "isfile", lambda p: (seen.append(str(p)), real(p))[1])
+    seen, real_list, real_open = [], os.scandir, open
+    monkeypatch.setattr(os, "scandir", lambda folder: (seen.append(str(folder)), real_list(folder))[1])
+    monkeypatch.setattr("builtins.open", lambda file, *a, **k: (seen.append(str(file)), real_open(file, *a, **k))[1])
 
     def lookups(words):
         seen.clear()
         draw(lay, {"category": "NATURE", "id": "014", "question": "word " * words, "answer": "x"})
-        return len([p for p in seen if p.lower().endswith((".ttf", ".otf"))])
+        return len([p for p in seen if p.lower().endswith((".ttf", ".otf")) or p == FONT_DIR])
 
     assert lookups(60) == lookups(5) > 0      # as built, 60 words asked the disk thousands of times more often
 
