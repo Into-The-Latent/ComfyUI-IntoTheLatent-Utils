@@ -1850,6 +1850,12 @@ export function newField(kind, layout) {
 /** The entry of `names` that is `name`, else the first that is it without regard to the case of the letters A to Z, else "". */
 export const sameFont = (names, name) => (names.includes(name) ? name : names.find((other) => asciiLower(other) === asciiLower(name)) ?? "");
 
+/**
+ * The entry of `names` that a file stored as `name` would overwrite: the one sameFont gives, else the first that is `name` in another case of
+ * any letter. Windows takes "\u00c4.ttf" and "\u00e4.ttf" for one file, so the question comes before it is written.
+ */
+export const fontInPlace = (names, name) => sameFont(names, name) || (names.find((other) => other.toLowerCase() === name.toLowerCase()) ?? "");
+
 /** Why a font file of this name and size (in bytes) is not stored, as a sentence, or "". */
 export function fontRefusal(name, size) {
   const shown = `"${quoted(name)}"`, mb = size / (1024 * 1024);

@@ -1689,6 +1689,11 @@ t("which font files are stored, and over which one", () => {
   assert.equal(C.sameFont(["My.ttf", "MY.ttf"], "my.TTF"), "My.ttf");
   assert.equal(C.sameFont(["\u00c4.ttf"], "\u00e4.ttf"), "");                        // only A to Z have a case
   assert.equal(C.sameFont([], "a.ttf"), "");
+  // What a stored file would overwrite: on Windows also a name in another case of a letter beyond A to Z.
+  assert.equal(C.fontInPlace(["\u00c4.ttf"], "\u00e4.ttf"), "\u00c4.ttf");
+  assert.equal(C.fontInPlace(["\u00c4.ttf", "\u00e4.ttf"], "\u00e4.ttf"), "\u00e4.ttf");
+  assert.equal(C.fontInPlace(["\u00c4.ttf", "My.ttf", "my.ttf"], "MY.ttf"), "My.ttf");
+  assert.equal(C.fontInPlace(["b.ttf"], "a.ttf"), "");
 });
 
 t("the axes of a font file", () => {

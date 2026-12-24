@@ -270,7 +270,7 @@ export async function storeFont(file, mayOverwrite = async () => true) {
     await new FontFace("itl-card-try", bytes).load();
   } catch { return refused(`${shown} cannot be read as a font.`); }
   try {
-    const same = C.sameFont(await userFonts(), file.name), name = same || file.name;
+    const same = C.fontInPlace(await userFonts(), file.name), name = same || file.name;
     if (same && !await mayOverwrite(same)) return refused("");
     await app.api.storeUserData(`${FONTS_DIR}/${name}`, file, { overwrite: true, stringify: false, throwOnError: true });
     if (loaded.has(name)) loaded.get(name).stamp = null;    // also when the new file has the size and the date of the old one
