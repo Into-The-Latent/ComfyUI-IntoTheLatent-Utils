@@ -10,7 +10,7 @@
  * page: a node on the canvas is scaled by its zoom, and may not be on the page yet.
  */
 import * as C from "./card_core.js";
-import { assetUrl, el, fontFamily, fontsNow, injectStyle, missingRole, roleAxes } from "./card_ui.js";
+import { assetUrl, el, fontsNow, injectStyle, missingRole, roleAxes, roleChars, runFile } from "./card_ui.js";
 
 // These are the constants of nodes/card_draw.py.
 const BLOCK_PAD = 0.022;                // the space around a text block, as a part of the card width
@@ -18,11 +18,10 @@ const LINE_PAD = 0.22;                  // the space beside a single line, as a 
 const LINE_PAD_MOST = 0.12;             // ... and at most this part of its box width
 const LIST_COLS = [0.3, 0.5, 0.2];
 const WORD_KINDS = ["text", "textblock", "icons", "statbar", "list"];
-const DISC_DARK = "#2a1d10", DISC_LIGHT = "#d9ccb0";
+const NUMBER = { rim: "#2a1d10", face: "#d9ccb0", ink: "#2a1d10" };      // the disc of a number: DISC_DARK and DISC_LIGHT there
 const UNKNOWN = { rim: "#c0392b", face: "#c0392b", ink: "#ffffff" };    // the mark for an icon that is not there; the finished card leaves a gap
 const MAX_FIELD_AREA = 16;
 const BLOCK_STEP = 0.25;                // between two sizes of a text block that are tried
-const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
 
 const NARROWER = 0.01;                  // of the box width, on each side of a text: the draft's reserve
 
@@ -125,6 +124,7 @@ class Draft {
     this.scale = width / this.size[0];
     this.isQuick = isQuick;
     this.warnings = [];
+    this.lacks = new Map();             // of the field: role + "\0" + slot -> { role, slot, chars }, what its words use and that file does not have
   }
 
   px(v) { return v * this.scale + "px"; }
@@ -170,33 +170,51 @@ class Draft {
     return C.parseColour(C.pick(this.field.colorBy, this.card, this.field.color || standard));
   }
 
-  // The family and the weight of a run: bold words have at least 700, italic ones their own file, and words that are both have both.
-  // A role without an italic file draws these as bold ones: it can have a bold file.
+  // The file, the family and the weight of a run, see runFile: bold words have at least 700, italic ones their own file, and words that
+  // are both have both. A role without an italic file draws these as bold ones: it can have a bold file.
   face(role, kind, weight) {
-    let w = weight || REGULAR_WEIGHT;
-    if (kind === "bold" || kind === "both") w = Math.max(BOLD_WEIGHT, w);
-    const italic = kind === "italic" || (kind === "both" && Boolean(roleAxes(this.layout, role)?.italic)), problem = missingRole(this.layout, role);
+    const problem = missingRole(this.layout, role);
     if (problem) this.warn("font", problem);
-    return [fontFamily(this.layout, role, italic, w), w];
+    return runFile(this.layout, role, kind, weight);
   }
 
-  setFace(node, role, kind, weight) {
-    const [family, w] = this.face(role, kind, weight);
+  // Sets the font of an element. `text` is the text of the run it shows, as the finished card draws it; nothing for one that only holds others.
+  setFace(node, role, kind, weight, text = "") {
+    const { slot, family, weight: w } = this.face(role, kind, weight);
     node.style.fontFamily = family;
     node.style.fontWeight = w;
     const axes = kind === "text" ? null : roleAxes(this.layout, role);
     if (axes) for (const problem of C.fontLacks(role, kind, axes)) this.warn("font", problem);
+    this.noteChars(role, slot, text);
     return node;
   }
 
+  // Keep which characters of a text the file that draws it does not have, for sayLacking. The page itself borrows them from another font.
+  noteChars(role, slot, text) {
+    const lacking = C.charsLacking(text, roleChars(this.layout, role)?.[slot] ?? null), key = role + "\0" + slot;
+    if (!lacking.length) return;
+    if (!this.lacks.has(key)) this.lacks.set(key, { role, slot, chars: new Set() });
+    for (const char of lacking) this.lacks.get(key).chars.add(char);
+  }
+
+  // One sentence per file for the characters the words of the field use and it does not have.
+  sayLacking() {
+    for (const { role, slot, chars } of this.lacks.values()) this.warn("font", C.lackingSentence(role, slot, [...chars]));
+  }
+
+  // A tab is as wide as the blank that is drawn for it.
   measure(role, weight) {
-    return (kind, text, px) => widthAt1(...this.face(role, kind, weight), text) * px;
+    return (kind, text, px) => {
+      const { family, weight: w } = this.face(role, kind, weight);
+      return widthAt1(family, w, text.replace(/\t/g, " ")) * px;
+    };
   }
 
   // ----- icons -----
   // A number or X of a cost. The letters stand in the middle by what is seen of them, not by their line.
-  disc(label, { rim, face, ink: letters } = { rim: DISC_DARK, face: DISC_LIGHT, ink: DISC_DARK }) {
-    const [family] = this.face(Object.keys(this.layout.fonts)[0] ?? "body", "text", 800);
+  disc(label, look = NUMBER) {
+    const { rim, face, ink: letters } = look, role = Object.keys(this.layout.fonts)[0] ?? "body", { slot, family } = this.face(role, "text", 800);
+    if (look === NUMBER) this.noteChars(role, slot, label);             // the mark for a missing icon is not on the finished card
     pen ??= document.createElement("canvas").getContext("2d");
     pen.font = `800 100px ${family}`;
     const ink = pen.measureText(label), size = Math.min(62, 76 / (widthAt1(family, 800, label) || 1)) / 100;
@@ -240,7 +258,8 @@ class Draft {
       icon.classList.add("itl-card-icon");
       return icon;
     }
-    return this.setFace(el("span", "", text.replace(/\t/g, " ")), role, kind, weight);
+    const shown = text.replace(/\t/g, " ");
+    return this.setFace(el("span", "", shown), role, kind, weight, shown);
   }
 
   // One line of plain text in a part of a field.
@@ -252,7 +271,7 @@ class Draft {
     const [px, shrunk] = this.isQuick ? [start] : C.fitLine(words, room, start, (_, t, p) => measure(kind, t, p));
     if (!this.isQuick && measure(kind, words, px) > room) this.warnText("is too long for its box");
     else if (shrunk) this.warnText("had to shrink a lot");
-    const line = this.place(this.setFace(el("div", "itl-card-line", words), role, kind, weight), x + w * NARROWER, top, room, h);
+    const line = this.place(this.setFace(el("div", "itl-card-line", words), role, kind, weight, words), x + w * NARROWER, top, room, h);
     Object.assign(line.style, { fontSize: this.px(px), lineHeight: this.px(h), textAlign: align, color: css(colour) });
     root.append(line);
   }
@@ -442,8 +461,8 @@ class Draft {
     const f = this.field, grey = [51, 51, 51, 255], value = C.strip(this.shownText()), part = C.statPart(value);
     if (part === null && value) this.warnText("is not a number from 0 to 100", "value");
     const role = this.role("sans", "body"), labelW = w * 0.34, numberW = w * 0.14, gap = w * 0.03;
-    this.cell(root, f.label || "", 0, labelW, h, 0, h * 0.5, role, grey, { weight: BOLD_WEIGHT });
-    this.cell(root, value, w - numberW, numberW, h, 0, h * 0.5, role, grey, { weight: BOLD_WEIGHT, align: "right" });
+    this.cell(root, f.label || "", 0, labelW, h, 0, h * 0.5, role, grey, { weight: C.BOLD_WEIGHT });
+    this.cell(root, value, w - numberW, numberW, h, 0, h * 0.5, role, grey, { weight: C.BOLD_WEIGHT, align: "right" });
     const trackW = Math.round(w - labelW - numberW - 2 * gap), trackH = Math.max(1, Math.round(h * 0.46));
     if (trackW <= 0) return;
     const track = this.place(el("div"), Math.round(labelW + gap), Math.floor((h - trackH) / 2), trackW, trackH);
@@ -470,7 +489,7 @@ class Draft {
       Object.assign(line.style, { fontSize: this.px(size), lineHeight: this.px(rowH), color: css(colour) });
       line.append(...units.map((unit) => this.unit(unit, role, f.weight)));
       root.append(line);
-      this.cell(root, cells[1] ?? "", cols[0] * w, cols[1] * w, rowH, top, px, role, colour, { weight: BOLD_WEIGHT });
+      this.cell(root, cells[1] ?? "", cols[0] * w, cols[1] * w, rowH, top, px, role, colour, { weight: C.BOLD_WEIGHT });
       this.cell(root, cells[2] ?? "", (cols[0] + cols[1]) * w, cols[2] * w, rowH, top, px * 1.3, role, colour, { weight: 800, align: "right" });
       if (i) {
         const rule = this.place(el("div"), 0, top, w, 1);
@@ -492,6 +511,7 @@ class Draft {
   // ----- the whole card -----
   drawField(root, field) {
     this.field = field;
+    this.lacks = new Map();
     const [cardW, cardH] = this.size, [x, y, w, h] = field.box;
     if (w <= 0 || h <= 0) { this.warnMissing("is too long for its box"); return; }
     if (w * h > MAX_FIELD_AREA || Math.max(...field.box.map(Math.abs)) > 100) {
@@ -505,6 +525,7 @@ class Draft {
     const box = this.place(el("div", "itl-card-field"), left, top, width, height);
     root.append(box);
     this[field.kind](box, width, height);
+    this.sayLacking();
     const turn = (field.rotate ?? 0) % 360;
     let reachX = 0, reachY = 0;                             // how far the turned box reaches out of the straight one
     if (turn) {
