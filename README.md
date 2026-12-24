@@ -544,8 +544,8 @@ There is no AI inside the card nodes, and no model to download. They are in the 
 
 ### The five steps
 
-The example workflow `Card Maker by Into The Latent.json` in the folder `Examples/` of this pack (`ComfyUI/custom_nodes/<the folder of this pack>/Examples/`) has these steps as numbered groups.
-Drag the file onto ComfyUI's canvas and press Run. It needs nothing but this pack: it makes three sample cards and a PDF with a page
+The example workflow `Card Maker by Into The Latent.json` has these steps as numbered groups. Open it in ComfyUI under **Templates** (search there
+for `Card Maker`), or drag the file from `ComfyUI/custom_nodes/<the folder of this pack>/example_workflows/` onto the canvas. Then press Run. It needs nothing but this pack: it makes three sample cards and a PDF with a page
 of fronts and a page of backs, in `output/cards/latent-realms/`.
 
 ![The example workflow with its five groups](assets/CardMaker-example.jpg)

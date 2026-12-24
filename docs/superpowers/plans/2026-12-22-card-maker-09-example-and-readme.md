@@ -272,3 +272,8 @@ Built on 2026-12-24 as written (pull request 43), with these differences, all ac
 - A test more: the two copies of the values in the example agree, and the file holds no path of a machine.
 
 **Known and left:** a layout opened without its deck shows green chips over empty cards (two grey lines name the other layout and the unused columns); the picture `assets/CardMaker-example.jpg` shows the notes of steps 1 and 5 with their first wording; ComfyUI's Templates window lists the example on Windows only, because it looks for a folder `examples` and ours is `Examples` (the owner's choice of the folder is open); the statements of the chapter on reading folders again, CSV and Excel, the writing buttons, placing a picture and own sizes were compared with the code, not tried again in a run; what the Manager offers somebody who opens the example without the pack was not tried.
+
+**After the merge, 2026-12-24:** the example moved from `Examples/` to `example_workflows/`, on the owner's word. ComfyUI lists the
+workflows of a pack in its Templates window from a folder named `example_workflows` (`app/custom_node_manager.py`); `Examples` was
+found on Windows only, where capitals do not count. `.gitignore` ignores `Examples/` as a whole again, as before this plan. Where
+the text above says `Examples/`, read `example_workflows/`.
