@@ -635,13 +635,18 @@ knows these places and gives them to the model in two ways. The card nodes draw 
 | a badge | icons | light with a dark line: a small plain panel |
 | not in the frame | a shape, and a picture with fill (the frame itself) | nothing, only the grey ground |
 
+These settings are part of the layout, so after a change of them the next run makes the cards again.
+
 - **What it looks like** is a line of words for that panel, such as "a parchment name plate". **The frame as a whole**, under the
   list of fields, is the sentence for all of it: "an ornate fantasy card frame, ember red and gold". Both go to the Prompt Builder
   with the boxes and are not in the sketch. Left empty, each has a plain default.
-- **Send boxes to the Prompt Builder** gives it one box per panel and the size of the sketch. It replaces the boxes and the scene
-  texts that are there, and asks first when there are boxes. With several builders it takes the one that `frame_boxes` is wired to,
-  else it asks which. You can also wire `frame_boxes` into the builder's `import_json`: a run then fills a builder that has no boxes
-  yet, and with `import_mode` on `always` any builder.
+- **Send boxes to the Prompt Builder** gives it one box per panel, the description and the size of the sketch. The builder's
+  background, style, lighting and colours stay as they are. It asks first when there are boxes or a description of your own. With
+  several builders it takes the one that `frame_boxes` is wired to, else it asks which.
+- **The other way is a wire** from `frame_boxes` into the builder's `import_json`: a run then fills a builder that has no boxes yet, and
+  with `import_mode` on `always` any builder. The wire does not bring the size: set the builder's `width` and `height` by hand to
+  the size of the sketch (1120 x 1568 for a poker card; a Preview Image on `sketch` shows it), else the frame has other
+  proportions than the card.
 - **The sketch** has the proportions of the card, its longer side is 1568 px and both sides are multiples of 32. There is no text
   in it: the names you see with "Flat sketch" on are only in the editor.
 - **A hidden field** (the dot in the list) is in neither. For a frame without the stats panel hide the stats, make the frame, and

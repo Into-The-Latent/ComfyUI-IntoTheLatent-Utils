@@ -217,7 +217,8 @@ a frame whose panels sit where the layout puts the text.""",
                 io.String.Output(display_name="layout", tooltip="The layout as JSON, for the ITL Card Composer."),
                 io.Image.Output(display_name="sketch", tooltip="The frame's panels as flat areas without text, for an edit model."),
                 io.String.Output(display_name="frame_boxes",
-                                 tooltip="The frame's panels as boxes, for import_json of the ITL Ideogram 4 Prompt Builder."),
+                                 tooltip="The frame's panels as boxes, for import_json of the ITL Ideogram 4 Prompt Builder; set its width "
+                                         "and height to the sketch's size."),
             ],
         )
 
