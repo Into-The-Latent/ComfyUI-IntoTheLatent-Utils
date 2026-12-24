@@ -27,9 +27,6 @@ _LINE_ENDS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")        # a name in 
 DISC_DARK, DISC_LIGHT = "#2a1d10", "#d9ccb0"
 MAX_FIELD_AREA = 16                 # a field bigger than this many cards is a mistake in the layout
 
-REGULAR_WEIGHT = 400
-BOLD_WEIGHT = 700
-
 PACK_FONT_DIR = os.path.join(CARDS_DIR, "fonts")
 FONT_BUDGET = 128 * 1024 * 1024     # bytes: the font files behind all sizes that are kept open, each size counted by itself
 LEAST_FONTS = 4                     # sizes that are kept however large their files are
@@ -79,7 +76,7 @@ class Fonts:
             for file in font_files(folder):
                 if i == 0 or core.ascii_lower(file.name) not in pack:       # the name of a pack font means that one, here and on the page
                     self._there.setdefault(file.name, file.path)
-        self._read = {}             # the name of a file -> its axes, or None when it is no font, and its size in bytes
+        self._read = {}             # the name of a file -> its axes, or None when it is no font, its size in bytes and its font_chars
         self._cache = {}            # (file, px, weight) -> the Pillow font; the one used last stands at the end
         self._kept = 0              # the bytes of the files behind the kept fonts
         self._files = {role: self._files_of(role, files) for role, files in self.roles.items()}
@@ -107,7 +104,7 @@ class Fonts:
     def _axes(self, name):
         """The ``font_axes`` of a file of the folders, or ``None`` when it is no font that can be opened and drawn with."""
         if name not in self._read:
-            axes, size = None, 0
+            axes, size, chars = None, 0, None
             try:
                 with open(self._there[name], "rb") as f:
                     data = f.read()
@@ -116,9 +113,10 @@ class Fonts:
                     font = ImageFont.truetype(self._there[name], 20)
                     font.getlength(_FONT_PROBE)
                     font.getmask(_FONT_PROBE)
+                    chars = core.font_chars(data)
             except (KeyError, OSError, ValueError, Image.DecompressionBombError):              # the last: letters of a mad size
                 axes = None
-            self._read[name] = axes, size
+            self._read[name] = axes, size, chars
         return self._read[name][0]
 
     def files(self, role):
@@ -135,10 +133,23 @@ class Fonts:
         files = self.files(role)
         return core.font_lacks(role, kind, {slot: self._axes(files[slot]) if files[slot] else None for slot in core.FONT_SLOTS})
 
+    def run_file(self, role, kind, weight=None):
+        """The file that draws a run, as its slot and its name (``run_slot``): the one place that chooses it."""
+        files = self.files(role)
+        slot = core.run_slot(kind, weight, bool(files["italic"]), bool(files["bold"]))
+        return slot, files[slot]
+
+    def lacking(self, role, kind, text, weight=None):
+        """The slot of the file that draws a run, and which characters of its text that file does not have."""
+        slot, name = self.run_file(role, kind, weight)
+        self._axes(name)                                    # reads the file when that was not done yet
+        return slot, core.chars_lacking(text, self._read[name][2])
+
     def get(self, role, px, weight=None, italic=False):
         """The Pillow font of a role at a size. Without an italic or bold file the regular one is used."""
-        files = self.files(role)
-        name = files["italic" if italic else "bold" if weight and weight >= 600 else "regular"] or files["regular"]
+        return self._sized(self.run_file(role, "italic" if italic else "text", weight)[1], px, weight)
+
+    def _sized(self, name, px, weight):
         axes = self._axes(name)
         if axes is None:                                    # only the pack's own font can be missing here
             raise ValueError(f'The font file "{name}" of the pack is missing or cannot be read.')
@@ -168,19 +179,18 @@ class Fonts:
         """The font of a run: ``bold`` at weight 700 or the field's own if that is larger, ``italic`` from the
         italic file, ``both`` from the italic file at the weight of bold, ``text`` as it is. A role without an italic
         file draws ``both`` as ``bold``: it can have a bold file."""
-        weight = weight or REGULAR_WEIGHT
-        if kind == "both" and not self.has_italic(role):
-            kind = "bold"
+        name, weight = self.run_file(role, kind, weight)[1], weight or core.REGULAR_WEIGHT
         if kind in ("bold", "both"):
-            weight = max(BOLD_WEIGHT, weight)
-        return self.get(role, px, weight, italic=kind in ("italic", "both"))
+            weight = max(core.BOLD_WEIGHT, weight)
+        return self._sized(name, px, weight)
 
     def measure(self, role, weight=None):
         """A measuring function ``(kind, text, px) -> width`` for ``fit_line`` and ``fit_block``, with the kinds of
-        ``run_font``."""
+        ``run_font``. A tab is as wide as the blank that is drawn for it."""
         widths = {}                 # breaking a line asks for the same word several times
 
         def width(kind, text, px):
+            text = text.replace("\t", " ")
             key = (kind, text, px)
             if key not in widths:
                 widths[key] = self.run_font(role, kind, px, weight).getlength(text)
@@ -374,6 +384,7 @@ class _Card:
         self.fonts = fonts
         self.warnings = []
         self.field = {}
+        self.lacks = {}             # of the field: (role, slot) -> the characters its words use and that file does not have
 
     # ----- helpers -----
     def warn(self, kind, message):
@@ -420,10 +431,24 @@ class _Card:
         layer = Image.new("RGBA", (w, h), (*colour[:3], 0))
         return layer, ImageDraw.Draw(layer)
 
-    def check_marks(self, role, kind):
-        """Say what the fonts of a role cannot do for marked words: they are drawn as near to it as they can be."""
+    def note_run(self, role, kind, text, weight):
+        """Before a run is drawn: say what the fonts of its role cannot do for marked words, which are drawn as near to it as
+        they can be, and keep the characters its file does not have."""
         for problem in self.fonts.lacks(role, kind):
             self.warn("font", problem)
+        self.note_chars(role, kind, text, weight)
+
+    def note_chars(self, role, kind, text, weight=None):
+        """Keep which characters of a text that is drawn the file that draws it does not have, for ``say_lacking``."""
+        slot, lacking = self.fonts.lacking(role, kind, text, weight)
+        if lacking:
+            kept = self.lacks.setdefault((role, slot), [])
+            kept += [char for char in lacking if char not in kept]
+
+    def say_lacking(self):
+        """One sentence per file for the characters the words of the field use and it does not have."""
+        for (role, slot), lacking in self.lacks.items():
+            self.warn("font", core.lacking_sentence(role, slot, lacking))
 
     # ----- icons -----
     def number_disc(self, label, d):
@@ -435,6 +460,7 @@ class _Card:
             _over(layer, _filled((inner, inner), core.parse_colour(DISC_LIGHT), _round_mask(inner, inner, inner / 2)),
                   rim, rim)
         role = next(iter(self.layout["fonts"]), "body")
+        self.note_chars(role, "text", label, 800)
         px, _ = core.fit_line(label, d * 0.76, d * 0.62, self.fonts.measure(role, 800))
         font = self.fonts.get(role, px, 800)
         left, top, right, bottom = font.getbbox(label, anchor="ls")
@@ -463,7 +489,7 @@ class _Card:
 
     # ----- text -----
     def draw_units(self, layer, draw, units, x, base, px, role, weight, colour):
-        """Set the units of one line from ``x`` on, standing on ``base``."""
+        """Set the units of one line from ``x`` on, standing on ``base``. A tab is a blank, as on the page."""
         measure = self.fonts.measure(role, weight)
         for unit in units:
             kind, text = unit
@@ -473,7 +499,8 @@ class _Card:
                 if icon is not None:
                     _over(layer, icon, round(x + (core.ICON_ADVANCE * px - d) / 2), round(base - d * 0.86))
             else:
-                self.check_marks(role, kind)
+                text = text.replace("\t", " ")
+                self.note_run(role, kind, text, weight)
                 draw.text((x, base), text, font=self.fonts.run_font(role, kind, px, weight), fill=colour, anchor="ls")
             x += core.unit_width(unit, px, measure)
 
@@ -497,7 +524,7 @@ class _Card:
             self.warn_text("is too long for its box")
         elif shrunk:
             self.warn_text("had to shrink a lot")
-        self.check_marks(role, kind)
+        self.note_run(role, kind, text, weight)
         x += {"left": 0, "center": (w - width) / 2, "right": w - width}.get(align, 0)
         draw.text((x, self.baseline(role, px, weight, top, h)), text, font=self.fonts.run_font(role, kind, px, weight),
                   fill=colour, anchor="ls")
@@ -621,8 +648,8 @@ class _Card:
         layer, draw = self.text_layer(w, h, grey)
         role, px = self.role("sans", "body"), h * 0.5
         label_w, number_w, gap = w * 0.34, w * 0.14, w * 0.03
-        self.cell(layer, draw, field.get("label") or "", 0, label_w, h, 0, px, role, grey, weight=BOLD_WEIGHT)
-        self.cell(layer, draw, value, w - number_w, number_w, h, 0, px, role, grey, weight=BOLD_WEIGHT, align="right")
+        self.cell(layer, draw, field.get("label") or "", 0, label_w, h, 0, px, role, grey, weight=core.BOLD_WEIGHT)
+        self.cell(layer, draw, value, w - number_w, number_w, h, 0, px, role, grey, weight=core.BOLD_WEIGHT, align="right")
         track_w, track_h = round(w - label_w - number_w - 2 * gap), max(1, round(h * 0.46))
         if track_w > 0:
             x, y = round(label_w + gap), (h - track_h) // 2
@@ -659,7 +686,7 @@ class _Card:
             elif shrunk:
                 self.warn_text("had to shrink a lot")
             self.draw_units(layer, draw, units, 0, self.baseline(role, size, weight, top, row_h), size, role, weight, colour)
-            self.cell(layer, draw, cells[1], cols[0] * w, cols[1] * w, row_h, top, px, role, colour, weight=BOLD_WEIGHT)
+            self.cell(layer, draw, cells[1], cols[0] * w, cols[1] * w, row_h, top, px, role, colour, weight=core.BOLD_WEIGHT)
             self.cell(layer, draw, cells[2], (cols[0] + cols[1]) * w, cols[2] * w, row_h, top, px * 1.3, role, colour,
                       weight=800, align="right")
             if i:
@@ -688,7 +715,7 @@ class _Card:
 
     # ----- the whole card -----
     def draw_field(self, canvas, field):
-        self.field = field
+        self.field, self.lacks = field, {}
         x, y, w, h = field["box"]
         if w <= 0 or h <= 0:
             self.warn_no_room()
@@ -707,7 +734,8 @@ class _Card:
             if field["kind"] not in WORD_KINDS:
                 raise
             self.warn_text("cannot be drawn with its font, so the field is left empty", "font")
-            return
+            layer = None
+        self.say_lacking()
         if layer is None:
             return
         turn = _number(field, "rotate", 0) % 360
