@@ -1588,8 +1588,8 @@ export function fitBlock(paragraphs, width, height, maxPx, minPx, step, measure)
 // ===== only the browser needs what follows: files, sizes, boxes, marks written by buttons, undo =====
 
 // ---------- what the pack ships under web/cards/ (a page cannot list a folder) ----------
-export const STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"];
-export const STARTER_DECKS = ["latent-realms", "oracle-of-dawn", "beast-battle", "pub-quiz", "wild-drakes"];
+export const STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle", "card-back"];
+export const STARTER_DECKS = ["latent-realms", "oracle-of-dawn", "beast-battle", "pub-quiz", "wild-drakes", "card-back"];
 export const SAMPLE_NAMES = {
   art: ["cinderwing-drake", "dawnblade-paladin", "lantern-of-the-hollow", "mossback-behemoth", "tidecaller-adept"],
   frames: ["frame-dawn", "frame-dusk-nostats", "frame-ember"],

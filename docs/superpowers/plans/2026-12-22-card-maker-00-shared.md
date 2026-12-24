@@ -833,6 +833,23 @@ def frame_boxes(layout: dict) -> str                        # frame_caption as J
   are for the owner; no model was downloaded.
 - **Known and left:** the list at the end of Task 5 of plan 08.
 
+### Plan 09
+No new interface. `STARTERS` and `STARTER_DECKS` have six names: `card-back` is a layout with one text and no picture, and its deck
+has one card. The example is `Examples/Card Maker by Into The Latent.json`; `tests/test_card_example.py` guards its nodes, wires and
+values.
+
+**What the build and the review of plan 09 settled** (merged 2026-12-24):
+
+- **A README for people who use the nodes is reviewed by following it as a newcomer,** in a running ComfyUI, step by step. The
+  names were all right; ten sentences led to something else than they said.
+- **A starter and its sample deck belong together** and the README names the pair. A layout with a deck that does not fit gives
+  empty cards under green chips (known and left).
+- **An input that is wired and then not used is said by the node,** before a run and by it: a picture in `back` with `backs` on
+  `no back pages`.
+- **A workflow that ships is the text the front-end itself writes,** holds both copies of the values in the same order, and nothing
+  of the machine it was made on. It is loaded again in a fresh page, in both node designs, after every change of its text.
+- **Whatever lists the starters works with one sample card and without a picture field.**
+
 ### Plan 10
 ```python
 def font_file_ok(name: str) -> bool                         # a plain file name ending in .ttf or .otf

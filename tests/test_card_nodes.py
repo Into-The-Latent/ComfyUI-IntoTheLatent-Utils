@@ -37,6 +37,14 @@ def test_a_starter_gives_its_sample_cards():
     assert len(report.splitlines()) == 3 and all(line.startswith("\u2713") for line in report.splitlines())
 
 
+def test_the_starter_for_a_card_back_is_in_the_list_and_gives_one_card():
+    from nodes.card_nodes import ITLCardComposer
+    starters = next(i for i in ITLCardComposer.define_schema().inputs if i.id == "starter").options
+    assert "card-back" in starters and len(starters) == 6
+    cards, _, report = run(starter="card-back")
+    assert cards.shape == (1, 1050, 750, 3) and report.splitlines() == ["\u2713 card 1"]
+
+
 def test_one_card_a_wired_picture_and_the_dpi():
     red = torch.zeros((1, 64, 64, 3))
     red[..., 0] = 1.0
@@ -711,6 +719,11 @@ def test_no_back_pages_with_a_back_wired(out_dir):
     told = printed(out)
     assert out.result[0].shape[0] == 1 and (told["pages"], told["back_pages"]) == (1, 0)
     assert told["files"] == ["cards/untitled/print.pdf", "cards/untitled/print-01.png"]
+    unused = 'A picture is wired into "back", but "backs" says "no back pages": no back page is made.'
+    assert unused in told["notes"]                                              # a back that nothing uses is said
+    assert unused not in printed(sheet(3, back=BACK["back"], save_cards=True))["notes"]       # saved once: it is used
+    assert unused not in printed(sheet(3, back=BACK["back"], backs="a back page after each page"))["notes"]
+    assert unused not in printed(sheet(3))["notes"]
 
 
 def test_every_page_holds_its_own_picture(out_dir):

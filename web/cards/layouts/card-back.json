@@ -1,0 +1,50 @@
+{
+  "format": "itl-card-layout",
+  "version": 1,
+  "name": "Card back",
+  "size": {
+    "name": "Poker",
+    "width_mm": 63.5,
+    "height_mm": 88.9,
+    "dpi": 300,
+    "corner_mm": 3,
+    "bleed_mm": 3,
+    "safe_mm": 3
+  },
+  "background": "#1c1420",
+  "fonts": {
+    "title": {
+      "regular": "Cinzel[wght].ttf"
+    }
+  },
+  "fields": [
+    {
+      "kind": "shape",
+      "box": [0, 0, 1, 1],
+      "fill": "linear-gradient(160deg, #4a2a5c, #120d18)"
+    },
+    {
+      "kind": "shape",
+      "box": [0.06, 0.045, 0.88, 0.91],
+      "border": "#e2c178",
+      "borderW": 3,
+      "radius": 4
+    },
+    {
+      "kind": "shape",
+      "box": [0.11, 0.08, 0.78, 0.84],
+      "border": "#e2c17866",
+      "borderW": 1.5,
+      "radius": 3
+    },
+    {
+      "kind": "text",
+      "takes": "[game]",
+      "box": [0.1, 0.46, 0.8, 0.075],
+      "font": "title",
+      "weight": 700,
+      "align": "center",
+      "color": "#f2d48a"
+    }
+  ]
+}

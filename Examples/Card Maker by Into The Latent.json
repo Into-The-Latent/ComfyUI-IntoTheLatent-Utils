@@ -1,0 +1,653 @@
+{
+  "id": "cfba87de-99e9-42d4-b2ca-45bfce7fb2de",
+  "revision": 0,
+  "last_node_id": 10,
+  "last_link_id": 7,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "ITLCardLayout",
+      "pos": [
+        10,
+        210
+      ],
+      "size": [
+        700,
+        1124
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "ITLCardLayout",
+        "cardFile": {
+          "name": "creature-duel",
+          "origin": "starter"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "layout",
+          "type": "STRING",
+          "links": [
+            1,
+            2,
+            5
+          ]
+        },
+        {
+          "name": "sketch",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "frame_boxes",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\n  \"format\": \"itl-card-layout\",\n  \"version\": 1,\n  \"name\": \"Creature duel\",\n  \"size\": {\n    \"name\": \"Poker\",\n    \"width_mm\": 63.5,\n    \"height_mm\": 88.9,\n    \"dpi\": 300,\n    \"corner_mm\": 3,\n    \"bleed_mm\": 3,\n    \"safe_mm\": 3\n  },\n  \"background\": \"#3a3a3a\",\n  \"fonts\": {\n    \"title\": {\n      \"regular\": \"Cinzel[wght].ttf\"\n    },\n    \"body\": {\n      \"regular\": \"EBGaramond[wght].ttf\",\n      \"italic\": \"EBGaramond-Italic[wght].ttf\"\n    }\n  },\n  \"fields\": [\n    {\n      \"kind\": \"picture\",\n      \"takes\": \"frame\",\n      \"box\": [0, 0, 1, 1],\n      \"fit\": \"fill\"\n    },\n    {\n      \"kind\": \"picture\",\n      \"takes\": \"art\",\n      \"box\": [0.085, 0.125, 0.83, 0.43],\n      \"line\": \"#1a120a\"\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"name\",\n      \"box\": [0.085, 0.05, 0.56, 0.06],\n      \"font\": \"title\",\n      \"weight\": 700,\n      \"color\": \"#2a1d10\"\n    },\n    {\n      \"kind\": \"icons\",\n      \"takes\": \"cost\",\n      \"box\": [0.6, 0.05, 0.315, 0.06],\n      \"align\": \"right\"\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"type\",\n      \"box\": [0.085, 0.568, 0.83, 0.052],\n      \"font\": \"title\",\n      \"weight\": 600,\n      \"color\": \"#2a1d10\"\n    },\n    {\n      \"kind\": \"textblock\",\n      \"takes\": \"rules\",\n      \"box\": [0.085, 0.633, 0.83, 0.235],\n      \"font\": \"body\",\n      \"color\": \"#1d150c\",\n      \"max\": 30,\n      \"min\": 16\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"[power] · [guard]\",\n      \"box\": [0.7, 0.88, 0.215, 0.068],\n      \"font\": \"title\",\n      \"weight\": 800,\n      \"align\": \"center\",\n      \"color\": \"#f6efe0\",\n      \"showIf\": \"power\"\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"[id] · Latent Realms · art: AI\",\n      \"box\": [0.32, 0.897, 0.355, 0.034],\n      \"font\": \"body\",\n      \"align\": \"right\",\n      \"color\": \"#1d150c\",\n      \"scale\": 0.6,\n      \"showIf\": \"power\"\n    }\n  ]\n}\n",
+        ""
+      ],
+      "widgets_values_named": {
+        "layout_json": "{\n  \"format\": \"itl-card-layout\",\n  \"version\": 1,\n  \"name\": \"Creature duel\",\n  \"size\": {\n    \"name\": \"Poker\",\n    \"width_mm\": 63.5,\n    \"height_mm\": 88.9,\n    \"dpi\": 300,\n    \"corner_mm\": 3,\n    \"bleed_mm\": 3,\n    \"safe_mm\": 3\n  },\n  \"background\": \"#3a3a3a\",\n  \"fonts\": {\n    \"title\": {\n      \"regular\": \"Cinzel[wght].ttf\"\n    },\n    \"body\": {\n      \"regular\": \"EBGaramond[wght].ttf\",\n      \"italic\": \"EBGaramond-Italic[wght].ttf\"\n    }\n  },\n  \"fields\": [\n    {\n      \"kind\": \"picture\",\n      \"takes\": \"frame\",\n      \"box\": [0, 0, 1, 1],\n      \"fit\": \"fill\"\n    },\n    {\n      \"kind\": \"picture\",\n      \"takes\": \"art\",\n      \"box\": [0.085, 0.125, 0.83, 0.43],\n      \"line\": \"#1a120a\"\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"name\",\n      \"box\": [0.085, 0.05, 0.56, 0.06],\n      \"font\": \"title\",\n      \"weight\": 700,\n      \"color\": \"#2a1d10\"\n    },\n    {\n      \"kind\": \"icons\",\n      \"takes\": \"cost\",\n      \"box\": [0.6, 0.05, 0.315, 0.06],\n      \"align\": \"right\"\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"type\",\n      \"box\": [0.085, 0.568, 0.83, 0.052],\n      \"font\": \"title\",\n      \"weight\": 600,\n      \"color\": \"#2a1d10\"\n    },\n    {\n      \"kind\": \"textblock\",\n      \"takes\": \"rules\",\n      \"box\": [0.085, 0.633, 0.83, 0.235],\n      \"font\": \"body\",\n      \"color\": \"#1d150c\",\n      \"max\": 30,\n      \"min\": 16\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"[power] · [guard]\",\n      \"box\": [0.7, 0.88, 0.215, 0.068],\n      \"font\": \"title\",\n      \"weight\": 800,\n      \"align\": \"center\",\n      \"color\": \"#f6efe0\",\n      \"showIf\": \"power\"\n    },\n    {\n      \"kind\": \"text\",\n      \"takes\": \"[id] · Latent Realms · art: AI\",\n      \"box\": [0.32, 0.897, 0.355, 0.034],\n      \"font\": \"body\",\n      \"align\": \"right\",\n      \"color\": \"#1d150c\",\n      \"scale\": 0.6,\n      \"showIf\": \"power\"\n    }\n  ]\n}\n",
+        "card_layout": ""
+      }
+    },
+    {
+      "id": 2,
+      "type": "ITLCardDeckbuilder",
+      "pos": [
+        1050,
+        210
+      ],
+      "size": [
+        760,
+        1249
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "ITLCardDeckbuilder",
+        "cardChosen": 0,
+        "cardFile": {
+          "name": "latent-realms",
+          "origin": "starter"
+        }
+      },
+      "inputs": [
+        {
+          "name": "layout",
+          "shape": 7,
+          "type": "STRING",
+          "link": 1
+        },
+        {
+          "name": "json_in",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "deck",
+          "type": "STRING",
+          "links": [
+            3,
+            6
+          ]
+        },
+        {
+          "name": "count",
+          "type": "INT",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\n  \"format\": \"itl-card-deck\",\n  \"version\": 1,\n  \"name\": \"latent-realms\",\n  \"layout\": \"creature-duel\",\n  \"cards\": [\n    {\n      \"id\": \"001\",\n      \"frame\": \"frame-ember\",\n      \"art\": \"cinderwing-drake\",\n      \"name\": \"Cinderwing Drake\",\n      \"cost\": \"{3}{ember}{ember}\",\n      \"type\": \"Beast · Drake\",\n      \"rules\": \"**Swift.** When Cinderwing Drake lands, every enemy with guard 2 or less takes 2 damage.\\n*The sky over Ashmere has not been blue for a hundred years.*\",\n      \"power\": \"5\",\n      \"guard\": \"4\"\n    },\n    {\n      \"id\": \"004\",\n      \"frame\": \"frame-dusk-nostats\",\n      \"art\": \"lantern-of-the-hollow\",\n      \"name\": \"Lantern of the Hollow\",\n      \"cost\": \"{2}{dusk}\",\n      \"type\": \"Relic\",\n      \"rules\": \"Each time your turn begins, every player loses 1 life. Then you draw a card.\\n*Its light shows only what is already gone.*\",\n      \"power\": \"\",\n      \"guard\": \"\"\n    },\n    {\n      \"id\": \"006\",\n      \"frame\": \"frame-dawn\",\n      \"art\": \"dawnblade-paladin\",\n      \"name\": \"Dawnblade Paladin\",\n      \"cost\": \"{3}{dawn}{dawn}\",\n      \"type\": \"Champion · Knight\",\n      \"rules\": \"**Steadfast.** Dawnblade Paladin can still block in a round in which she attacked.\\n*She has never seen the night win.*\",\n      \"power\": \"4\",\n      \"guard\": \"5\"\n    }\n  ]\n}\n",
+        ""
+      ],
+      "widgets_values_named": {
+        "deck_json": "{\n  \"format\": \"itl-card-deck\",\n  \"version\": 1,\n  \"name\": \"latent-realms\",\n  \"layout\": \"creature-duel\",\n  \"cards\": [\n    {\n      \"id\": \"001\",\n      \"frame\": \"frame-ember\",\n      \"art\": \"cinderwing-drake\",\n      \"name\": \"Cinderwing Drake\",\n      \"cost\": \"{3}{ember}{ember}\",\n      \"type\": \"Beast · Drake\",\n      \"rules\": \"**Swift.** When Cinderwing Drake lands, every enemy with guard 2 or less takes 2 damage.\\n*The sky over Ashmere has not been blue for a hundred years.*\",\n      \"power\": \"5\",\n      \"guard\": \"4\"\n    },\n    {\n      \"id\": \"004\",\n      \"frame\": \"frame-dusk-nostats\",\n      \"art\": \"lantern-of-the-hollow\",\n      \"name\": \"Lantern of the Hollow\",\n      \"cost\": \"{2}{dusk}\",\n      \"type\": \"Relic\",\n      \"rules\": \"Each time your turn begins, every player loses 1 life. Then you draw a card.\\n*Its light shows only what is already gone.*\",\n      \"power\": \"\",\n      \"guard\": \"\"\n    },\n    {\n      \"id\": \"006\",\n      \"frame\": \"frame-dawn\",\n      \"art\": \"dawnblade-paladin\",\n      \"name\": \"Dawnblade Paladin\",\n      \"cost\": \"{3}{dawn}{dawn}\",\n      \"type\": \"Champion · Knight\",\n      \"rules\": \"**Steadfast.** Dawnblade Paladin can still block in a round in which she attacked.\\n*She has never seen the night win.*\",\n      \"power\": \"4\",\n      \"guard\": \"5\"\n    }\n  ]\n}\n",
+        "card_deck": ""
+      }
+    },
+    {
+      "id": 3,
+      "type": "ITLCardComposer",
+      "pos": [
+        1840,
+        270
+      ],
+      "size": [
+        380,
+        700
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "ITLCardComposer"
+      },
+      "inputs": [
+        {
+          "name": "deck",
+          "type": "STRING",
+          "widget": {
+            "name": "deck"
+          },
+          "link": 3
+        },
+        {
+          "name": "layout",
+          "shape": 7,
+          "type": "STRING",
+          "link": 2
+        },
+        {
+          "name": "art",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "frame",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "cards",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "filenames",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "",
+        "creature-duel",
+        "",
+        "as in the layout",
+        "square",
+        "cut size",
+        "all cards",
+        1,
+        "cards/[deck]",
+        "[id]_[name]"
+      ],
+      "widgets_values_named": {
+        "card_support": "",
+        "starter": "creature-duel",
+        "deck": "",
+        "dpi": "as in the layout",
+        "corners": "square",
+        "edge": "cut size",
+        "make": "all cards",
+        "card_number": 1,
+        "save_to": "cards/[deck]",
+        "file_name": "[id]_[name]"
+      }
+    },
+    {
+      "id": 4,
+      "type": "ITLCardComposer",
+      "pos": [
+        2250,
+        350
+      ],
+      "size": [
+        380,
+        700
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "ITLCardComposer"
+      },
+      "inputs": [
+        {
+          "name": "layout",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "name": "art",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "frame",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "cards",
+          "type": "IMAGE",
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "filenames",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "title": "ITL Card Composer: the back",
+      "widgets_values": [
+        "",
+        "card-back",
+        "",
+        "as in the layout",
+        "square",
+        "cut size",
+        "all cards",
+        1,
+        "",
+        "[id]_[name]"
+      ],
+      "widgets_values_named": {
+        "card_support": "",
+        "starter": "card-back",
+        "deck": "",
+        "dpi": "as in the layout",
+        "corners": "square",
+        "edge": "cut size",
+        "make": "all cards",
+        "card_number": 1,
+        "save_to": "",
+        "file_name": "[id]_[name]"
+      }
+    },
+    {
+      "id": 5,
+      "type": "ITLCardPrintSheet",
+      "pos": [
+        2650,
+        210
+      ],
+      "size": [
+        410,
+        974
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "ITLCardPrintSheet"
+      },
+      "inputs": [
+        {
+          "name": "cards",
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "name": "layout",
+          "type": "STRING",
+          "link": 5
+        },
+        {
+          "name": "deck",
+          "shape": 7,
+          "type": "STRING",
+          "link": 6
+        },
+        {
+          "name": "back",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "pages",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "",
+        "A4, 210 x 297 mm",
+        210,
+        297,
+        5,
+        3,
+        "short marks at the page edge",
+        3,
+        0.25,
+        "#000000",
+        "a back page after each page",
+        true,
+        false,
+        false,
+        "cards/[deck]/print",
+        "[id]_[name]"
+      ],
+      "widgets_values_named": {
+        "card_support": "",
+        "paper": "A4, 210 x 297 mm",
+        "paper_width_mm": 210,
+        "paper_height_mm": 297,
+        "margin_mm": 5,
+        "gap_mm": 3,
+        "cut_marks": "short marks at the page edge",
+        "mark_length_mm": 3,
+        "mark_width_mm": 0.25,
+        "mark_colour": "#000000",
+        "backs": "a back page after each page",
+        "save_pdf": true,
+        "save_pages": false,
+        "save_cards": false,
+        "file_name": "cards/[deck]/print",
+        "card_file_name": "[id]_[name]"
+      }
+    },
+    {
+      "id": 6,
+      "type": "MarkdownNote",
+      "pos": [
+        10,
+        70
+      ],
+      "size": [
+        700,
+        90
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Step 1",
+      "widgets_values": [
+        "# Where things sit on the card. Drag a box, or open another starter with 'Open' (then its deck in step 3 too)."
+      ],
+      "widgets_values_named": {
+        "text": "# Where things sit on the card. Drag a box, or open another starter with 'Open' (then its deck in step 3 too)."
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 7,
+      "type": "MarkdownNote",
+      "pos": [
+        740,
+        290
+      ],
+      "size": [
+        280,
+        480
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Step 2",
+      "widgets_values": [
+        "# Your art, icons and frames come from your own picture workflows. Save them into three folders and pick those in step 3 with 'Choose folder…'.\n\n# Until then the cards use the sample pictures of the pack."
+      ],
+      "widgets_values_named": {
+        "text": "# Your art, icons and frames come from your own picture workflows. Save them into three folders and pick those in step 3 with 'Choose folder…'.\n\n# Until then the cards use the sample pictures of the pack."
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 8,
+      "type": "MarkdownNote",
+      "pos": [
+        1050,
+        70
+      ],
+      "size": [
+        760,
+        90
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Step 3",
+      "widgets_values": [
+        "# One row per card. Type, or read a CSV with 'Import'. 'Make this card' makes the chosen card again in about 2 seconds."
+      ],
+      "widgets_values_named": {
+        "text": "# One row per card. Type, or read a CSV with 'Import'. 'Make this card' makes the chosen card again in about 2 seconds."
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 9,
+      "type": "MarkdownNote",
+      "pos": [
+        1840,
+        70
+      ],
+      "size": [
+        380,
+        130
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Step 4",
+      "widgets_values": [
+        "# ComfyUI's Run makes all cards and saves them under their names into output/cards/."
+      ],
+      "widgets_values_named": {
+        "text": "# ComfyUI's Run makes all cards and saves them under their names into output/cards/."
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 10,
+      "type": "MarkdownNote",
+      "pos": [
+        2250,
+        70
+      ],
+      "size": [
+        810,
+        90
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Step 5",
+      "widgets_values": [
+        "# Nine poker cards on an A4 page with cut marks, as a PDF or as pictures. The back is any picture you wire into 'back'; here a second Composer makes it."
+      ],
+      "widgets_values_named": {
+        "text": "# Nine poker cards on an A4 page with cut marks, as a PDF or as pictures. The back is any picture you wire into 'back'; here a second Composer makes it."
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "STRING"
+    ],
+    [
+      2,
+      1,
+      0,
+      3,
+      1,
+      "STRING"
+    ],
+    [
+      3,
+      2,
+      0,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      3,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      1,
+      0,
+      5,
+      1,
+      "STRING"
+    ],
+    [
+      6,
+      2,
+      0,
+      5,
+      2,
+      "STRING"
+    ],
+    [
+      7,
+      4,
+      0,
+      5,
+      3,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 Layout",
+      "bounding": [
+        0,
+        0,
+        720,
+        1590
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2 Pictures",
+      "bounding": [
+        730,
+        0,
+        300,
+        800
+      ],
+      "color": "#8A8",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3 Cards",
+      "bounding": [
+        1040,
+        0,
+        780,
+        1590
+      ],
+      "color": "#b58b2a",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4 Compose",
+      "bounding": [
+        1830,
+        0,
+        400,
+        1590
+      ],
+      "color": "#A88",
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "5 Print",
+      "bounding": [
+        2240,
+        0,
+        830,
+        1590
+      ],
+      "color": "#a1309b",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.58,
+      "offset": [
+        135,
+        160
+      ]
+    },
+    "frontendVersion": "1.61.21"
+  },
+  "version": 0.4
+}

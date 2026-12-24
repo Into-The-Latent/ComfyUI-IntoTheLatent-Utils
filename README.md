@@ -533,21 +533,61 @@ installed. When you open a workflow that uses them without it, this pack shows a
 
 ## Card Maker
 
-Nodes that make the cards of a game: the pictures come from your own image workflows, and every word is
-set in a font, so it stays sharp and can be changed at any time. There is no AI inside the card nodes.
-They are in the category `Into The Latent/cards`.
+Nodes that make the cards of a game, from the first box of the layout to the pages for your printer. You draw a card layout
+once and type your cards into a table, and one run makes the whole deck. The pictures come from your own image workflows, and
+every word is set in a font, so it stays sharp, and a changed word means one card made again and no new picture. The layout is a
+list of fields that you choose yourself, so the same four nodes make a duel, an oracle deck, a quiz or any other card.
+
+![Five of the six starter layouts](assets/CardMaker-starters.jpg)
+
+There is no AI inside the card nodes, and no model to download. They are in the category `Into The Latent/cards`.
+
+### The five steps
+
+The example workflow `Card Maker by Into The Latent.json` in the folder `Examples/` of this pack (`ComfyUI/custom_nodes/<the folder of this pack>/Examples/`) has these steps as numbered groups.
+Drag the file onto ComfyUI's canvas and press Run. It needs nothing but this pack: it makes three sample cards and a PDF with a page
+of fronts and a page of backs, in `output/cards/latent-realms/`.
+
+![The example workflow with its five groups](assets/CardMaker-example.jpg)
+
+| Step | Node | What you do |
+|---|---|---|
+| 1 Layout | [ITL Card Layout](#itl-card-layout) | Say where things sit on the card: drag a box, or open another starter with **Open ▾**. Another starter reads other columns, so open its sample deck in step 3 as well, or its cards stay empty; the table under [ITL Card Composer](#itl-card-composer) names the deck of each. |
+| 2 Pictures | none | Make your art, icons and frames with your own picture workflows, and save them into three folders. Until then the cards use the sample pictures of the pack. |
+| 3 Cards | [ITL Card Deckbuilder](#itl-card-deckbuilder) | Fill in one row per card, or read a sheet with **Import ▾**. Pick your three folders with **Choose folder…** and choose a picture on each card; **Match pictures to cards by name** does that for the cards that have none yet. **▶ Make this card** makes the chosen card again in about 2 seconds; the PDF follows with the next Run or with **▶ Make the print sheet**. |
+| 4 Compose | [ITL Card Composer](#itl-card-composer) | Press ComfyUI's Run. It makes all cards and saves them under their names into `output/cards/`. |
+| 5 Print | [ITL Card Print Sheet](#itl-card-print-sheet) | Get your cards on pages with cut marks, as a PDF or as pictures: nine poker cards on an A4 page, eight on US Letter or with bleed. The back is any picture you wire into `back`, with `backs` set to `a back page after each page`; in the example a second ITL Card Composer makes it from the starter `card-back`. |
+
+### How the nodes are wired
+
+```
+ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► ITL Card Composer ──cards──► ITL Card Print Sheet
+       │                             │                             ▲                          ▲   ▲   ▲
+       ├───────────layout────────────┼─────────────────────────────┘                          │   │   │
+       └───────────layout────────────┼────────────────────────────────────────────────────────┘   │   │
+                                     └────────────────deck (optional, for copies)─────────────────┘   │
+                                                       Load Image ──back (optional)───────────────────┘
+```
+
+- **Three wires make cards:** the layout into the Deckbuilder and into the Composer, and the deck into the Composer.
+- **Two more print them:** the cards and the layout into the Print Sheet. Wire the deck into it as well for copies and for the names of
+  single cards. For the backs wire a picture into `back` and set `backs` to `a back page after each page`.
+- **Your pictures are not wired.** Art, frames and icons come from the folders you pick in the Deckbuilder. The inputs `art` and `frame`
+  of the Composer are there for a picture that comes straight from a workflow, to try one for example.
+- **No save node is needed.** The Composer and the Print Sheet write their files themselves.
 
 ### ITL Card Layout
 
 Here you draw where everything sits on the card. A **layout** is a list of fields, each in its own box on the
 card and fed by a column of your deck: the box `name` shows what the column `name` says. You see the boxes on
-a live draft of a card. Wire `layout` into the ITL Card Deckbuilder, where you type the cards, and into the ITL Card
-Composer, which makes them.
+a live draft of a card. Wire `layout` into the ITL Card Deckbuilder, where you type the cards, into the ITL Card
+Composer, which makes them, and into the ITL Card Print Sheet.
 
 ![The layout editor](assets/CardMaker-layout.jpg)
 
-Start with **Open ▾** and one of the five starters, or with **New** for an empty card. Pick a kind and press
-**+ Add** for a new field; it lands in the middle of the card and takes a new column. There are seven kinds:
+Start with **Open ▾** and one of the six starters, five for the fronts of cards and one for a card back, or with **New** for an
+empty card. Pick a kind and press **+ Add** for a new field; it lands in the middle of the card and takes a new column. There are
+seven kinds:
 
 | Kind | Shows | What you set for it |
 |---|---|---|
@@ -600,8 +640,8 @@ The arrow keys, Delete and Ctrl+D work while the pointer is over the card.
   off. Print shops ask for 3 mm; the Composer adds it when its input `edge` is `with bleed`: the same card with its own
   edge mirrored outwards by the bleed. Nothing on the card moves.
 - **Safe edge** is how far text should stay away from the cut. A text, text block, list or icons field that comes closer
-  gets a yellow corner and a line in its settings; it is a hint and stops nothing, and a text turned by another angle
-  than a quarter turn is not checked against it.
+  gets a yellow corner and a line in its settings; it is a hint and stops nothing. For a text turned by another angle
+  than a quarter turn, its box before the turn is looked at.
 - **Guides** shows the three lines on the card: red for the bleed, white for the cut, green for the safe edge.
 
 #### Your layouts are files
@@ -697,14 +737,14 @@ line. Wire `deck` into the ITL Card Composer.
 #### What is still missing
 
 A row of chips over the list says how far the deck is: whether a layout is wired, how many cards have no picture, an icon that
-is not there, or a text that does not fit. A green chip is done. **A yellow chip is a button:** it shows only those cards, and a
+is not there, or a text that does not fit. A green chip is done. **A yellow chip that counts cards is a button:** it shows only those cards, and a
 second click, or "Show all cards", shows all again.
 
 - **Every card** has its own mark under its number: a green tick, or a yellow sign with the reason, `no picture`, `icon missing` or
   `text too long`. Anything else, a stat that is no number for example, stands there in its own words. In "Table" the sign stands
   alone; hold the pointer over it for the reason.
 - **The line under the list** counts: "60 cards, 57 ready, 3 need a look. One run makes them all, about 2 minutes." The time is a
-  guess until the first run, then it is the one your last run took per card.
+  guess until the first run, then it is what your last run of several cards took per card.
 - **While you type** the marks come from the draft, a moment after the last key. A change of the layout or of the picture folders
   checks all cards again; with thousands of cards that takes a while, and the chip says how far it is. The check rests while you type.
 - **A picture wired into `art` or `frame`** of the ITL Card Composer counts as there, so the cards need none of their own in that column.
@@ -839,8 +879,8 @@ it stays a text or a picture of the card like any other, and the picture of `<co
 #### Your decks are files
 
 The bar on top works like the one of the layout. **Save** and **Save as…** keep a deck as a JSON file in
-`ComfyUI/user/default/itl/cards/decks/`, **Open ▾** lists the five sample decks and your own, and a workflow carries its
-own copy of the deck. A deck file is a list of cards with a name, and every value in it is a text:
+`ComfyUI/user/default/itl/cards/decks/`, **Open ▾** lists the six sample decks (one of them is the single card of the card back)
+and your own, and a workflow carries its own copy of the deck. A deck file is a list of cards with a name, and every value in it is a text:
 
 ```json
 {
@@ -900,27 +940,33 @@ with a text like `001` before you rely on them.
 
 It makes finished cards from two things: a **layout** (where everything sits on the card) and a **deck**
 (what each card says). Pick a starter layout and press Run, and you see its sample cards; type your own
-card into `deck`, run again, and only that has changed. Cards are made by a run and by nothing else; the
+card into `deck`, run again, and you see that card in place of the sample cards. Cards are made by a run and by nothing else; the
 node shows them when they are done, and saves each one [under its own name](#saving-the-cards).
 
 Under the pictures (in ComfyUI's new node design: over them) stands the report of the last run: a green line for every finished card
 with its file, a yellow one with what is wrong with it. A click on a line chooses that card in the ITL Card Deckbuilder wired into `deck`.
 
-![The five starter layouts](assets/CardMaker-starters.jpg)
+| Starter | Size | For | Its sample deck |
+|---|---|---|---|
+| `creature-duel` | Poker, 63.5 x 88.9 mm | a duel with creatures, costs and rules | `latent-realms` |
+| `oracle-deck` | Tarot, 70 x 120 mm | one picture from edge to edge with a title and its meaning | `oracle-of-dawn` |
+| `stat-battle` | Poker, 63.5 x 88.9 mm | comparing stats, drawn as bars | `beast-battle` |
+| `party-quiz` | Poker turned, 88.9 x 63.5 mm | a question, and the answer upside down | `pub-quiz` |
+| `monster-battle` | Poker, 63.5 x 88.9 mm | monsters with a life total and a list of attacks | `wild-drakes` |
+| `card-back` | Poker, 63.5 x 88.9 mm | the back of the cards: two gold borders and one line, the column `game` | `card-back` |
 
-| Starter | Size | For |
-|---|---|---|
-| `creature-duel` | Poker, 63.5 x 88.9 mm | a duel with creatures, costs and rules |
-| `oracle-deck` | Tarot, 70 x 120 mm | one picture from edge to edge with a title and its meaning |
-| `stat-battle` | Poker, 63.5 x 88.9 mm | comparing stats, drawn as bars |
-| `party-quiz` | Poker turned, 88.9 x 63.5 mm | a question, and the answer upside down |
-| `monster-battle` | Poker, 63.5 x 88.9 mm | monsters with a life total and a list of attacks |
+A starter and its sample deck belong together: the deck has the columns the layout reads. Open both, the layout in the ITL Card Layout and
+the deck in the ITL Card Deckbuilder, to see a game of that kind.
+
+The name of the sample game stands on the cards. On the fronts it is part of a small line at the foot, `[id] · Latent Realms · art: AI`
+in `creature-duel`: choose that field in the ITL Card Layout and change **Takes**. On the back it is the column `game`: type
+`{"game": "MY DUEL"}` into `deck` of the Composer that makes the back.
 
 #### Inputs and outputs
 
 | Input | What it does |
 |---|---|
-| `starter` | One of the five starter layouts. Used while nothing is wired into `layout`. |
+| `starter` | One of the six starter layouts, five for fronts and `card-back` for a back. Used while nothing is wired into `layout`. |
 | `layout` (optional) | A layout from the ITL Card Layout node, or any layout as JSON text. Wins over `starter`. |
 | `deck` | From the ITL Card Deckbuilder, or typed as JSON: one card, a list of cards, or a deck file. Empty: the sample deck of the starter. |
 | `art` (optional) | A picture for the column `art`. One picture goes to every card, a batch of as many pictures as cards goes card by card. |
@@ -976,7 +1022,7 @@ picture that is missing or cannot be read leaves its box empty and is named in t
 | You type | You get |
 |---|---|
 | `**Swift.**` | bold |
-| `*Its light shows only what is gone.*` | italic; a paragraph that is italic as a whole is flavour text and gets a short line above it |
+| `*Its light shows only what is already gone.*` | italic; a paragraph that is italic as a whole is flavour text and gets a short line above it |
 | `***Swift***` | bold and italic |
 | `**Deal *3* damage**`, `*The **old** sky*` | marks inside marked words add theirs: the 3 and "old" are bold and italic |
 | `{ember}` | the icon of that name: a file of the deck's icons folder, or one of the pack (`dawn`, `dusk`, `ember`, `grove`, `tide`) |
@@ -1039,16 +1085,9 @@ A fill is a colour or `linear-gradient(160deg, #f3b26a, #a8341c 80%)`.
 ### ITL Card Print Sheet
 
 It puts finished cards on pages for your printer, with cut marks and backs, and saves them as a PDF or as pictures. It needs nothing
-after it: a run writes the files.
+after it: a run writes the files. Which wires go into it is drawn in [How the nodes are wired](#how-the-nodes-are-wired).
 
-```
-ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► ITL Card Composer ──cards──► ITL Card Print Sheet
-       │                             │                             ▲                          ▲   ▲   ▲
-       ├───────────layout────────────┼─────────────────────────────┘                          │   │   │
-       └───────────layout────────────┼────────────────────────────────────────────────────────┘   │   │
-                                     └────────────────deck (optional, for copies)─────────────────┘   │
-                                                       Load Image ──back (optional)───────────────────┘
-```
+![The print sheet with its sketch, and a page it made](assets/CardMaker-print.jpg)
 
 `layout` is needed because a picture has only pixels: the layout says how large a card is in millimetres. The node shows a sketch of
 every page, with the cards as numbered boxes, and what a run will write. Where it cannot know how many cards a run makes, the boxes are empty and
@@ -1063,12 +1102,12 @@ own Run makes it together with the rest of the workflow. Afterwards the node lis
 | `cards` | The cards from the Composer, at cut size or with bleed. |
 | `layout` | The same layout the Composer has. |
 | `deck` (optional) | From the Deckbuilder. Gives the copies and the names of single cards. |
-| `back` (optional) | One picture for the back of all cards: from Load Image, or from a second Composer with a layout for the back. It is scaled to cover the card and cut around its middle. |
+| `back` (optional) | One picture for the back of all cards: from Load Image, or from a second Composer with a layout for the back, such as the starter `card-back`. It is scaled to cover the card and cut around its middle. |
 | `paper` | `A4, 210 x 297 mm`, `US Letter, 8.5 x 11 in`, `A3, 297 x 420 mm`, or `Custom` with `paper_width_mm` and `paper_height_mm`. The page is turned when it holds more cards that way. |
 | `margin_mm` | The edge your printer cannot print. |
 | `gap_mm` | The space between two cards; `0` puts them edge to edge. Cards with bleed need twice the bleed, so a smaller gap is raised to that. |
-| `cut_marks` | See below. `mark_length_mm`, `mark_width_mm` and `mark_colour` hold for all of them. |
-| `backs` | `no back pages`, or `a back page after each page`. |
+| `cut_marks` | See below. `mark_width_mm` and `mark_colour` hold for all of them, `mark_length_mm` for the first two. |
+| `backs` | `no back pages`, as it starts, or `a back page after each page`. A picture in `back` alone makes no back page, and the node says so. |
 | `save_pdf`, `save_pages`, `save_cards` | What is saved, in any mix. |
 | `file_name` | Folder and name of the files inside ComfyUI's `output` folder. `[deck]` is the name of the deck. |
 | `card_file_name` | The name of a single card, as `file_name` of the Composer. Used with `save_cards`. |
@@ -1085,10 +1124,11 @@ together are too large for the memory, it holds only the first; the files are co
 | `lines across the page` | A ruler and a knife: thin lines from edge to edge, seen in the gaps and the margins. |
 | `none` | |
 
-**Backs.** Every page of cards is followed by a page with the backs, mirrored left to right, so that front and back meet. Print on both
+**Backs.** With `backs` on `a back page after each page`, every page of cards is followed by a page with the backs, mirrored left to right, so that front and back meet. Print on both
 sides and turn the paper over its **long** side when the page stands upright, and over its **short** side when it lies across; the node
 says which one it is. A home printer can be off by a millimetre between front and back. Make the cards `with bleed` in the
-Composer, and that does not show.
+Composer, and that does not show. When a second Composer makes the back, set its `edge` to `with bleed` as well: a back at cut size is
+enlarged to cover the bleed, and its border then lies close to the cut.
 
 **What is saved,** by default into `output/cards/<name of the deck>`:
 
@@ -1104,6 +1144,43 @@ pages made so far.
 
 **Copies.** Give the deck a column `copies` (the Deckbuilder takes it in with a sheet or a JSON file) and wire `deck`: a card with `3` is
 on the pages three times, one with `0` not at all, and an empty cell is one. Copies multiply cards on pages, not files.
+
+### Files and folders
+
+What you make is in three places, all inside the ComfyUI folder. Layouts, decks and sizes are small text files:
+
+```
+ComfyUI/user/default/itl/cards/
+├── layouts/       your layouts, one .json each
+├── decks/         your decks, one .json each
+└── sizes.json     the card sizes under "My sizes"
+```
+
+The pictures from your folders are copied, so that a deck keeps working when a folder of yours moves:
+
+```
+ComfyUI/input/itl_cards/
+└── <deck>/
+    ├── art-<folder>-<code>/       the copies of one art folder
+    ├── frame-<folder>-<code>/
+    └── icons-<folder>-<code>/
+```
+
+The finished cards and the print sheet go to `ComfyUI/output/cards/<name of the deck>/`.
+
+**Save** keeps a layout or a deck in the first of these places, for this ComfyUI. **Export** writes the same file to your downloads, to
+give it away or to take it to another PC, and **Import** reads such a file from anywhere. A deck file names its pictures but does not hold
+them, see [Your decks are files](#your-decks-are-files). A workflow carries its own copy of the layout and the deck, so it opens without
+any of these files; only your pictures are not in it.
+
+### Why the text is not drawn by AI
+
+In a test, an image model that is good at text spelled plain words right. But it wrote costs as words, drew garbled icons in the middle of
+a text, and changed the frame from one seed to the next. And a typo meant a whole new card; here you change the word and keep the picture.
+
+### Rights
+
+The rules of a game are free to use; the look, the symbols and the names of a published game are not.
 
 ## Credits & License
 

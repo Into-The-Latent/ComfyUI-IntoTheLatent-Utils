@@ -16,7 +16,7 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok  " + name); };
 
 t("starter layouts are read, sizes in pixels", () => {
-  for (const name of ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]) {
+  for (const name of C.STARTERS) {
     const lay = layout(name);
     assert.ok(lay.fields.every((f) => C.KINDS.includes(f.kind) && f.box.length === 4), name);
   }
@@ -83,7 +83,7 @@ t("fitting gives what Python gives", () => {
 });
 
 t("a layout written and read again is the same, unknown keys kept, number lists on one line", () => {
-  for (const name of ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]) {
+  for (const name of C.STARTERS) {
     const text = file(`web/cards/layouts/${name}.json`);
     assert.deepEqual(JSON.parse(C.writeLayout(C.readLayout(text).layout)), JSON.parse(text), name);
   }

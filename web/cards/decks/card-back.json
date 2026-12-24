@@ -1,0 +1,11 @@
+{
+  "format": "itl-card-deck",
+  "version": 1,
+  "name": "card-back",
+  "layout": "card-back",
+  "cards": [
+    {
+      "game": "LATENT REALMS"
+    }
+  ]
+}

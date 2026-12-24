@@ -99,7 +99,9 @@ function planOf({ size, wrong, made, deck, hasBleed, hasBack, isLayoutLinked, wr
   const colour = C.parseColour(v.mark_colour);
   notes.push(...[gap[1], C.marksNote(grid, v.cut_marks, v.mark_length_mm, v.margin_mm, bleed),
     failed(colour) && "mark_colour is no colour: write it as #rrggbb, for example #000000.",
-    v.backs === WITH_BACKS && !hasBack && 'Back pages need a picture: wire one into "back", or choose "no back pages".'].filter(Boolean));
+    v.backs === WITH_BACKS && !hasBack && 'Back pages need a picture: wire one into "back", or choose "no back pages".',
+    // The sentence of the run. With save_cards the back is saved once, so it is used.
+    v.backs !== WITH_BACKS && hasBack && !v.save_cards && 'A picture is wired into "back", but "backs" says "no back pages": no back page is made.'].filter(Boolean));
   return { grid, cardW, cardH, bleed, cards, notes, hasBacks: v.backs === WITH_BACKS, colour: failed(colour) ? "#000000" : `rgb(${colour.slice(0, 3).join(",")})`,
     margin: C.printNumber("margin_mm", v.margin_mm),
     marks: C.cutMarks(grid, cardW, cardH, v.cut_marks, v.mark_length_mm, v.mark_width_mm, v.margin_mm, bleed) };
