@@ -26,6 +26,7 @@ should have the same experience here".
 | 11 | `2026-12-22-card-maker-08-frame-from-layout.md` | 8 | `feature/card-frame-from-layout` |
 | 12 | `2026-12-22-card-maker-09-example-and-readme.md` | 9 | `feature/card-example-readme` |
 | 13 | `2026-12-22-card-maker-10-own-fonts.md` | 10 | `feature/card-own-fonts` |
+| 14 | `2026-12-24-card-maker-14-missing-characters.md` | 14 | `feature/card-missing-characters` |
 
 A plan is one issue and ends in one pull request.
 
