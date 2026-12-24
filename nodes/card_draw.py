@@ -33,6 +33,7 @@ BOLD_WEIGHT = 700
 PACK_FONT_DIR = os.path.join(CARDS_DIR, "fonts")
 FONT_BUDGET = 128 * 1024 * 1024     # bytes: the font files behind all sizes that are kept open, each size counted by itself
 LEAST_FONTS = 4                     # sizes that are kept however large their files are
+_FONT_PROBE = "Ag0"                 # what a font has to set before it is used: some open and fail at their first letter
 
 
 def font_files(folder):
@@ -102,7 +103,7 @@ class Fonts:
         self.notes.append(f'The {which}font file "{file}" of the role "{role}" {what}: the role is drawn {then}.')
 
     def _axes(self, name):
-        """The ``font_axes`` of a file of the folders, or ``None`` when it is no font that can be opened."""
+        """The ``font_axes`` of a file of the folders, or ``None`` when it is no font that can be opened and drawn with."""
         if name not in self._read:
             axes, size = None, 0
             try:
@@ -110,8 +111,10 @@ class Fonts:
                     data = f.read()
                 axes, size = core.font_axes(data), len(data)
                 if axes is not None:
-                    ImageFont.truetype(self._there[name], 20)
-            except (KeyError, OSError, ValueError):
+                    font = ImageFont.truetype(self._there[name], 20)
+                    font.getlength(_FONT_PROBE)
+                    font.getmask(_FONT_PROBE)
+            except (KeyError, OSError, ValueError, Image.DecompressionBombError):              # the last: letters of a mad size
                 axes = None
             self._read[name] = axes, size
         return self._read[name][0]
@@ -696,7 +699,13 @@ class _Card:
         if right <= left or bottom <= top:
             self.warn_no_room()
             return
-        layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
+        try:
+            layer, out = getattr(self, "draw_" + field["kind"])(right - left, bottom - top)
+        except OSError:                     # out of a font: pictures and icons have their own errors, see Pictures
+            if field["kind"] not in WORD_KINDS:
+                raise
+            self.warn("font", "its text cannot be drawn with the font of this field, so the field is left empty")
+            return
         if layer is None:
             return
         turn = _number(field, "rotate", 0) % 360

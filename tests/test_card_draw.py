@@ -106,6 +106,72 @@ def test_a_file_that_is_no_font_counts_as_not_there(tmp_path):
         assert fonts.notes[1].startswith(f'The bold font file "{name}" of the role "title" {what}: ') and len(fonts.notes) == 3
 
 
+class FailsAtALetter:
+    """A font that opens and cannot draw, as monbaiti.ttf of Windows, or cannot even measure."""
+
+    def __init__(self, path, error, at):
+        self.path, self.error, self.at = path, error, at
+
+    def getlength(self, *_, **__):
+        if self.at == "getlength":
+            raise self.error
+        return 1.0
+
+    def getmask(self, *_, **__):
+        raise self.error
+
+
+@pytest.mark.parametrize("error, at", [(OSError("invalid reference"), "getlength"), (OSError("invalid reference"), "getmask"),
+                                       (Image.DecompressionBombError("too large"), "getmask")])
+def test_a_font_that_opens_and_cannot_draw_counts_as_no_font(tmp_path, monkeypatch, error, at):
+    own_font(tmp_path, "Odd.ttf")
+    real = D.ImageFont.truetype
+    monkeypatch.setattr(D.ImageFont, "truetype", lambda path, *a, **k: FailsAtALetter(path, error, at) if str(path).endswith("Odd.ttf") else real(path, *a, **k))
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 1], "font": "odd", "color": "#ffffff"}])
+    lay["fonts"]["odd"] = {"regular": "Odd.ttf"}
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    assert fonts.notes[0] == 'The font file "Odd.ttf" of the role "odd" is no font that can be read: the role is drawn in the pack\'s body font.'
+    assert fonts.get("odd", 30).path.endswith("EBGaramond[wght].ttf")
+    img, warnings = D.render_card(lay, {"name": "Drake"}, D.Pictures(), fonts=fonts)
+    lay["fonts"]["odd"] = {"regular": "EBGaramond[wght].ttf"}
+    assert warnings == [] and img.tobytes() == draw(lay, {"name": "Drake"})[0].tobytes()
+
+
+MONBAITI = Path("C:/Windows/Fonts/monbaiti.ttf")
+
+
+@pytest.mark.skipif(not MONBAITI.is_file(), reason="this font comes with Windows")
+def test_a_font_of_windows_that_cannot_draw(tmp_path):
+    shutil.copy(MONBAITI, tmp_path / "monbaiti.ttf")
+    lay = layout("creature-duel")
+    lay["fonts"]["title"] = {"regular": "monbaiti.ttf"}
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    assert D.render_card(lay, {"name": "Drake", "rules": "x"}, D.Pictures(samples_dir=SAMPLES), fonts=fonts)[0].size == (750, 1050)
+    assert "is no font that can be read" in fonts.notes[0]
+
+
+def test_an_error_out_of_a_font_empties_one_field_and_not_the_run(monkeypatch):
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 0.5], "font": "bad", "color": "#ffffff"},
+                {"kind": "text", "takes": "name", "box": [0, 0.5, 1, 0.5], "font": "body", "color": "#ffffff"}])
+    lay["fonts"]["bad"] = lay["fonts"]["body"]
+    whole, real = draw(lay, {"name": "Drake"})[0], D.Fonts.run_font
+
+    def run_font(self, role, *a, **k):
+        if role == "bad":
+            raise OSError("invalid reference")
+        return real(self, role, *a, **k)
+
+    monkeypatch.setattr(D.Fonts, "run_font", run_font)
+    img, warnings = draw(lay, {"name": "Drake"})
+    assert warnings == [{"field": "name", "kind": "font",
+                         "message": "its text cannot be drawn with the font of this field, so the field is left empty"}]
+    half = (0, 50, 100, 100)
+    assert img.crop(half).tobytes() == whole.crop(half).tobytes() and img.crop((0, 0, 100, 50)).getextrema()[0] == (0, 0)
+    monkeypatch.setattr(D._Card, "draw_shape", lambda self, w, h: run_font(None, "bad"))        # only words come out of a font
+    with pytest.raises(OSError):
+        draw(tiny([{"kind": "shape", "box": [0, 0, 1, 1], "fill": "#ffffff"}]))
+
+
 def test_hostile_font_names_reach_no_file(tmp_path, monkeypatch):
     own_font(tmp_path / "fonts", "Good.ttf")
     own_font(tmp_path, "x.ttf")                                         # one folder up
@@ -744,9 +810,11 @@ def test_a_picture_too_large_to_open_does_not_stop_the_run(tmp_path, monkeypatch
     folder = tmp_path / "itl_cards" / "d" / "art"
     folder.mkdir(parents=True)
     Image.new("RGB", (40, 40)).save(folder / "big.png")
-    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
     pictures = D.Pictures(folders=D.folders_of({"pictures": {"art": _part("itl_cards/d/art", "big.png")}}, str(tmp_path)))
-    warnings = draw(tiny([{**FULL, "takes": "art"}]), {"art": "big"}, pictures=pictures)[1]
+    lay = tiny([{**FULL, "takes": "art"}])
+    fonts = D.Fonts(lay, [FONT_DIR])                        # they are tried with a few letters, larger than the limit of this test
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    warnings = draw(lay, {"art": "big"}, pictures=pictures, fonts=fonts)[1]
     assert [w["message"] for w in warnings] == ['"big" in the art folder cannot be read as a picture']
 
     def broken(image):                                      # what Pillow does with some broken EXIF data
