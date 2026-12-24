@@ -134,7 +134,7 @@ injectStyle("itl-card-layout-style", `
     border-radius:5px;font:12px ${FONT};padding:2px 4px}
   .itl-card-fonts select:focus{outline:none;border-color:#e0a030}
   .itl-card-fonts select.lost,.itl-card-fonts-user{color:#e0a030}
-  .itl-card-fonts-sample{overflow:hidden;white-space:nowrap;font-size:19px;line-height:26px;color:#eee;font-synthesis:none}
+  .itl-card-fonts-sample{overflow:hidden;white-space:nowrap;font-size:17px;line-height:26px;color:#eee;font-synthesis:none}
 `);
 
 // The sample cards of a layout: those of the starter it came from. A starter's name stays in the file, so this also
