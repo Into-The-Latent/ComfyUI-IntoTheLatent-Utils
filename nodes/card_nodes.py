@@ -2,12 +2,12 @@
 #
 # The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md,
 # 2026-12-22-card-maker-2-layout-editor.md, 2026-12-22-card-maker-4-deck.md,
-# 2026-12-22-card-maker-5-picture-folders.md, 2026-12-22-card-maker-6-check-and-report.md and
-# 2026-12-22-card-maker-7-print-sheet.md. The editors themselves are web/js/card_layout.js and web/js/card_deckbuilder.js;
+# 2026-12-22-card-maker-5-picture-folders.md, 2026-12-22-card-maker-6-check-and-report.md,
+# 2026-12-22-card-maker-7-print-sheet.md and 2026-12-22-card-maker-8-frame-from-layout.md. The editors themselves are web/js/card_layout.js and web/js/card_deckbuilder.js;
 # web/js/card_composer.js shows the report of a run, web/js/card_print.js a sketch of the pages and the files of a run.
 # The file formats, the text fitting and the places on a page are in nodes/card_core.py, the drawing in nodes/card_draw.py,
-# the pages and their files in nodes/card_print.py.
-"""ITL Card Layout: a card layout, drawn on the node. ITL Card Deckbuilder: the cards of a deck, typed as a table.
+# the pages and their files in nodes/card_print.py, the panels of a frame in nodes/card_frame.py.
+"""ITL Card Layout: a card layout, drawn on the node, and its panels for a model that draws the frame. ITL Card Deckbuilder: the cards of a deck, typed as a table.
 ITL Card Composer: finished cards from a layout and card data. ITL Card Print Sheet: the cards on pages, as a PDF or as pictures."""
 import hashlib
 import itertools
@@ -29,7 +29,8 @@ from .card_core import (CUSTOM_PAPER, DEFAULT_FILE_NAME, MAKE, MARK_KINDS, MOST_
                         card_label, card_px, card_stamp, clean_name, folder_name, grid_note, marks_note, page_count, paper_size,
                         parse_colour, pictures_stamp, print_grid, print_number, read_deck, read_layout, select_cards, sheet_order,
                         slug, write_deck)
-from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, report_lines
+from .card_draw import CARDS_DIR, Pictures, folders_of, render_card, render_sketch, report_lines
+from .card_frame import frame_boxes
 from .card_print import PdfWriter, back_name, build_pages, card_kind, page_px, save_picture, save_single_cards
 
 DEFAULT_STARTER = "creature-duel"
@@ -202,7 +203,8 @@ class ITLCardLayout(io.ComfyNode):
             description="""
 Draws a card layout: fields in boxes on a live draft of the card, each fed from a column of the deck.
 Open a starter, move its boxes, add fields, and save the layout as a JSON file. Wire layout into the
-ITL Card Composer, which makes the finished cards.""",
+ITL Card Composer, which makes the finished cards. sketch and frame_boxes are for an image model that draws
+a frame whose panels sit where the layout puts the text.""",
             inputs=[
                 io.String.Input(
                     "layout_json", default=_read_file("layouts", DEFAULT_STARTER), socketless=True, advanced=True,
@@ -211,13 +213,17 @@ ITL Card Composer, which makes the finished cards.""",
             ],
             outputs=[
                 io.String.Output(display_name="layout", tooltip="The layout as JSON, for the ITL Card Composer."),
+                io.Image.Output(display_name="sketch", tooltip="The frame's panels as flat areas without text, for an edit model."),
+                io.String.Output(display_name="frame_boxes",
+                                 tooltip="The frame's panels as boxes, for import_json of the ITL Ideogram 4 Prompt Builder."),
             ],
         )
 
     @classmethod
     def execute(cls, layout_json) -> io.NodeOutput:
-        read_layout(layout_json)            # a layout that cannot be used stops the run here, with its sentence
-        return io.NodeOutput(layout_json)
+        layout = read_layout(layout_json)   # a layout that cannot be used stops the run here, with its sentence
+        sketch = torch.from_numpy(np.array(render_sketch(layout), dtype=np.float32) / 255.0)[None]
+        return io.NodeOutput(layout_json, sketch, frame_boxes(layout))      # the text as it came: the stamps of a run are made of it
 
 
 class ITLCardDeckbuilder(io.ComfyNode):

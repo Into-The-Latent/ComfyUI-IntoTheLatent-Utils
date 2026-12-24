@@ -1,7 +1,7 @@
 # Card Maker drawing — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # Draws a finished card with Pillow from a layout and a card (nodes/card_core.py reads both files and
-# fits the text). No ComfyUI import and no AI: text set in a font stays sharp, is the same on every
+# fits the text), and the flat sketch of a layout for a model that draws the frame (nodes/card_frame.py says what is in it). No ComfyUI import and no AI: text set in a font stays sharp, is the same on every
 # card and can be changed any time. The node is in nodes/card_nodes.py.
 import math
 import os
@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 from . import card_core as core
+from . import card_frame
 
 CARDS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web", "cards"))
 
@@ -683,6 +684,23 @@ def render_card(layout, card, pictures, *, dpi=None, corners="square", font_dirs
     if edge == "bleed":
         picture = _with_bleed(picture, core.bleed_px(layout, dpi))
     return picture, job.warnings
+
+
+def render_sketch(layout):
+    """The layout as flat areas, for an image model: the panels of the frame on a plain ground, without any text. RGB."""
+    def colour(text):
+        return core.parse_colour(text)[:3]
+
+    width, height = card_frame.sketch_size(layout)
+    sketch = Image.new("RGB", (width, height), colour(card_frame.SKETCH_GROUND))
+    draw = ImageDraw.Draw(sketch)
+    for panel in card_frame.frame_panels(layout):
+        x, y, w, h = panel["box"]
+        left, top, right, bottom = round(x * width), round(y * height), round((x + w) * width), round((y + h) * height)
+        if right > left and bottom > top:                               # Pillow counts the last pixel in
+            line = {"outline": colour(card_frame.SKETCH_LINE), "width": card_frame.SKETCH_LINE_PX} if panel["kind"] == "badge" else {}
+            draw.rectangle((left, top, right - 1, bottom - 1), fill=colour(card_frame.SKETCH_COLOURS[panel["kind"]]), **line)
+    return sketch
 
 
 def report_lines(cards, warnings, places=None):
