@@ -2780,6 +2780,7 @@ app.registerExtension({
         if (sz) { node.setSize(sz); requestAnimationFrame(() => node.setSize(sz)); }
         syncCanvasToDims(); commit(); rebuildStylePalette(); fitCanvas();
       }
+      node._itlLoadCaption = (cap) => loadCaption(cap);   // for ITL Card Layout: "Send boxes to the Prompt Builder"
       // Append a caption's regions to the current canvas (keeps existing boxes + caption fields).
       function insertCaptionBoxes(cap) {
         closeInlineEditor();

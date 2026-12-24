@@ -3,11 +3,13 @@
 # The ComfyUI side of the card nodes; specifications in docs/issues/2026-12-22-card-maker-1-composer.md,
 # 2026-12-22-card-maker-2-layout-editor.md, 2026-12-22-card-maker-4-deck.md,
 # 2026-12-22-card-maker-5-picture-folders.md, 2026-12-22-card-maker-6-check-and-report.md,
-# 2026-12-22-card-maker-7-print-sheet.md and 2026-12-22-card-maker-8-frame-from-layout.md. The editors themselves are web/js/card_layout.js and web/js/card_deckbuilder.js;
-# web/js/card_composer.js shows the report of a run, web/js/card_print.js a sketch of the pages and the files of a run.
+# 2026-12-22-card-maker-7-print-sheet.md and 2026-12-22-card-maker-8-frame-from-layout.md. The editors themselves are
+# web/js/card_layout.js and web/js/card_deckbuilder.js; web/js/card_composer.js shows the report of a run,
+# web/js/card_print.js a sketch of the pages and the files of a run.
 # The file formats, the text fitting and the places on a page are in nodes/card_core.py, the drawing in nodes/card_draw.py,
 # the pages and their files in nodes/card_print.py, the panels of a frame in nodes/card_frame.py.
-"""ITL Card Layout: a card layout, drawn on the node, and its panels for a model that draws the frame. ITL Card Deckbuilder: the cards of a deck, typed as a table.
+"""ITL Card Layout: a card layout, drawn on the node, and its panels for a model that draws the frame.
+ITL Card Deckbuilder: the cards of a deck, typed as a table.
 ITL Card Composer: finished cards from a layout and card data. ITL Card Print Sheet: the cards on pages, as a PDF or as pictures."""
 import hashlib
 import itertools

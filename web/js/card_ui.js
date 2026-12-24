@@ -46,7 +46,7 @@ injectStyle("itl-card-ui-style", `
   .itl-card-pop-head{font-weight:600;color:#eee;margin:8px 0 4px}
   .itl-card-pop-head:first-child{margin-top:0}
   .itl-card-pop-foot{margin-top:8px;padding-top:7px;border-top:1px solid #444}
-  .itl-card-pop-row{display:flex;gap:6px;margin-top:9px;justify-content:flex-end}
+  .itl-card-pop-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;justify-content:flex-end}
   .itl-card-pop input{width:100%;box-sizing:border-box;margin-top:7px;background:#1e1e1e;color:#e6e6e6;
     border:1px solid #4b4b4b;border-radius:5px;padding:5px 7px;font:13px ${FONT}}
   .itl-card-pop input:focus{outline:none;border-color:#e0a030}

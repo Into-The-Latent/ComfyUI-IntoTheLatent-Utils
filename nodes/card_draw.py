@@ -1,8 +1,9 @@
 # Card Maker drawing — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
 # Draws a finished card with Pillow from a layout and a card (nodes/card_core.py reads both files and
-# fits the text), and the flat sketch of a layout for a model that draws the frame (nodes/card_frame.py says what is in it). No ComfyUI import and no AI: text set in a font stays sharp, is the same on every
-# card and can be changed any time. The node is in nodes/card_nodes.py.
+# fits the text). No ComfyUI import and no AI: text set in a font stays sharp, is the same on every
+# card and can be changed any time. It also draws the flat sketch of a layout, for a model that makes
+# the frame; nodes/card_frame.py says what is in it. The node is in nodes/card_nodes.py.
 import math
 import os
 import re
