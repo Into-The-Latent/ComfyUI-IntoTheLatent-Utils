@@ -745,6 +745,15 @@
     {"count": 2, "copies": ["0", "0"], "error": "There is nothing to print: the column copies of every card says 0."},
     {"count": 1, "copies": ["0", "0"], "order": [0], "notes": ["The sheet holds 1 of 2 cards."]}
   ],
+  "frame_defaults": {
+    "words": {"plate": "a calm plain panel for text", "window": "an empty window, flat black", "badge": "a small plain badge"},
+    "card_words": "a trading card frame",
+    "ground": "#808080",
+    "colours": {"plate": "#e8e0cc", "window": "#000000", "badge": "#e8e0cc"},
+    "line": "#202020",
+    "line_px": 4,
+    "long": 1568
+  },
   "frame_boxes": [
     {"what": "a portrait card", "size": [63.5, 88.9], "field": {"kind": "text", "box": [0.085, 0.05, 0.56, 0.06]}, "kind": "plate", "box": [0.085, 0.05, 0.56, 0.06], "bbox": [50, 85, 110, 645]},
     {"what": "a landscape card", "size": [88.9, 63.5], "field": {"kind": "picture", "box": [0, 0, 1, 0.5]}, "kind": "window", "box": [0, 0, 1, 0.5], "bbox": [0, 0, 500, 1000]},
@@ -753,6 +762,7 @@
     {"what": "past the left edge and the lower one", "size": [70, 70], "field": {"kind": "list", "box": [-0.2, 0.9, 0.5, 0.5]}, "kind": "plate", "box": [0, 0.9, 0.3, 0.1], "bbox": [900, 0, 1000, 300]},
     {"what": "off the card", "size": [70, 70], "field": {"kind": "text", "box": [2, 2, 1, 1]}, "kind": null},
     {"what": "no width", "size": [70, 70], "field": {"kind": "text", "box": [0.2, 0.2, 0, 0.1]}, "kind": null},
+    {"what": "no height", "size": [70, 70], "field": {"kind": "text", "box": [0.2, 0.2, 0.1, 0]}, "kind": null},
     {"what": "a width below zero", "size": [70, 70], "field": {"kind": "text", "box": [0.5, 0.2, -0.3, 0.1]}, "kind": null},
     {"what": "a quarter turn", "size": [50, 100], "field": {"kind": "text", "rotate": 90, "box": [0.1, 0.45, 0.8, 0.1]}, "kind": "plate", "box": [0.4, 0.3, 0.2, 0.4], "bbox": [300, 400, 700, 600]},
     {"what": "upside down", "size": [50, 100], "field": {"kind": "text", "rotate": 180, "box": [0.1, 0.45, 0.8, 0.1]}, "kind": "plate", "box": [0.1, 0.45, 0.8, 0.1], "bbox": [450, 100, 550, 900]},

@@ -159,7 +159,7 @@ def test_the_layout_node_gives_sketch_and_boxes():
     out, sketch, boxes = ITLCardLayout.execute(layout_json=text).result
     assert json.loads(out)["name"] == "Creature duel"
     assert sketch.shape == (1, 1568, 1120, 3) and sketch.dtype == torch.float32 and float(sketch.min()) == 0 and float(sketch.max()) <= 1.0
-    assert [round(float(v) * 255) for v in sketch[0, 10, 10]] == [128, 128, 128]
+    assert sketch[0, 10, 10].tolist() == [torch.tensor(128 / 255, dtype=torch.float32).item()] * 3      # the ground
     assert len(json.loads(boxes)["compositional_deconstruction"]["elements"]) == 7
 
 

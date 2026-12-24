@@ -27,6 +27,18 @@ t("which fields are panels by default", () => {
     [{ kind: "text", frame: ["none"] }, "plate"], [{ kind: "text", frame: null }, "plate"]]) assert.equal(F.panelKind(field), kind, JSON.stringify(field));
 });
 
+t("the defaults are the ones of Python", () => {
+  const { words, card_words, ground, colours, line, line_px, long } = CASES.frame_defaults;
+  assert.deepEqual([F.PANEL_WORDS, F.CARD_WORDS, F.SKETCH_GROUND, F.SKETCH_COLOURS, F.SKETCH_LINE, F.SKETCH_LINE_PX, F.SKETCH_LONG],
+    [words, card_words, ground, colours, line, line_px, long]);
+});
+
+t("the name of a panel", () => {
+  for (const [field, name] of [[{ name: "n", label: "l", takes: "t" }, "n"], [{ label: "l", takes: "t" }, "l"], [{ label: "l" }, "l"], [{ takes: "t" }, "t"], [{}, "statbar"]]) {
+    assert.equal(F.framePanels(layoutOf({ kind: "statbar", box: [0, 0, 1, 1], ...field }))[0].name, name);
+  }
+});
+
 t("the panels of the other starters", () => {
   const kinds = (name) => F.framePanels(layout(name)).map((p) => p.kind);
   assert.deepEqual(new Set(kinds("oracle-deck")), new Set(["window", "plate"]));

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from nodes import card_core as C
+from nodes import card_draw as D
 from nodes import card_frame as F
 from nodes import layout_formats as LF
 
@@ -29,6 +30,27 @@ def test_which_fields_are_panels_by_default():
     assert F.panel_kind({"kind": "shape", "frame": "plate"}) == "plate" and F.panel_kind({"kind": "text", "frame": "none"}) == "none"
     assert F.panel_kind({"kind": "text", "frame": "nonsense"}) == "plate"
     assert F.panel_kind({"kind": "text", "frame": ["none"]}) == F.panel_kind({"kind": "text", "frame": None}) == "plate"
+
+
+def test_the_defaults_are_the_ones_of_the_page():
+    d = CASES["frame_defaults"]
+    assert (F.PANEL_WORDS, F.CARD_WORDS) == (d["words"], d["card_words"])
+    assert (F.SKETCH_GROUND, F.SKETCH_COLOURS, F.SKETCH_LINE) == (d["ground"], d["colours"], d["line"])
+    assert (F.SKETCH_LINE_PX, F.SKETCH_LONG) == (d["line_px"], d["long"])
+
+
+def test_the_name_of_a_panel():
+    box = {"kind": "statbar", "box": [0, 0, 1, 1]}
+    for field, name in [({"name": "n", "label": "l", "takes": "t"}, "n"), ({"label": "l", "takes": "t"}, "l"), ({"label": "l"}, "l"),
+                        ({"takes": "t"}, "t"), ({}, "statbar")]:
+        assert F.frame_panels(layout_of({**box, **field}))[0]["name"] == name
+
+
+def test_the_later_of_two_panels_is_on_top():
+    window, plate = {"kind": "picture", "box": [0.1, 0.1, 0.5, 0.5]}, {"kind": "text", "box": [0.3, 0.3, 0.5, 0.5]}
+    for fields, colour in [((window, plate), (232, 224, 204)), ((plate, window), (0, 0, 0))]:
+        lay = {**layout_of(window, (70, 70)), "fields": list(fields)}
+        assert D.render_sketch(lay).getpixel((627, 627)) == colour             # 0.4 of 1568: in both
 
 
 def test_the_panels_of_the_other_starters():
