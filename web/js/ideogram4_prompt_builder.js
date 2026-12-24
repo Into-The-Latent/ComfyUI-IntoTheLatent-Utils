@@ -2746,9 +2746,9 @@ app.registerExtension({
       // Apply a parsed layout ({obj, format}) of either format: importLayout restores the ITL sidecar (groups +
       // hierarchy, labels normalised to this node's set) when present, else parses the layout and, when it is the
       // other builder's format, converts it — the same way the Python node reads it (layout_formats.js mirrors it).
-      function applyLayout(parsed) {
+      function applyLayout(parsed, kept) {                  // kept: a scene that is applied in place of the layout's own
         const [W, H] = dims();
-        const { boxes, scene } = importLayout(parsed.obj, spec.format, W, H);
+        const { boxes, scene } = { ...importLayout(parsed.obj, spec.format, W, H), ...(kept && { scene: kept }) };
         node._boxes = boxes;
         selectOnly(node._boxes.length ? 0 : -1);
         spec.applyScene(scene, { setWidgetVal, findW });
@@ -2771,16 +2771,17 @@ app.registerExtension({
         return null;
       }
       // Apply a parsed caption to the editor and refresh everything.
-      function loadCaption(cap) {
+      function loadCaption(cap, kept) {
         closeInlineEditor();
         // Setting the multiline widgets + rebuilding the style sub-widget makes ComfyUI grow the node;
         // an import shouldn't change its size, so restore it (now and after the deferred re-arrange).
         const sz = node.size ? [node.size[0], node.size[1]] : null;
-        applyLayout(cap);
+        applyLayout(cap, kept);
         if (sz) { node.setSize(sz); requestAnimationFrame(() => node.setSize(sz)); }
         syncCanvasToDims(); commit(); rebuildStylePalette(); fitCanvas();
       }
-      node._itlLoadCaption = (cap) => loadCaption(cap);   // for ITL Card Layout: "Send boxes to the Prompt Builder"
+      node._itlScene = () => sceneFromWidgets();          // these two are for ITL Card Layout: "Send boxes to the Prompt Builder"
+      node._itlLoadCaption = (cap, kept) => loadCaption(cap, kept);
       // Append a caption's regions to the current canvas (keeps existing boxes + caption fields).
       function insertCaptionBoxes(cap) {
         closeInlineEditor();

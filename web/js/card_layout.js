@@ -464,7 +464,7 @@ class LayoutEditor {
     const builders = ofType(BUILDER_ID);
     if (!builders.length) {
       const moss = ofType(MOSS_ID).length ? " Boxes for MOSS-Image are not built yet." : "";
-      this.status.say(`There is no ITL Ideogram 4 Prompt Builder in this workflow.${moss}`, "warn");
+      this.status.say(`No ITL Ideogram 4 Prompt Builder was found beside this node. One inside a subgraph, or outside this one, is not seen.${moss}`, "warn");
       return null;
     }
     const behind = downstreamNodes({ graph, outputs: outputs.filter((o) => o.name === "frame_boxes") });
@@ -474,7 +474,10 @@ class LayoutEditor {
     return found[names.indexOf(await ask(this.send, "Which Prompt Builder gets the boxes?", [...names, "Cancel"]))] ?? null;
   }
 
-  /** Fill a Prompt Builder with the panels of the frame. Its import replaces what it holds, so boxes that are there are asked about. */
+  /**
+   * Fill a Prompt Builder with the panels of the frame. The layout owns the boxes and the description; background, style, lighting and
+   * colours are typed in the builder and stay. What is replaced there is asked about.
+   */
   async sendBoxes() {
     if (!this.layout) { this.edit(null); return; }          // says what is wrong with it
     this.status.say("");                                    // what was said of the boxes before
@@ -482,8 +485,13 @@ class LayoutEditor {
       this.status.say("This layout has no panel to send: every field is a shape, hidden, or set to 'not in the frame'.", "warn");
       return;
     }
-    const builder = await this.choosePromptBuilder(), old = builder?._boxes?.length;
-    if (!builder || (old && await ask(this.send, `Replace the ${old} box${old === 1 ? "" : "es"} of the Prompt Builder?`, ["Replace", "Cancel"]) !== "Replace")) return;
+    const builder = await this.choosePromptBuilder();
+    if (!builder) return;
+    const obj = F.frameCaption(this.layout), { high_level_description } = obj;
+    const old = builder._boxes.length, other = C.strip(textOnly(builder._itlScene().high_level_description));
+    const goes = [old && `${old} box${old === 1 ? "" : "es"}`, other && other !== high_level_description && "description"].filter(Boolean);
+    if (goes.length && await ask(this.send, `Replace the ${goes.join(" and the ")} of the Prompt Builder?`, ["Replace", "Cancel"]) !== "Replace") return;
+    const scene = { ...builder._itlScene(), high_level_description };
     const wired = [], [width, height] = F.sketchSize(this.layout);
     for (const [name, value] of [["width", width], ["height", height]]) {
       const widget = builder.widgets?.find((w) => w.name === name);
@@ -493,8 +501,8 @@ class LayoutEditor {
         widget.callback?.(value);
       }
     }
-    builder._itlLoadCaption({ obj: F.frameCaption(this.layout), format: "ideogram" });
-    keepStep();                                             // the builder's old boxes come back with ComfyUI's undo
+    builder._itlLoadCaption({ obj, format: "ideogram" }, scene);
+    keepStep();                                             // what the builder had comes back with ComfyUI's undo
     const count = F.framePanels(this.layout).length, names = wired.map(([name]) => name), isBoth = wired.length > 1;
     const byHand = wired.length ? ` The Prompt Builder's ${names.join(" and ")} come${isBoth ? "" : "s"} through a wire: set ${isBoth ? "them" : "it"} to ${wired.map(([, value]) => value).join(" x ")} there.` : "";
     this.status.say(`${count} box${count === 1 ? "" : "es"} sent to the Prompt Builder.${byHand}`, byHand ? "warn" : "ok");
