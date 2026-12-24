@@ -63,7 +63,7 @@ const SYMBOL_TABLE = "3,0";             // a TrueType font with this one and non
 export const MOST_CHARS_NAMED = 8;      // characters a sentence names; the rest is counted
 // Code points that a sentence names as U+XXXX: a reader would not see them, or they would join their neighbours.
 const UNSEEN = [[0x00, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x300, 0x36f], [0x2000, 0x200f], [0x2028, 0x202f], [0x205f, 0x206f],
-  [0x3000, 0x3000], [0xd800, 0xf8ff], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xfff0, 0xffff], [0xe0000, 0x10ffff]];
+  [0x20d0, 0x20ff], [0x3000, 0x3000], [0xd800, 0xf8ff], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xfff0, 0xffff], [0xe0000, 0x10ffff]];
 export const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
 export const BOLD_FROM = 600;           // the weight from which on the bold file of a role draws
 export const MOST_FONT_MB = 10;         // of a font file that the page stores; one that is put into the folder by hand can be larger
