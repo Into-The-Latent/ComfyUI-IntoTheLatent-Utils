@@ -669,9 +669,11 @@ with that run or when you open **Fonts…**; a file you replaced by another of t
 **A layout names its fonts, it does not hold them.** When you open a layout whose fonts are not here, a line under the file bar names them,
 with a button to add them. Until then a role without its regular file is drawn in EB Garamond, and a role without its italic or bold
 file as if it had none, in the draft and in the finished cards. The report of a run says so once. As soon as the files are there, everything is
-right again: at once when you add them here, and with the next run when you put them into the folder by hand. A letter that a font does not have
-is an empty box on the finished card, while the draft borrows it from another font: with a decorative or a symbol font, look at the finished card.
-A font that your browser reads and the run cannot is drawn in EB Garamond on the finished cards, and the report names it.
+right again: at once when you add them here, and with the next run when you put them into the folder by hand.
+
+A character that a font does not have is a box or a gap on the finished card, while the draft borrows it from another font. The card says so, in the
+draft and in the report of a run, and names the character; the Deckbuilder marks the card. Of the pack's fonts only Inter has signs such as `♥` or `★`:
+use an icon for them, or a font that has them. A font that your browser reads and the run cannot is drawn in EB Garamond on the finished cards, and the report names it.
 
 Give a font away with a layout only when its licence allows it. Fonts under the Open Font License, such as those from Google Fonts, may be
 passed on; fonts that came with Windows may not.
@@ -1071,7 +1073,7 @@ italic words are set in the italic font file of the layout, at the weight of bol
 
 A text that is too long gets smaller until it fits its box. When it does not fit at the smallest size the
 layout allows, it is cut there and the report says so. A line breaks only at a space, so `**Swift**.` and
-`{ember}{ember}:` stay together.
+`{ember}{ember}:` stay together. A tab, as it comes with text copied out of a spreadsheet, is a blank.
 
 #### The layout file
 

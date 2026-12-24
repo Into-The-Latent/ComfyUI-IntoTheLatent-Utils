@@ -120,7 +120,7 @@ Work folder: `E:\AI\ideas\trading-card-game-with-comfyui`. Read from it, write n
 | File | Responsibility | Made in |
 |---|---|---|
 | `nodes/card_core.py` | Standard library only. File formats, columns, text runs, fitting, sizes, CSV, names, picture matching, placing, the deck check, the print grid, what a font file can do; which characters of a text a font does not have (`font_chars`, `chars_lacking`, `char_name`, `lacking_sentence`) and which file of a role draws a run (`run_slot`). | 01, grows in 03, 04, 05, 11, 06, 07, 08, 10, 14 |
-| `nodes/card_draw.py` | Pillow. Fonts, drawing a card from a layout and a card, the flat sketch. | 01, grows in 03, 05, 11, 08, 10 |
+| `nodes/card_draw.py` | Pillow. Fonts, drawing a card from a layout and a card with what is wrong on it, the flat sketch. | 01, grows in 03, 05, 11, 08, 10, 14 |
 | `nodes/card_print.py` | Pillow. Pages, PDF, PNG pages, single cards with one back. | 07 |
 | `nodes/card_frame.py`, `web/js/card_frame.js` | The frame's panels and its boxes for the Prompt Builder. They use `card_core` and the pack's `layout_formats`. | 08 |
 | `nodes/card_nodes.py` | The four ComfyUI nodes. The only card file that imports ComfyUI. | 01, grows in 02, 03, 04, 05, 06, 07, 08 |
@@ -129,8 +129,8 @@ Work folder: `E:\AI\ideas\trading-card-game-with-comfyui`. Read from it, write n
 | `web/cards/samples/art|frames|icons/` | Sample pictures. | 01 |
 | `web/js/card_core.js` | Twin of `card_core.py`, plus pure helpers only the browser needs. No DOM, no ComfyUI import. | 02, grows as `card_core.py` does, and in 12 |
 | `web/js/card_support.js` | The support bar and its panel. | 01 |
-| `web/js/card_ui.js` | Browser helpers the card nodes share: elements, styles, pop-over, status line, file bar, userdata files, asset URLs, font loading. | 02 |
-| `web/js/card_draw.js` | The draft of a card in the browser (DOM). | 02 |
+| `web/js/card_ui.js` | Browser helpers the card nodes share: elements, styles, pop-over, status line, file bar, userdata files, asset URLs, font loading, which file draws a run (`runFile`) and which characters it has (`roleChars`). | 02, grows in 10, 14 |
+| `web/js/card_draw.js` | The draft of a card in the browser (DOM), and what is wrong on it. | 02, grows in 14 |
 | `web/js/card_composer.js` | The Composer's part of the page. | 01, grows in 06 |
 | `web/js/card_layout.js` | The Layout node's editor. | 02, grows in 03, 08, 10 |
 | `web/js/card_deckbuilder.js` | The Deckbuilder's editor. | 04, grows in 05, 11, 12, 06 |

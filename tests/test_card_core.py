@@ -1208,6 +1208,13 @@ def test_font_chars_of_the_pack():
     assert C.chars_lacking("\u1e9e\u0416", chars["Inter[opsz,wght].ttf"]) == []
 
 
+def test_font_chars_reads_nothing_behind_the_table():
+    cut = {what: (bytes.fromhex(data), chars) for what, data, chars in CASES["font_chars"]}
+    for what in ("form 4: a list that ends before the run does", "form 12: more groups than the table holds", "form 6: more glyphs than the table holds"):
+        data, chars = cut[what]
+        assert C.font_chars(data + b"\1" * 200) == chars, what                                      # the next table of the file
+
+
 def test_font_chars_never_raises():
     inter = (FONTS / "Inter[opsz,wght].ttf").read_bytes()
     rnd = random.Random(14)

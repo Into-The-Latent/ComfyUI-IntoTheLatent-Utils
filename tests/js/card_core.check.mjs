@@ -1711,6 +1711,10 @@ t("the axes of a font file", () => {
 t("the characters a font file has, and what a text lacks", () => {
   const bytesOf = (hex) => new Uint8Array(Buffer.from(hex, "hex"));
   for (const [what, data, chars] of CASES.font_chars) assert.deepEqual(C.fontChars(bytesOf(data)), chars, what);
+  for (const what of ["form 4: a list that ends before the run does", "form 12: more groups than the table holds", "form 6: more glyphs than the table holds"]) {
+    const [, data, chars] = CASES.font_chars.find(([name]) => name === what);
+    assert.deepEqual(C.fontChars(bytesOf(data + "01".repeat(200))), chars, `${what}, with the next table of the file behind it`);
+  }
   for (const [what, text, chars, lacking] of CASES.chars_lacking) assert.deepEqual(C.charsLacking(text, chars), lacking, what);
   const fonts = Object.fromEntries(C.PACK_FONTS.map((name) => [name, new Uint8Array(readFileSync(new URL("../../web/cards/fonts/" + name, import.meta.url)))]));
   const chars = Object.fromEntries(C.PACK_FONTS.map((name) => [name, C.fontChars(fonts[name])]));
