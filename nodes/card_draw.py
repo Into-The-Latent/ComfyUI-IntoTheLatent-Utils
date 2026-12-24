@@ -74,9 +74,11 @@ class Fonts:
         self.budget = budget
         self.notes = []             # what is wrong with the fonts of the layout, as sentences
         self._there = {}            # the name of a font file -> its path
-        for folder in self.font_dirs:
+        pack = {core.ascii_lower(name) for name in core.PACK_FONTS}
+        for i, folder in enumerate(self.font_dirs):
             for file in font_files(folder):
-                self._there.setdefault(file.name, file.path)
+                if i == 0 or core.ascii_lower(file.name) not in pack:       # the name of a pack font means that one, here and on the page
+                    self._there.setdefault(file.name, file.path)
         self._read = {}             # the name of a file -> its axes, or None when it is no font, and its size in bytes
         self._cache = {}            # (file, px, weight) -> the Pillow font; the one used last stands at the end
         self._kept = 0              # the bytes of the files behind the kept fonts

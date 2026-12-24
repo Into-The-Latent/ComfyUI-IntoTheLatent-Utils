@@ -53,6 +53,7 @@ export const PACK_FONTS = ["BebasNeue-Regular.ttf", "Cinzel[wght].ttf", "EBGaram
 export const FALLBACK_FONT = "EBGaramond[wght].ttf";            // draws a role whose own font is not there
 const FONT_HEADS = ["\0\x01\0\0", "OTTO", "true"];             // how a file with one font begins
 const MOST_FONT_TABLES = 512, MOST_FONT_AXES = 64;
+export const MOST_FONT_MB = 10;         // of a font file that the page stores; one that is put into the folder by hand can be larger
 const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
 export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -441,7 +442,8 @@ export const fontFileOk = (name) => typeof name === "string" && !cutText(name, M
 /** Every font file a layout names, each once, in the order of its roles and of FONT_SLOTS. */
 export const layoutFonts = (layout) => [...new Set(Object.values(layout.fonts).flatMap((files) => FONT_SLOTS.map((slot) => own(files, slot))).filter(Boolean))];
 
-const asciiLower = (text) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+/** A text with the letters A to Z in lower case and all others as they are: the same in Python and in every browser. */
+export const asciiLower = (text) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
 /**
  * Which files a role draws with: { regular, italic, bold, missing }. `files` is the role in the layout, `present` a list of the names
@@ -1842,6 +1844,18 @@ export function newField(kind, layout) {
   if (role && ["text", "textblock", "list"].includes(kind)) field.font = role;
   if (["text", "textblock", "list", "statbar"].includes(kind)) field.color = "#222222";
   return field;
+}
+
+// ---------- font files that are stored ----------
+/** The entry of `names` that is `name`, else the first that is it without regard to the case of the letters A to Z, else "". */
+export const sameFont = (names, name) => (names.includes(name) ? name : names.find((other) => asciiLower(other) === asciiLower(name)) ?? "");
+
+/** Why a font file of this name and size (in bytes) is not stored, as a sentence, or "". */
+export function fontRefusal(name, size) {
+  const shown = `"${quoted(name)}"`, mb = size / (1024 * 1024);
+  if (!fontFileOk(name)) return `${shown} is no font file name: it must end in .ttf or .otf and be a plain name.`;
+  if (sameFont(PACK_FONTS, name)) return `${shown} is a font of the pack. Give your file another name.`;
+  return mb > MOST_FONT_MB ? `${shown} has ${Math.ceil(mb * 10) / 10} MB; a font file can have ${MOST_FONT_MB} MB at most.` : "";
 }
 
 // ---------- font roles ----------

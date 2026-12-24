@@ -519,7 +519,8 @@ class DeckEditor {
       drawnWith: { layout: undefined, lists: "", wired: [], stamps: null },
       // What stays when the node is built anew: `look` is what all cards are judged by, as text, `drawn` holds what the drawing said of
       // a card by it, and `run` what the runs said, by the key of the layout, the pictures, the wires and the card (runKey).
-      check: { look: null, drawn: new Map(), run: new Map(), secondsPerCard: undefined } });
+      // `isOutrun` says that a font has changed since the last run began: what that one says of the cards is no longer true.
+      check: { look: null, drawn: new Map(), run: new Map(), secondsPerCard: undefined, isOutrun: false } });
     node._cardDeck = null;
     node._cardChosen = 0;
     node._cardDeckChanged = (reason) => this.changed(reason);
@@ -554,11 +555,14 @@ class DeckEditor {
     window.addEventListener("keydown", onKey, true);
     const onRelease = () => { this.isPressed = false; this.refilterSoon(); };
     for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, onRelease, true);
+    const onStart = () => { this.check.isOutrun = false; };                     // this run reads the fonts anew: its word counts
+    app.api.addEventListener("execution_start", onStart);
     const unfollow = onFontsChanged(() => this.fontsChanged());
     chainCallback(node, "onRemoved", () => {
       this.isGone = true;
       unfollow();
       app.api.removeEventListener("executed", onRun);
+      app.api.removeEventListener("execution_start", onStart);
       window.removeEventListener("keydown", onKey, true);
       for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, onRelease, true);
       clearTimeout(this.rest);
@@ -977,10 +981,12 @@ class DeckEditor {
 
   /**
    * A font file of the user came, went or was replaced: the letters of the cards are others. What the check drew and what the runs said
-   * is forgotten, as with a copy that was made again (showAgain). No card of the list is built anew: someone may be typing in one.
+   * is forgotten, as with a copy that was made again (showAgain), and a run that is under way has drawn with the old file: it has no word.
+   * No card of the list is built anew: someone may be typing in one.
    */
   fontsChanged() {
     this.check.run.clear();
+    this.check.isOutrun = true;
     this.check.look = null;
     checks.keep(this.node, this.check);
     this.readFonts();
@@ -1194,6 +1200,7 @@ class DeckEditor {
    * Composer with a layout of its own has no word here, a card may stand at another place, and a run of one card leaves the others.
    */
   takeReport(report, composer = null) {
+    if (this.check.isOutrun) return;
     const { check } = this, { run } = check, most = RUNS_KEPT * Math.max(this.cards.length, report.cards.length) + PIECE;
     for (const { stamp, warnings } of report.cards) {
       const key = C.runKey(report.layout, report.pictures, report.wired, stamp);

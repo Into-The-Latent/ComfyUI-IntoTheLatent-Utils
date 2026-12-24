@@ -92,7 +92,6 @@ export const starterDecks = shipped("decks", C.STARTER_DECKS);
 
 // ---------- fonts ----------
 const FONTS_DIR = "itl/cards/fonts";     // of the user's own ones, in ComfyUI's user folder
-const MOST_FONT_MB = 10, MB = 1024 * 1024;
 const LIST_REST = 5000;                 // ms until the page looks again for a font that a layout names and that was not there
 let ownFonts = new Map();               // the user's font files in code point order -> the size and the date of each
 let listedAt = -Infinity, listing = null, lookAgain = 0;        // when their folder was read last, the reading that is under way, and the next one
@@ -102,6 +101,7 @@ const loaded = new Map();
 let ownLoads = 0;
 let looks = new Map();                  // the files of a role in a layout -> the ones it draws with now
 let fontTurn = 0;                       // counts every change of what the roles draw with
+const notFound = new Set();             // the font files that a layout named and loadFonts did not find, until it finds them
 const followers = new Set();
 
 /** A number that is another one after every change of the fonts: what was measured before counts no more. */
@@ -127,7 +127,8 @@ function listFonts() {
     const isFirst = listedAt === -Infinity;
     try {
       const found = (await app.api.listUserDataFullInfo(FONTS_DIR)).map((f) => [f.path.replace(/\\/g, "/"), `${f.size} ${f.modified}`]);
-      const now = new Map(found.filter(([name]) => C.fontFileOk(name)).sort(([a], [b]) => C.compareText(a, b)));
+      // One with the name of a pack font is left out, as in a run: both draw with the pack's.
+      const now = new Map(found.filter(([name]) => C.fontFileOk(name) && !C.sameFont(C.PACK_FONTS, name)).sort(([a], [b]) => C.compareText(a, b)));
       const isOther = now.size !== ownFonts.size || [...now].some(([name, stamp]) => ownFonts.get(name) !== stamp);
       ownFonts = now;
       if (isOther) forgetLooks();
@@ -139,6 +140,21 @@ function listFonts() {
     }
   })();
   return listing;
+}
+
+/** Look into the folder of the user's fonts now, for one that came, went or was replaced there by hand. */
+export const lookForFonts = () => listFonts().catch((e) => console.warn("[ITL Card Maker]", e.message));
+
+/** Whether a font that a layout on this page named was not there when it was loaded last. */
+export const isFontMissing = () => notFound.size > 0;
+
+/** Try the fonts again that could not be fetched, without waiting: the server may be back. */
+export function retryFonts() {
+  const lost = [...loaded].filter(([, font]) => font.lostAt).map(([file]) => file);
+  for (const file of lost) loaded.delete(file);
+  if (!lost.length) return;
+  forgetLooks();
+  tellFollowers();
 }
 
 /** The names of the user's font files, read anew. It throws an Error with a sentence when that fails. */
@@ -194,14 +210,15 @@ export function roleSlots(files) {
  */
 export async function loadFonts(layout) {
   if (C.missingFonts(layout, presentFonts()).length) {
-    const look = () => listFonts().catch((e) => console.warn("[ITL Card Maker]", e.message)), rest = listedAt + LIST_REST - performance.now();
-    if (rest <= 0) await look();
-    else lookAgain ||= setTimeout(() => { lookAgain = 0; look(); }, rest);                     // what is new there then is told to the followers
+    const rest = listedAt + LIST_REST - performance.now();
+    if (rest <= 0) await lookForFonts();
+    else lookAgain ||= setTimeout(() => { lookAgain = 0; lookForFonts(); }, rest);                     // what is new there then is told to the followers
   }
   const roles = Object.entries(layout.fonts), present = presentFonts();
   const files = roles.flatMap(([, named]) => { const found = C.roleFiles(named, present); return C.FONT_SLOTS.map((slot) => found[slot]); });
   await Promise.all([...new Set(files)].filter(Boolean).map(loadFont));
-  const missing = roles.flatMap(([role, named]) => roleSlots(named).filter(({ lack }) => lack).map(({ slot, file, lack }) => ({ role, slot, file, lack })));
+  const slots = roles.flatMap(([role, named]) => roleSlots(named).map(({ slot, file, lack }) => ({ role, slot, file, lack }))), missing = slots.filter(({ lack }) => lack);
+  for (const { file, lack } of slots) if (lack) notFound.add(file); else notFound.delete(file);
   if (missing.some(({ slot }) => slot === "regular")) await loadFont(C.FALLBACK_FONT);
   return { missing };
 }
@@ -242,20 +259,18 @@ export const isOtherUser = () => Boolean(app.api.user) && app.api.user !== "defa
 
 /**
  * Keep a font file (a File) in the user's folder: { ok, name, error }. `mayOverwrite` is asked with the name of the file that is there
- * already, in any case of the letters: Windows takes both for one. Without its yes nothing is written, and error is "".
+ * already, else in another case of the letters: Windows takes both for one. Without its yes nothing is written, and error is "".
  */
 export async function storeFont(file, mayOverwrite = async () => true) {
-  const shown = `"${C.quoted(file.name)}"`, refused = (error) => ({ ok: false, name: file.name, error }), inLower = file.name.toLowerCase();
-  if (!C.fontFileOk(file.name)) return refused(`${shown} is no font file name: it must end in .ttf or .otf and be a plain name.`);
-  if (C.PACK_FONTS.some((name) => name.toLowerCase() === inLower)) return refused(`${shown} is a font of the pack. Give your file another name.`);
-  if (file.size > MOST_FONT_MB * MB) return refused(`${shown} has ${Math.ceil(file.size / MB * 10) / 10} MB; a font file can have ${MOST_FONT_MB} MB at most.`);
+  const shown = `"${C.quoted(file.name)}"`, refused = (error) => ({ ok: false, name: file.name, error }), refusal = C.fontRefusal(file.name, file.size);
+  if (refusal) return refused(refusal);
   try {
     const bytes = await file.arrayBuffer();
     if (!C.fontAxes(new Uint8Array(bytes))) return refused(`${shown} is no TrueType or OpenType font (collections and web fonts are not taken).`);
     await new FontFace("itl-card-try", bytes).load();
   } catch { return refused(`${shown} cannot be read as a font.`); }
   try {
-    const same = (await userFonts()).find((name) => name.toLowerCase() === inLower), name = same ?? file.name;
+    const same = C.sameFont(await userFonts(), file.name), name = same || file.name;
     if (same && !await mayOverwrite(same)) return refused("");
     await app.api.storeUserData(`${FONTS_DIR}/${name}`, file, { overwrite: true, stringify: false, throwOnError: true });
     if (loaded.has(name)) loaded.get(name).stamp = null;    // also when the new file has the size and the date of the old one

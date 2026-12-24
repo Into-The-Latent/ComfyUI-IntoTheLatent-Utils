@@ -1675,6 +1675,22 @@ t("which file a role draws with, and what its files cannot do", () => {
   assert.deepEqual(C.roleFiles(JSON.parse('{"__proto__": {"regular": "x.ttf"}}'), []).missing, []);
 });
 
+t("which font files are stored, and over which one", () => {
+  const MB = 1024 * 1024, noName = "is no font file name: it must end in .ttf or .otf and be a plain name.";
+  assert.equal(C.MOST_FONT_MB, 10);
+  assert.equal(C.fontRefusal("a.woff2", 1), `"a.woff2" ${noName}`);
+  assert.equal(C.fontRefusal("50%.ttf", 1), `"50%.ttf" ${noName}`);
+  assert.equal(C.fontRefusal("x".repeat(300) + ".ttf", 1), `"${"x".repeat(60)}..." ${noName}`);
+  for (const name of ["Cinzel[wght].ttf", "cinzel[WGHT].ttf"]) assert.equal(C.fontRefusal(name, 1), `"${name}" is a font of the pack. Give your file another name.`);
+  assert.equal(C.fontRefusal("a.ttf", 10 * MB), "");
+  assert.equal(C.fontRefusal("a.ttf", 10 * MB + 1), '"a.ttf" has 10.1 MB; a font file can have 10 MB at most.');
+  assert.equal(C.fontRefusal("a.ttf", 11 * MB), '"a.ttf" has 11 MB; a font file can have 10 MB at most.');
+  assert.equal(C.sameFont(["My.ttf", "my.ttf"], "my.ttf"), "my.ttf");               // the exact name first
+  assert.equal(C.sameFont(["My.ttf", "MY.ttf"], "my.TTF"), "My.ttf");
+  assert.equal(C.sameFont(["\u00c4.ttf"], "\u00e4.ttf"), "");                        // only A to Z have a case
+  assert.equal(C.sameFont([], "a.ttf"), "");
+});
+
 t("the axes of a font file", () => {
   for (const [what, data, axes] of CASES.font_axes) assert.deepEqual(C.fontAxes(new Uint8Array(Buffer.from(data, "hex"))), axes, what);
   const fonts = Object.fromEntries(C.PACK_FONTS.map((name) => [name, new Uint8Array(readFileSync(new URL("../../web/cards/fonts/" + name, import.meta.url)))]));

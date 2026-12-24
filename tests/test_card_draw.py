@@ -75,6 +75,15 @@ def test_an_own_font_is_found_in_the_second_folder(tmp_path):
     assert fonts.get("title", 30).path == os.path.join(FONT_DIR, "Cinzel[wght].ttf")            # the pack's folder comes first
 
 
+def test_a_file_with_the_name_of_a_pack_font_is_left_out(tmp_path):
+    own_font(tmp_path, "cinzel[wght].ttf")                              # the bytes of Bebas Neue
+    lay = layout("creature-duel")
+    for name in ("cinzel[wght].ttf", "Cinzel[wght].ttf", "CINZEL[WGHT].TTF"):
+        lay["fonts"]["title"] = {"regular": name}
+        fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+        assert fonts.get("title", 30).path == os.path.join(FONT_DIR, "Cinzel[wght].ttf") and fonts.notes == []
+
+
 def test_a_font_that_is_not_there_falls_back_and_says_so_once(tmp_path):
     lay = layout("creature-duel")
     lay["fonts"]["title"] = {"regular": "Nowhere.ttf", "italic": "Slanted.ttf", "bold": "Fat.otf"}
@@ -118,7 +127,8 @@ class FailsAtALetter:
         return 1.0
 
     def getmask(self, *_, **__):
-        raise self.error
+        if self.at == "getmask":
+            raise self.error
 
 
 @pytest.mark.parametrize("error, at", [(OSError("invalid reference"), "getlength"), (OSError("invalid reference"), "getmask"),

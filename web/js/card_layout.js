@@ -32,7 +32,7 @@ import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
 import * as F from "./card_frame.js";
 import { ask, askName, claimKey, el, fileBar, files, fontFamily, injectStyle, isAsking, isOtherUser, isTextField, loadFonts, numberField, onFontsChanged, pickFiles, popover,
-  roleSlots, starterDecks, starterLayouts, statusLine, storeFont, userFonts } from "./card_ui.js";
+  retryFonts, roleSlots, starterDecks, starterLayouts, statusLine, storeFont, userFonts } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { deckPictures } from "./card_pictures.js";
 import { deckbuildersBehind, keepStep } from "./card_deckbuilder.js";
@@ -223,7 +223,7 @@ class FontsPanel {
 
   showFiles(box, { slot, name, lack }) {
     const own = this.own.slice(0, MOST_LISTED), isPack = C.PACK_FONTS.includes(name);
-    if (name && !isPack && (lack || !own.includes(name))) own.unshift(name);                   // so opening the panel changes nothing by itself
+    if (name && !isPack && !own.includes(name)) own.unshift(name);                   // so opening the panel changes nothing by itself
     const look = JSON.stringify([own, name, lack]);
     if (box.itlLook === look) return;
     box.itlLook = look;
@@ -690,6 +690,7 @@ class LayoutEditor {
     const panel = this.fontsPanel = new FontsPanel(this);
     panel.show();
     panel.close = popover(this.fontsButton, panel.root, FONTS_WIDTH, () => { if (this.fontsPanel === panel) this.fontsPanel = null; }).close;
+    retryFonts();
     this.job(async () => panel.takeOwn(await userFonts()));
   }
 

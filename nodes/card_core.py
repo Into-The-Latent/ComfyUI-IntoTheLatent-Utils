@@ -437,6 +437,11 @@ def font_file_ok(name):
     return isinstance(name, str) and len(name) <= _MOST_FONT_NAME and _FONT_FILE.fullmatch(name) is not None
 
 
+def ascii_lower(text):
+    """A text with the letters A to Z in lower case and all others as they are: the same in Python and in every browser."""
+    return text.translate(_ASCII_LOWER)
+
+
 def layout_fonts(layout):
     """Every font file a layout names, each once, in the order of its roles and of ``FONT_SLOTS``."""
     files = (role.get(slot) for role in layout["fonts"].values() for slot in FONT_SLOTS)
@@ -457,8 +462,8 @@ def role_files(files, present):
         if not name:
             continue
         if font_file_ok(name):
-            wanted = name.translate(_ASCII_LOWER)
-            out[slot] = name if name in present else next((p for p in present if p.translate(_ASCII_LOWER) == wanted), "")
+            wanted = ascii_lower(name)
+            out[slot] = name if name in present else next((p for p in present if ascii_lower(p) == wanted), "")
         if not out[slot]:
             out["missing"].append([slot, name])
     out["regular"] = out["regular"] or FALLBACK_FONT
