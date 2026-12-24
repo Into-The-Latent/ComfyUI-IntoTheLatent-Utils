@@ -1778,4 +1778,20 @@ t("roles: set a font, add a role, remove one that is not used", () => {
   assert.deepEqual(Object.keys(C.removeRole(odd, "__proto__").layout.fonts), Object.keys(lay.fonts));
 });
 
+t("a font role named with digits only is refused, every other name keeps its place", () => {
+  // A browser puts such a name before the other roles, the run leaves it where the file has it: the first role of the
+  // two would differ, and with it the font of a cost disc. Of several the first as a text is named, as Python does.
+  const withFonts = (fonts) => C.readLayout({ ...layoutWith({}), fonts });
+  assert.equal(withFonts({ body: { regular: "a.ttf" }, 20: { regular: "a.ttf" }, 3: { regular: "a.ttf" } }).error,
+    'The font role "20" of the card layout is named with digits only. Add a letter to its name: a browser '
+    + "puts such a name before the other roles, so the draft would not match the cards.");
+  const names = CASES.role_names;
+  assert.deepEqual(Object.keys(withFonts(Object.fromEntries(names.map((name) => [name, { regular: "a.ttf" }]))).layout.fonts), names);
+  for (const name of names) assert.deepEqual(Object.keys(withFonts({ body: {}, [name]: {} }).layout.fonts), ["body", name], name);
+  // "+ Add a role" reads the layout it made and shows that sentence
+  const lay = layout("creature-duel");
+  assert.match(C.readLayout(C.addRole(lay, "7")).error, /^The font role "7" of the card layout is named with digits only\./);
+  assert.ok(C.readLayout(C.addRole(lay, "7a")).ok);
+});
+
 console.log(`\n${n} checks passed`);

@@ -1164,6 +1164,23 @@ def test_which_file_a_role_draws_with(case):
     assert C.role_files(case["files"], dict.fromkeys(case["present"])) == case["got"]
 
 
+def test_a_font_role_named_with_digits_only_is_refused_with_its_reason():
+    # A browser puts such a name before the other roles, the run leaves it where the file has it: the first role of the
+    # two would differ, and with it the font of a cost disc. Of several the first as a text is named, in both languages.
+    fonts = {"body": {"regular": "a.ttf"}, "20": {"regular": "a.ttf"}, "3": {"regular": "a.ttf"}}
+    with pytest.raises(ValueError) as e:
+        C.read_layout({**_layout_with(), "fonts": fonts})
+    assert str(e.value) == ('The font role "20" of the card layout is named with digits only. Add a letter to its name: a browser '
+                            "puts such a name before the other roles, so the draft would not match the cards.")
+
+
+def test_every_other_role_name_is_read_and_keeps_its_place():
+    names = CASES["role_names"]
+    assert list(C.read_layout({**_layout_with(), "fonts": {name: {"regular": "a.ttf"} for name in names}})["fonts"]) == names
+    for name in names:
+        assert list(C.read_layout({**_layout_with(), "fonts": {"body": {}, name: {}}})["fonts"]) == ["body", name], name
+
+
 @pytest.mark.parametrize("what, data, axes", CASES["font_axes"], ids=[what for what, *_ in CASES["font_axes"]])
 def test_the_axes_of_a_font_file(what, data, axes):
     assert C.font_axes(bytes.fromhex(data)) == axes
