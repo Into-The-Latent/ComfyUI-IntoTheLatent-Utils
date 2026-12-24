@@ -1,7 +1,7 @@
 /*
  * Part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
  *
- * Card Maker core for the browser: reading and writing layout and deck files, the columns a layout uses, decks as CSV,
+ * Card Maker core for the browser: reading and writing layout and deck files, the columns and the font files a layout uses, decks as CSV,
  * the cards a run makes, the pictures of a deck's folders and how they sit in their boxes, the check of a deck, where cards and cut marks
  * lie on a printed page, units and the file of own sizes, colours and fills, text runs, and fitting text into a box. Mirror of nodes/card_core.py, function by function (camelCase names, tuples are arrays) -
  * keep the two in sync. Where Python raises a ValueError, a reader here gives
@@ -46,6 +46,13 @@ const MOST_BOX = 4;                     // how far the numbers of a box go, up a
 export const MOST_FIELDS = 200;
 const MOST_FONT_ROLES = 50;             // of one layout
 const MOST_FONT_NAME = 200;             // characters of a font role's name and of the name of one of its files
+export const FONT_SLOTS = ["regular", "italic", "bold"];        // the files a font role can have
+export const WEIGHT_AXIS = "wght";      // the axis of a variable font that makes it bolder
+// The font files in web/cards/fonts/: a page cannot list that folder.
+export const PACK_FONTS = ["BebasNeue-Regular.ttf", "Cinzel[wght].ttf", "EBGaramond-Italic[wght].ttf", "EBGaramond[wght].ttf", "Inter[opsz,wght].ttf"];
+export const FALLBACK_FONT = "EBGaramond[wght].ttf";            // draws a role whose own font is not there
+const FONT_HEADS = ["\0\x01\0\0", "OTTO", "true"];             // how a file with one font begins
+const MOST_FONT_TABLES = 512, MOST_FONT_AXES = 64;
 const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
 export const MOST_SHOWN = 4000;         // characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -130,6 +137,8 @@ const SUBFOLDER = /^itl_cards\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}$/;
 const PIECE = /[0-9]+|[^0-9]/gu;        // of a name that is sorted
 const BRACES = /\{([^{}]*)\}/g;         // finds the icons of a long text in one pass
 const NO_ICON = /^(?:[0-9]+|X|)$/;      // what stands in braces and is drawn by code, or is nothing
+// A percent sign is none for a font: ComfyUI decodes a file name that holds one a second time, and "%41" would become an "A".
+const FONT_FILE = /^[^.\/\\:*?"<>|%\x00-\x1f][^\/\\:*?"<>|%\x00-\x1f]*\.(?:[tT][tT][fF]|[oO][tT][fF])$/;
 const TYPED = /^[ \t\u00a0]*(-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+))[ \t\u00a0]*$/;
 
 // ---------- small helpers ----------
@@ -423,6 +432,76 @@ export function cardPx(layout, dpi = null, { bleed = false } = {}) {
   const { size } = layout;
   const at = dpi || size.dpi, more = bleed ? 2 * bleedPx(layout, dpi) : 0;
   return [size.width_mm, size.height_mm].map((mm) => Math.max(1, halfUp(mm / 25.4 * at)) + more);
+}
+
+// ---------- the fonts of a layout ----------
+/** Whether a value can be the name of a font file: a plain name that ends in `.ttf` or `.otf`, no path. */
+export const fontFileOk = (name) => typeof name === "string" && !cutText(name, MOST_FONT_NAME)[1] && FONT_FILE.test(name);
+
+/** Every font file a layout names, each once, in the order of its roles and of FONT_SLOTS. */
+export const layoutFonts = (layout) => [...new Set(Object.values(layout.fonts).flatMap((files) => FONT_SLOTS.map((slot) => own(files, slot))).filter(Boolean))];
+
+const asciiLower = (text) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+/**
+ * Which files a role draws with: { regular, italic, bold, missing }. `files` is the role in the layout, `present` a list of the names
+ * that are there, the pack's first. A name is looked up as it stands, else without regard to the case of the letters A to Z; it
+ * comes back as `present` has it. One that is not there, or is no name for a font file, counts as not named: it is in `missing` as
+ * [slot, name], `italic` and `bold` are "" then, and `regular` is the pack's body font.
+ */
+export function roleFiles(files, present) {
+  const out = { regular: "", italic: "", bold: "", missing: [] };
+  for (const slot of FONT_SLOTS) {
+    const name = own(files, slot);
+    if (!name) continue;
+    if (fontFileOk(name)) {
+      const wanted = asciiLower(name);
+      out[slot] = present.includes(name) ? name : present.find((p) => asciiLower(p) === wanted) ?? "";
+    }
+    if (!out[slot]) out.missing.push([slot, name]);
+  }
+  out.regular ||= FALLBACK_FONT;
+  return out;
+}
+
+/** The font files a layout names that are not among `present`, each once. */
+export const missingFonts = (layout, present) =>
+  [...new Set(Object.values(layout.fonts).flatMap((files) => roleFiles(files, present).missing.map(([, name]) => name)))];
+
+/**
+ * The tags of the variation axes of a font file from its bytes (a Uint8Array), in the file's order: ["opsz", "wght"]. [] for a
+ * font of one weight, null for bytes that are no single TrueType or OpenType font. It never throws.
+ */
+export function fontAxes(bytes) {
+  const textAt = (at) => String.fromCharCode(...bytes.subarray(at, at + 4)), data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12 || !FONT_HEADS.includes(textAt(0))) return null;
+  const count = data.getUint16(4);
+  if (count > MOST_FONT_TABLES || 12 + 16 * count > bytes.length) return null;
+  for (let i = 0; i < count; i++) {
+    const entry = 12 + 16 * i;
+    if (textAt(entry) !== "fvar") continue;
+    const start = data.getUint32(entry + 8), length = data.getUint32(entry + 12);
+    if (length < 16 || start + 16 > bytes.length) return null;
+    const first = data.getUint16(start + 4), axes = data.getUint16(start + 8), size = data.getUint16(start + 10);
+    if (axes > MOST_FONT_AXES || size < 4 || start + first + axes * size > bytes.length) return null;
+    return Array.from({ length: axes }, (_, k) => textAt(start + first + k * size));
+  }
+  return [];
+}
+
+/**
+ * What the fonts of a role cannot do for marked words of a kind (parseRuns), as sentences for the card. `axes` has for each of
+ * FONT_SLOTS the fontAxes of the file the role draws with, or null without such a file.
+ */
+export function fontLacks(role, kind, axes) {
+  const said = [], { italic } = axes;
+  if ((kind === "italic" || kind === "both") && !italic) said.push(`the font "${role}" has no italic file, so nothing in it is drawn italic`);
+  if (kind === "both" && italic) {
+    if (!italic.includes(WEIGHT_AXIS)) said.push(`the italic file of the font "${role}" has no weight to raise, so bold italic words are drawn italic`);
+  } else if ((kind === "bold" || kind === "both") && !axes.bold && !axes.regular.includes(WEIGHT_AXIS)) {
+    said.push(`the font "${role}" has no bold file and no weight to raise, so nothing in it is drawn bold`);
+  }
+  return said;
 }
 
 // ---------- the edges of the card ----------
@@ -835,7 +914,7 @@ export function stem(name) {
 }
 
 // By code point, as Python compares texts. "<" goes by UTF-16 units, which puts an emoji before U+FFFF.
-function compareText(a, b) {
+export function compareText(a, b) {
   for (let i = 0; ;) {
     const x = a.codePointAt(i), y = b.codePointAt(i);
     if (x !== y) return (x ?? -1) - (y ?? -1);
@@ -1596,7 +1675,7 @@ export const SAMPLE_NAMES = {
   icons: ["dawn", "dusk", "ember", "grove", "tide"],
 };
 /** The font roles of a layout that starts empty. */
-export const PACK_FONTS = {
+export const FIRST_FONTS = {
   title: { regular: "Cinzel[wght].ttf" },
   body: { regular: "EBGaramond[wght].ttf", italic: "EBGaramond-Italic[wght].ttf" },
   display: { regular: "BebasNeue-Regular.ttf" },
@@ -1763,6 +1842,38 @@ export function newField(kind, layout) {
   if (role && ["text", "textblock", "list"].includes(kind)) field.font = role;
   if (["text", "textblock", "list", "statbar"].includes(kind)) field.color = "#222222";
   return field;
+}
+
+// ---------- font roles ----------
+const withFonts = (layout, fonts) => ({ ...layout, fonts });
+
+/** The layout with another file in a slot of a font role; an empty file takes the slot away. */
+export function setRoleFont(layout, role, slot, file) {
+  const files = { ...own(layout.fonts, role) };
+  if (file) files[slot] = file; else delete files[slot];
+  return withFonts(layout, { ...layout.fonts, [role]: files });
+}
+
+/**
+ * The layout with one more font role. It starts with the regular file of `body`, else of the first role, as a field without
+ * a font is drawn. One that is there stays as it is.
+ */
+export function addRole(layout, name) {
+  if (Object.hasOwn(layout.fonts, name)) return layout;
+  const { fonts } = layout, regular = own(own(fonts, "body") ?? Object.values(fonts)[0], "regular") || FALLBACK_FONT;
+  return withFonts(layout, { ...fonts, [name]: { regular } });
+}
+
+/** The font roles that fields name, each once, in the order of the fields. */
+export const rolesInUse = (layout) => [...new Set(layout.fields.map((field) => own(field, "font")).filter(Boolean))];
+
+/** Take a font role out of a layout: { ok, layout, error }. One that a field uses stays, and so does the last one: without any no text can be set. */
+export function removeRole(layout, name) {
+  const by = layout.fields.find((field) => own(field, "font") === name);
+  if (by) return { ok: false, layout, error: `The font role "${quoted(name)}" is used by the field ${quoted(by.name || by.label || by.takes || by.kind)}.` };
+  if (Object.keys(layout.fonts).length < 2) return { ok: false, layout, error: "A layout keeps one font role at least." };
+  const { [name]: _, ...fonts } = layout.fonts;
+  return { ok: true, layout: withFonts(layout, fonts), error: "" };
 }
 
 // ---------- the cards of a deck ----------

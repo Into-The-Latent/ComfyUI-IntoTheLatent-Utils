@@ -1,6 +1,6 @@
 # Card Maker core — part of ComfyUI-IntoTheLatent-Utils. GPL-3.0, like the rest of the pack.
 #
-# Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns a
+# Pure (comfy-free, Pillow-free) logic of the card nodes: reading layout and deck files, the columns and the font files a
 # layout uses, decks as CSV, the cards a run makes, the pictures of a deck's folders and how they sit in their
 # boxes, the file names of finished cards, where cards and cut marks lie on a printed page, units and the file of own
 # sizes, colours and fills, text runs, and fitting text into a box. Standard library only.
@@ -13,6 +13,8 @@ import json
 import math
 import os
 import re
+import string
+import struct
 import unicodedata
 
 LAYOUT_FORMAT = "itl-card-layout"
@@ -51,6 +53,15 @@ _MOST_BOX = 4               # how far the numbers of a box go, up and down: they
 _MOST_FIELDS = 200
 _MOST_FONT_ROLES = 50       # of one layout
 _MOST_FONT_NAME = 200       # characters of a font role's name and of the name of one of its files
+FONT_SLOTS = ("regular", "italic", "bold")     # the files a font role can have
+WEIGHT_AXIS = "wght"        # the axis of a variable font that makes it bolder
+# The font files in web/cards/fonts/: a page cannot list that folder.
+PACK_FONTS = ("BebasNeue-Regular.ttf", "Cinzel[wght].ttf", "EBGaramond-Italic[wght].ttf", "EBGaramond[wght].ttf",
+              "Inter[opsz,wght].ttf")
+FALLBACK_FONT = "EBGaramond[wght].ttf"          # draws a role whose own font is not there
+_FONT_HEADS = (b"\x00\x01\x00\x00", b"OTTO", b"true")         # how a file with one font begins
+_MOST_FONT_TABLES = 512
+_MOST_FONT_AXES = 64
 _LONG_KEYS = ("takes", "showIf", "label", "name")
 _MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
 MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -154,6 +165,10 @@ _DOTS = re.compile(r"\.{2,}")                                   # ComfyUI shows 
 _GAPS = re.compile(r"([_\- ])[_\- ]+")                          # a run of separators shrinks to its first
 _NAME_ENDS = "_- ."                                             # go from both ends of a name: Windows drops a dot there
 _DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])", re.I | re.A)       # no file on Windows can have such a name
+# A percent sign is none for a font: ComfyUI decodes a file name that holds one a second time, and "%41" would become an "A".
+_NO_FONT_NAME = r'/\\:*?"<>|%\x00-\x1f'
+_FONT_FILE = re.compile(rf"[^.{_NO_FONT_NAME}][^{_NO_FONT_NAME}]*\.(?:[tT][tT][fF]|[oO][tT][fF])")
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 _STOP = re.compile(r"(#[0-9a-fA-F]+)(?:\s+(-?\d+(?:\.\d+)?)%)?")
 
 
@@ -414,6 +429,86 @@ def card_px(layout, dpi=None, bleed=False):
     dpi = dpi or size["dpi"]
     return (max(1, half_up(size["width_mm"] / 25.4 * dpi)) + more,
             max(1, half_up(size["height_mm"] / 25.4 * dpi)) + more)
+
+
+# ---------- the fonts of a layout ----------
+def font_file_ok(name):
+    """Whether a text can be the name of a font file: a plain name that ends in ``.ttf`` or ``.otf``, no path."""
+    return isinstance(name, str) and len(name) <= _MOST_FONT_NAME and _FONT_FILE.fullmatch(name) is not None
+
+
+def layout_fonts(layout):
+    """Every font file a layout names, each once, in the order of its roles and of ``FONT_SLOTS``."""
+    files = (role.get(slot) for role in layout["fonts"].values() for slot in FONT_SLOTS)
+    return list(dict.fromkeys(file for file in files if file))
+
+
+def role_files(files, present):
+    """Which files a role draws with: ``{"regular", "italic", "bold", "missing"}``.
+
+    ``files`` is the role in the layout, ``present`` holds the names that are there, the pack's first. A name is looked up as
+    it stands, else without regard to the case of the letters A to Z; it comes back as ``present`` has it. One that is not
+    there, or is no name for a font file, counts as not named: it is in ``missing`` as ``[slot, name]``, ``italic`` and
+    ``bold`` are ``""`` then, and ``regular`` is the pack's body font.
+    """
+    out = {slot: "" for slot in FONT_SLOTS} | {"missing": []}
+    for slot in FONT_SLOTS:
+        name = files.get(slot)
+        if not name:
+            continue
+        if font_file_ok(name):
+            wanted = name.translate(_ASCII_LOWER)
+            out[slot] = name if name in present else next((p for p in present if p.translate(_ASCII_LOWER) == wanted), "")
+        if not out[slot]:
+            out["missing"].append([slot, name])
+    out["regular"] = out["regular"] or FALLBACK_FONT
+    return out
+
+
+def missing_fonts(layout, present):
+    """The font files a layout names that are not among ``present``, each once."""
+    missing = [name for files in layout["fonts"].values() for _, name in role_files(files, present)["missing"]]
+    return list(dict.fromkeys(missing))
+
+
+def font_axes(data):
+    """The tags of the variation axes of a font file from its bytes, in the file's order: ``["opsz", "wght"]``.
+
+    ``[]`` for a font of one weight, ``None`` for bytes that are no single TrueType or OpenType font. It never raises.
+    """
+    if len(data) < 12 or bytes(data[:4]) not in _FONT_HEADS:
+        return None
+    count = struct.unpack_from(">H", data, 4)[0]
+    if count > _MOST_FONT_TABLES or 12 + 16 * count > len(data):
+        return None
+    for i in range(count):
+        tag, _, start, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
+        if tag != b"fvar":
+            continue
+        if length < 16 or start + 16 > len(data):
+            return None
+        first, _, axes, size = struct.unpack_from(">HHHH", data, start + 4)
+        if axes > _MOST_FONT_AXES or size < 4 or start + first + axes * size > len(data):
+            return None
+        places = [start + first + k * size for k in range(axes)]
+        return [bytes(data[at:at + 4]).decode("latin-1") for at in places]
+    return []
+
+
+def font_lacks(role, kind, axes):
+    """What the fonts of a role cannot do for marked words of a kind (``parse_runs``), as sentences for the card.
+
+    ``axes`` has for each of ``FONT_SLOTS`` the ``font_axes`` of the file the role draws with, or ``None`` without such a file.
+    """
+    said, italic = [], axes["italic"]
+    if kind in ("italic", "both") and italic is None:
+        said.append(f'the font "{role}" has no italic file, so nothing in it is drawn italic')
+    if kind == "both" and italic is not None:
+        if WEIGHT_AXIS not in italic:
+            said.append(f'the italic file of the font "{role}" has no weight to raise, so bold italic words are drawn italic')
+    elif kind in ("bold", "both") and axes["bold"] is None and WEIGHT_AXIS not in axes["regular"]:
+        said.append(f'the font "{role}" has no bold file and no weight to raise, so nothing in it is drawn bold')
+    return said
 
 
 # ---------- the edges of the card ----------

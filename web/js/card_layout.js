@@ -135,7 +135,7 @@ const filledCard = (layout, card) => ({ ...Object.fromEntries(C.layoutColumns(la
 
 const emptyLayout = () => C.readLayout({
   format: "itl-card-layout", version: 1, name: "Untitled", size: { name: "Poker", width_mm: 63.5, height_mm: 88.9 },
-  background: "#f4efe4", fonts: C.PACK_FONTS, fields: [],
+  background: "#f4efe4", fonts: C.FIRST_FONTS, fields: [],
 }).layout;
 
 const fieldName = (f) => f.name || f.label || f.takes || KIND_LOOK[f.kind][0];
@@ -667,7 +667,7 @@ class LayoutEditor {
     this.edit(() => {
       const { layout } = this;
       if (!Object.keys(layout.fonts).length) {              // a text cannot be set without one, nor a number of a cost
-        layout.fonts = structuredClone(C.PACK_FONTS);
+        layout.fonts = structuredClone(C.FIRST_FONTS);
         loadFonts(layout).then(() => this.drawCard());
       }
       layout.fields.push(C.newField(kind, layout));

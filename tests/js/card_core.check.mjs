@@ -354,7 +354,7 @@ t("a turned card stays turned with another standard size", () => {
 
 t("the pack's fonts and samples that the page names are there", () => {
   const listing = (dir) => readdirSync(new URL("../../web/cards/" + dir, import.meta.url));
-  for (const files of Object.values(C.PACK_FONTS)) for (const f of Object.values(files)) assert.ok(listing("fonts").includes(f), f);
+  for (const files of Object.values(C.FIRST_FONTS)) for (const f of Object.values(files)) assert.ok(listing("fonts").includes(f), f);
   for (const [dir, ending] of [["art", ".jpg"], ["frames", ".jpg"], ["icons", ".png"]]) {
     assert.deepEqual(C.SAMPLE_NAMES[dir].map((n) => n + ending), listing("samples/" + dir).sort(), dir);
   }
@@ -1650,6 +1650,61 @@ t("copies, mirrored backs, pages", () => {
   assert.deepEqual(back, [g.places[2], g.places[1], g.places[0], g.places[5]]);
   assert.deepEqual(C.mirrorPlaces(turned, 5)[4], turned.places[7]);
   assert.deepEqual([C.pageCount(Array(10).fill(0), 9), C.pageCount([], 9)], [2, 0]);
+});
+
+t("the names of font files, and which ones a layout needs and lacks", () => {
+  for (const good of CASES.font_names.good) assert.ok(C.fontFileOk(good), good);
+  for (const bad of CASES.font_names.bad) assert.ok(!C.fontFileOk(bad), JSON.stringify(bad));
+  const lay = layout("creature-duel");
+  assert.deepEqual(C.layoutFonts(lay), ["Cinzel[wght].ttf", "EBGaramond[wght].ttf", "EBGaramond-Italic[wght].ttf"]);
+  assert.deepEqual(C.missingFonts(lay, ["cinzel[wght].ttf", "EBGaramond[wght].ttf"]), ["EBGaramond-Italic[wght].ttf"]);
+  assert.deepEqual(C.missingFonts(lay, C.layoutFonts(lay)), []);
+  lay.fonts.title = { regular: "Almendra.ttf", bold: "Almendra-Bold.ttf", italic: "" };
+  assert.deepEqual(C.layoutFonts(lay).slice(0, 2), ["Almendra.ttf", "Almendra-Bold.ttf"]);
+  lay.fonts.more = { regular: "Almendra.ttf" };
+  assert.deepEqual(C.missingFonts(lay, C.PACK_FONTS), ["Almendra.ttf", "Almendra-Bold.ttf"]);           // each once
+  assert.equal(C.FALLBACK_FONT, "EBGaramond[wght].ttf");
+  const there = readdirSync(new URL("../../web/cards/fonts", import.meta.url)).filter((name) => name.endsWith(".ttf"));
+  assert.deepEqual(C.PACK_FONTS, there.sort(C.compareText));
+  assert.ok(C.PACK_FONTS.includes(C.FALLBACK_FONT));
+});
+
+t("which file a role draws with, and what its files cannot do", () => {
+  for (const { what, files, present, got } of CASES.role_files) assert.deepEqual(C.roleFiles(files, present), got, what);
+  for (const [kind, regular, italic, bold, said] of CASES.font_lacks) assert.deepEqual(C.fontLacks("t", kind, { regular, italic, bold }), said, `${kind} ${said}`);
+  assert.deepEqual(C.roleFiles(JSON.parse('{"__proto__": {"regular": "x.ttf"}}'), []).missing, []);
+});
+
+t("the axes of a font file", () => {
+  for (const [what, data, axes] of CASES.font_axes) assert.deepEqual(C.fontAxes(new Uint8Array(Buffer.from(data, "hex"))), axes, what);
+  const fonts = Object.fromEntries(C.PACK_FONTS.map((name) => [name, new Uint8Array(readFileSync(new URL("../../web/cards/fonts/" + name, import.meta.url)))]));
+  assert.deepEqual(C.PACK_FONTS.map((name) => C.fontAxes(fonts[name])), [[], ["wght"], ["wght"], ["wght"], ["opsz", "wght"]]);
+  const inter = fonts["Inter[opsz,wght].ttf"];
+  for (let cut = 0; cut < 3000; cut++) assert.equal(C.fontAxes(inter.subarray(0, cut)), null);          // its axes stand behind that
+  assert.equal(C.fontAxes(inter.subarray(0, 12 + 16 * (inter[4] * 256 + inter[5]))), null);             // its table list alone
+  const next = randomNumbers(1), heads = [[0, 1, 0, 0], [..."OTTO"].map((c) => c.charCodeAt(0)), [..."true"].map((c) => c.charCodeAt(0))];
+  for (let i = 0; i < 5000; i++) C.fontAxes(new Uint8Array([...heads[next(3)], ...Array.from({ length: next(200) }, () => next(256))]));      // never an error
+  assert.equal(C.fontAxes(new Uint8Array([0, 1, 0, 0, 2, 1, ...Array(20000).fill(0)])), null);          // 513 tables
+});
+
+t("roles: set a font, add a role, remove one that is not used", () => {
+  const lay = layout("creature-duel");
+  const a = C.setRoleFont(lay, "title", "regular", "Almendra.ttf");
+  assert.equal(a.fonts.title.regular, "Almendra.ttf");
+  assert.equal(lay.fonts.title.regular, "Cinzel[wght].ttf");                       // the given layout is not changed
+  assert.ok(!("italic" in C.setRoleFont(lay, "body", "italic", "").fonts.body));
+  const b = C.addRole(lay, "number");
+  assert.deepEqual(b.fonts.number, { regular: lay.fonts.body.regular });
+  assert.deepEqual(C.addRole(lay, "title").fonts, lay.fonts);                      // a role that is there keeps its files
+  assert.equal(C.addRole({ fonts: { sans: { regular: "a.ttf" }, x: { regular: "b.ttf" } } }, "n").fonts.n.regular, "a.ttf");
+  assert.deepEqual(C.addRole({ fonts: {} }, "a").fonts, { a: { regular: C.FALLBACK_FONT } });
+  assert.deepEqual(C.rolesInUse(lay), ["title", "body"]);
+  assert.match(C.removeRole(lay, "title").error, /is used by/);
+  assert.ok(!("number" in C.removeRole(b, "number").layout.fonts));
+  assert.match(C.removeRole({ fonts: { a: {} }, fields: [] }, "a").error, /one font role at least/);
+  const odd = C.addRole(lay, "__proto__");                                         // a name like any other
+  assert.ok(Object.hasOwn(odd.fonts, "__proto__") && C.readLayout(C.writeLayout(odd)).ok);
+  assert.deepEqual(Object.keys(C.removeRole(odd, "__proto__").layout.fonts), Object.keys(lay.fonts));
 });
 
 console.log(`\n${n} checks passed`);
