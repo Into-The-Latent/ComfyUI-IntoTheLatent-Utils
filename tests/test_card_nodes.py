@@ -37,6 +37,14 @@ def test_a_starter_gives_its_sample_cards():
     assert len(report.splitlines()) == 3 and all(line.startswith("\u2713") for line in report.splitlines())
 
 
+def test_the_starter_for_a_card_back_is_in_the_list_and_gives_one_card():
+    from nodes.card_nodes import ITLCardComposer
+    starters = next(i for i in ITLCardComposer.define_schema().inputs if i.id == "starter").options
+    assert "card-back" in starters and len(starters) == 6
+    cards, _, report = run(starter="card-back")
+    assert cards.shape == (1, 1050, 750, 3) and report.splitlines() == ["\u2713 card 1"]
+
+
 def test_one_card_a_wired_picture_and_the_dpi():
     red = torch.zeros((1, 64, 64, 3))
     red[..., 0] = 1.0

@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 CARDS = Path(__file__).resolve().parent.parent / "web" / "cards"
-STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle"]
+STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle", "card-back"]
 SAMPLE_DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-                "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
+                "party-quiz": "pub-quiz", "monster-battle": "wild-drakes", "card-back": "card-back"}
 
 
 def test_the_shipped_files_are_there():
@@ -18,7 +18,7 @@ def test_the_shipped_files_are_there():
         lay = json.loads((CARDS / "layouts" / f"{layout}.json").read_text(encoding="utf-8"))
         dk = json.loads((CARDS / "decks" / f"{deck}.json").read_text(encoding="utf-8"))
         assert lay["format"] == "itl-card-layout" and dk["format"] == "itl-card-deck" and dk["layout"] == layout
-        assert "pictures" not in dk and len(dk["cards"]) >= 2
+        assert "pictures" not in dk and len(dk["cards"]) >= (1 if layout == "card-back" else 2)      # one back for all cards
         for role, files in lay["fonts"].items():
             for file in files.values():
                 assert (CARDS / "fonts" / file).is_file(), (layout, role, file)

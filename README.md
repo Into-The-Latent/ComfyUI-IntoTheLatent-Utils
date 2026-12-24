@@ -546,7 +546,7 @@ Composer, which makes them.
 
 ![The layout editor](assets/CardMaker-layout.jpg)
 
-Start with **Open ▾** and one of the five starters, or with **New** for an empty card. Pick a kind and press
+Start with **Open ▾** and one of the six starters, five for the fronts of cards and one for a card back, or with **New** for an empty card. Pick a kind and press
 **+ Add** for a new field; it lands in the middle of the card and takes a new column. There are seven kinds:
 
 | Kind | Shows | What you set for it |
@@ -839,7 +839,7 @@ it stays a text or a picture of the card like any other, and the picture of `<co
 #### Your decks are files
 
 The bar on top works like the one of the layout. **Save** and **Save as…** keep a deck as a JSON file in
-`ComfyUI/user/default/itl/cards/decks/`, **Open ▾** lists the five sample decks and your own, and a workflow carries its
+`ComfyUI/user/default/itl/cards/decks/`, **Open ▾** lists the six sample decks (one is the single card of the card back) and your own, and a workflow carries its
 own copy of the deck. A deck file is a list of cards with a name, and every value in it is a text:
 
 ```json
@@ -906,7 +906,7 @@ node shows them when they are done, and saves each one [under its own name](#sav
 Under the pictures (in ComfyUI's new node design: over them) stands the report of the last run: a green line for every finished card
 with its file, a yellow one with what is wrong with it. A click on a line chooses that card in the ITL Card Deckbuilder wired into `deck`.
 
-![The five starter layouts](assets/CardMaker-starters.jpg)
+![Five of the six starter layouts](assets/CardMaker-starters.jpg)
 
 | Starter | Size | For |
 |---|---|---|
@@ -915,12 +915,13 @@ with its file, a yellow one with what is wrong with it. A click on a line choose
 | `stat-battle` | Poker, 63.5 x 88.9 mm | comparing stats, drawn as bars |
 | `party-quiz` | Poker turned, 88.9 x 63.5 mm | a question, and the answer upside down |
 | `monster-battle` | Poker, 63.5 x 88.9 mm | monsters with a life total and a list of attacks |
+| `card-back` | Poker, 63.5 x 88.9 mm | the back of the cards: two gold borders and one line, the column `game` |
 
 #### Inputs and outputs
 
 | Input | What it does |
 |---|---|
-| `starter` | One of the five starter layouts. Used while nothing is wired into `layout`. |
+| `starter` | One of the six starter layouts, five for fronts and `card-back` for a back. Used while nothing is wired into `layout`. |
 | `layout` (optional) | A layout from the ITL Card Layout node, or any layout as JSON text. Wins over `starter`. |
 | `deck` | From the ITL Card Deckbuilder, or typed as JSON: one card, a list of cards, or a deck file. Empty: the sample deck of the starter. |
 | `art` (optional) | A picture for the column `art`. One picture goes to every card, a batch of as many pictures as cards goes card by card. |

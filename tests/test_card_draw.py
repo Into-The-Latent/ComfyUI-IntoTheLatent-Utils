@@ -65,7 +65,7 @@ import json
 
 SAMPLES = os.path.join(D.CARDS_DIR, "samples")
 DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
-         "party-quiz": "pub-quiz", "monster-battle": "wild-drakes"}
+         "party-quiz": "pub-quiz", "monster-battle": "wild-drakes", "card-back": "card-back"}
 
 
 def tiny(fields, **size):
