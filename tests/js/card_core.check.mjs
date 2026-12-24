@@ -1708,6 +1708,56 @@ t("the axes of a font file", () => {
   assert.equal(C.fontAxes(new Uint8Array([0, 1, 0, 0, 2, 1, ...Array(20000).fill(0)])), null);          // 513 tables
 });
 
+t("the characters a font file has, and what a text lacks", () => {
+  const bytesOf = (hex) => new Uint8Array(Buffer.from(hex, "hex"));
+  for (const [what, data, chars] of CASES.font_chars) assert.deepEqual(C.fontChars(bytesOf(data)), chars, what);
+  for (const what of ["form 4: a list that ends before the run does", "form 12: more groups than the table holds", "form 6: more glyphs than the table holds"]) {
+    const [, data, chars] = CASES.font_chars.find(([name]) => name === what);
+    assert.deepEqual(C.fontChars(bytesOf(data + "01".repeat(200))), chars, `${what}, with the next table of the file behind it`);
+  }
+  for (const [what, text, chars, lacking] of CASES.chars_lacking) assert.deepEqual(C.charsLacking(text, chars), lacking, what);
+  const fonts = Object.fromEntries(C.PACK_FONTS.map((name) => [name, new Uint8Array(readFileSync(new URL("../../web/cards/fonts/" + name, import.meta.url)))]));
+  const chars = Object.fromEntries(C.PACK_FONTS.map((name) => [name, C.fontChars(fonts[name])]));
+  assert.deepEqual(C.PACK_FONTS.map((name) => [chars[name].length, chars[name].reduce((sum, [a, b]) => sum + b - a + 1, 0)]),
+    [[72, 461], [52, 367], [200, 1972], [199, 2091], [206, 2849]]);
+  for (const [name, r] of Object.entries(chars)) {
+    assert.ok(r.every(([a, b], i) => a <= b && (i === 0 || r[i - 1][1] + 1 < a)), name);
+    assert.deepEqual(C.charsLacking("Gr\u00f6\u00dfe \u00e4\u00f6\u00fc \u00c4\u00d6\u00dc \u00df \u20ac \u2014 \u00b7 \u00d7 \u00bd 0189 AZ az", r), [], name);
+    if (!name.startsWith("Inter")) assert.deepEqual(C.charsLacking("\u2665\u2605\u2713\ufe0f", r), ["\u2665", "\u2605", "\u2713", "\ufe0f"], name);
+  }
+  assert.deepEqual(C.charsLacking("\u1e9e\u0416", chars["Cinzel[wght].ttf"]), ["\u1e9e", "\u0416"]);
+  assert.deepEqual(C.charsLacking("\u1e9e\u0416", chars["Inter[opsz,wght].ttf"]), []);
+});
+
+t("a broken table of characters is no error, and a good one is read quickly", () => {
+  const inter = new Uint8Array(readFileSync(new URL("../../web/cards/fonts/Inter[opsz,wght].ttf", import.meta.url)));
+  const next = randomNumbers(14), heads = [[0, 1, 0, 0], [..."OTTO"].map((c) => c.charCodeAt(0)), [..."true"].map((c) => c.charCodeAt(0))];
+  for (let i = 0; i < 400; i++) C.fontChars(inter.subarray(0, next(inter.length)));
+  for (let i = 0; i < 4000; i++) C.fontChars(new Uint8Array([...heads[next(3)], ...Array.from({ length: next(300) }, () => next(256))]));
+  const data = new DataView(inter.buffer, inter.byteOffset), count = data.getUint16(4);
+  const entry = Array.from({ length: count }, (_, i) => 12 + 16 * i).find((at) => String.fromCharCode(...inter.subarray(at, at + 4)) === "cmap");
+  const at = data.getUint32(entry + 8), length = data.getUint32(entry + 12), alone = new Uint8Array(28 + length);      // a font of this one table
+  alone.set([0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, ...inter.subarray(entry, entry + 4), 0, 0, 0, 0, 0, 0, 0, 28, ...inter.subarray(entry + 12, entry + 16)]);
+  alone.set(inter.subarray(at, at + length), 28);
+  assert.deepEqual(C.fontChars(alone), C.fontChars(inter));
+  for (let i = 0; i < 3000; i++) {                                                 // the table with 1 to 6 bytes changed
+    const table = alone.slice();
+    for (let k = next(6); k >= 0; k--) table[28 + next(length)] = [0, 1, 255, next(256)][next(4)];
+    const got = C.fontChars(table);
+    assert.ok(got === null || got.every(([a, b]) => 0 <= a && a <= b && b <= 0x10ffff));
+  }
+  const start = performance.now();
+  for (let i = 0; i < 50; i++) C.fontChars(inter);
+  assert.ok(performance.now() - start < 1000);
+});
+
+t("how a missing character is named and said, and which file draws a run", () => {
+  assert.equal(C.MOST_CHARS_NAMED, 8);
+  for (const [char, name] of CASES.char_names) assert.equal(C.charName(char), name);
+  for (const [role, slot, lacking, sentence] of CASES.lacking_sentences) assert.equal(C.lackingSentence(role, slot, lacking), sentence);
+  for (const [kind, weight, hasItalic, hasBold, slot] of CASES.run_slot) assert.equal(C.runSlot(kind, weight, hasItalic, hasBold), slot, `${kind} ${weight} ${hasItalic} ${hasBold}`);
+});
+
 t("roles: set a font, add a role, remove one that is not used", () => {
   const lay = layout("creature-duel");
   const a = C.setRoleFont(lay, "title", "regular", "Almendra.ttf");

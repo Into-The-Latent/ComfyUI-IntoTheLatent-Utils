@@ -1,7 +1,9 @@
 # tests/test_card_draw.py
 import json
 import os
+import random
 import shutil
+import string
 import struct
 from pathlib import Path
 
@@ -1051,3 +1053,232 @@ def test_a_sketch_of_odd_boxes():
     assert img.getpixel((0, 0)) == img.getpixel((559, 783)) == (232, 224, 204)
     assert img.getpixel((560, 784)) == img.getpixel((784, 400)) == img.getpixel((500, 1500)) == (128, 128, 128)
     assert img.getpixel((897, 1255)) == (32, 32, 32)                  # 2 px wide: only its line has room
+
+
+# ---------- characters a font does not have ----------
+HEART = 'the font "body" has no "\u2665", so the card shows a box or a gap in its place'
+WINGDINGS = Path("C:/Windows/Fonts/wingding.ttf")
+needs_wingdings = pytest.mark.skipif(not WINGDINGS.is_file(), reason="this font comes with Windows")
+
+
+def rules_block(font="body", **more):
+    return {"kind": "textblock", "takes": "rules", "box": [0, 0, 1, 1], "font": font, "color": "#ffffff", **more}
+
+
+def messages(found):
+    return [w["message"] for w in found[1]]
+
+
+@pytest.mark.parametrize("name", C.PACK_FONTS)
+def test_what_the_reading_says_is_what_pillow_draws(name):
+    path = os.path.join(FONT_DIR, name)
+    chars, font = C.font_chars(Path(path).read_bytes()), D.ImageFont.truetype(path, 24)
+
+    def look(char):
+        mask = font.getmask(char)
+        return mask.size, bytes(mask), font.getlength(char)
+
+    not_there = look(chr(0x10FFFD))
+    codes = sorted({code for first, last in chars for code in (first, last, (first + last) // 2)})
+    codes += [code for first, last in chars for code in range(first, last + 1) if code not in codes][:max(0, 150 - len(codes))]
+    others = "\u2665\u2605\u2713\u6f22\ufe0f\U0001f525\t"
+    seen = 0
+    for char in [chr(code) for code in random.Random(14).sample(codes, 150)] + list(others):
+        drawn = look(char)
+        if not any(drawn[1]) and not any(not_there[1]):
+            continue                                                    # two empty masks cannot be told apart
+        assert (drawn != not_there) == (C.chars_lacking(char, chars) == []), (name, hex(ord(char)))
+        seen += 1
+    assert seen > 100
+
+
+def test_a_character_the_font_lacks_is_said_once_and_the_card_is_made():
+    img, warnings = draw(tiny([rules_block()]), {"rules": "A heart \u2665 and \u2665 again, **bold \u2665**."})
+    assert warnings == [{"field": "rules", "kind": "font", "message": HEART}]
+    assert len(img.getcolors(10000)) > 1
+
+
+def test_italic_words_name_the_italic_file(tmp_path):
+    own_font(tmp_path, "Slanted.ttf", of="Cinzel[wght].ttf")
+    lay = tiny([rules_block("mine")])
+    lay["fonts"]["mine"] = {"regular": "Inter[opsz,wght].ttf", "italic": "Slanted.ttf"}
+    dirs = [FONT_DIR, str(tmp_path)]
+    said = ['the italic file of the font "mine" has no "\u1e9e", so the card shows a box or a gap in its place']
+    assert messages(draw(lay, {"rules": "\u1e9e plain and *\u1e9e slanted*"}, font_dirs=dirs)) == said
+    assert messages(draw(lay, {"rules": "\u1e9e plain and ***\u1e9e both***"}, font_dirs=dirs)) == said
+    assert messages(draw(lay, {"rules": "\u1e9e plain and *slanted*"}, font_dirs=dirs)) == []
+
+
+def test_a_bold_file_is_named_and_a_heavy_field_too(tmp_path):
+    own_font(tmp_path, "Heavy.ttf", of="Cinzel[wght].ttf")
+    said = ['the bold file of the font "mine" has no "\u0416", so the card shows a box or a gap in its place']
+    for text, weight, found in (("**\u0416**", None, said), ("\u0416", 700, said), ("\u0416", 600, said), ("\u0416", 400, []), ("\u0416", 599, [])):
+        lay = tiny([rules_block("mine", weight=weight)])
+        lay["fonts"]["mine"] = {"regular": "Inter[opsz,wght].ttf", "bold": "Heavy.ttf"}
+        assert messages(draw(lay, {"rules": text}, font_dirs=[FONT_DIR, str(tmp_path)])) == found, (text, weight)
+
+
+@pytest.mark.parametrize("field, value", [
+    ({"kind": "text", "weight": 700}, "\u0416"),
+    ({"kind": "statbar", "label": "\u0416"}, "50"),                      # a label is set at weight 700 ...
+    ({"kind": "list"}, "x|\u0416|y"),                                    # ... and so is the second column of a list
+], ids=["text", "statbar", "list"])
+def test_the_weight_of_a_line_reaches_the_check(tmp_path, field, value):
+    own_font(tmp_path, "Heavy.ttf", of="Cinzel[wght].ttf")
+    lay = tiny([{"takes": "value", "box": [0, 0, 1, 1], "font": "mine", **field}])
+    lay["fonts"]["mine"] = {"regular": "Inter[opsz,wght].ttf", "bold": "Heavy.ttf"}
+    assert [m for m in messages(draw(lay, {"value": value}, font_dirs=[FONT_DIR, str(tmp_path)])) if "has no" in m] == [
+        'the bold file of the font "mine" has no "\u0416", so the card shows a box or a gap in its place']
+
+
+@needs_wingdings
+def test_a_symbol_font_names_what_it_cannot_draw(tmp_path):
+    shutil.copy(WINGDINGS, tmp_path / "Signs.ttf")
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "font": "signs", "color": "#ffffff"}])
+    lay["fonts"]["signs"] = {"regular": "Signs.ttf"}
+    img, warnings = draw(lay, {"name": "Cinderwing Drake"}, font_dirs=[FONT_DIR, str(tmp_path)])
+    assert warnings == [{"field": "name", "kind": "font", "message":
+                         'the font "signs" has no "C", "i", "n", "d", "e", "r", "w", "g" and 4 more, so the card shows a box or a gap in their place'}]
+    assert img.size == (100, 100)
+
+
+def test_a_font_with_only_a_table_for_symbols_draws_no_text(tmp_path):
+    # Made from a pack font by naming all its tables of characters as ones for symbols. An OpenType font (.otf) with only such a
+    # table draws text by the names of its glyphs; it cannot be made from the bytes of a TrueType font, so it is in the shared cases alone.
+    data = bytearray(Path(FONT_DIR, "BebasNeue-Regular.ttf").read_bytes())
+    at, _ = C._font_table(data, b"cmap")
+    for i in range(struct.unpack_from(">H", data, at + 2)[0]):
+        struct.pack_into(">HH", data, at + 4 + 8 * i, 3, 0)             # platform and encoding of the record
+    (tmp_path / "Signs.ttf").write_bytes(data)
+    assert C.font_chars(bytes(data)) == []
+    font = D.ImageFont.truetype(str(tmp_path / "Signs.ttf"), 24)
+
+    def look(char):
+        mask = font.getmask(char)
+        return mask.size, bytes(mask), font.getlength(char)
+
+    assert {look(char) for char in string.ascii_uppercase} == {look(chr(0x10FFFD))}
+    lay = tiny([rules_block("signs")])
+    lay["fonts"]["signs"] = {"regular": "Signs.ttf"}
+    assert messages(draw(lay, {"rules": "Ember"}, font_dirs=[FONT_DIR, str(tmp_path)])) == [
+        'the font "signs" has no "E", "m", "b", "e", "r", so the card shows a box or a gap in their place']
+
+
+def test_several_fields_and_files_each_say_their_own():
+    lay = tiny([{"kind": "text", "takes": "name", "box": [0, 0, 1, 0.3], "font": "title"}, {**rules_block(), "box": [0, 0.3, 1, 0.7]}])
+    lay["fonts"]["title"] = {"regular": "Cinzel[wght].ttf"}
+    assert draw(lay, {"name": "x \u2665", "rules": "\u2665"})[1] == [
+        {"field": "name", "kind": "font", "message": HEART.replace("body", "title")}, {"field": "rules", "kind": "font", "message": HEART}]
+    both = 'the font "body" has no {}, so the card shows a box or a gap in their place'
+    assert messages(draw(lay, {"rules": "a \u2665 b \u2605 c \u2665"})) == [both.format('"\u2665", "\u2605"')]
+    assert messages(draw(lay, {"rules": "a \u2605\n\nb \u2665"})) == [both.format('"\u2605", "\u2665"')]
+    # One sentence per file, in the order in which the words use them, behind what the role cannot do for marked words
+    assert messages(draw(lay, {"rules": "*\u2605* \u2665 *\u2665*"})) == [
+        'the italic file of the font "body" has no "\u2605", "\u2665", so the card shows a box or a gap in their place', HEART]
+    lay["fields"][1]["font"] = "title"
+    assert messages(draw(lay, {"rules": "\u2665 *x*"})) == ['the font "title" has no italic file, so nothing in it is drawn italic', HEART.replace("body", "title")]
+
+
+def test_what_is_not_drawn_is_not_named():
+    lay = tiny([rules_block()])
+    assert messages(draw(lay, {"rules": "a {\u2665} b"})) == ['no icon named "\u2665"']
+    assert not [m for m in messages(draw(lay, {"rules": "word " * 1000 + "\u2665"})) if "has no" in m]
+    lay["fields"][0]["showIf"] = "name"
+    assert messages(draw(lay, {"rules": "\u2665"})) == [] and messages(draw(lay, {"rules": "\u2665", "name": "x"})) == [HEART]
+
+
+def test_an_emoji_names_the_unseen_character_it_brings():
+    lay = tiny([rules_block()])
+    lay["fonts"]["body"] = {"regular": "Cinzel[wght].ttf"}
+    said = 'the font "body" has no "\u2764", U+FE0F, U+200D, "\U0001f525", so the card shows a box or a gap in their place'
+    assert messages(draw(lay, {"rules": "\u2764\ufe0f\u200d\U0001f525"})) == [said]
+
+
+@needs_wingdings
+def test_the_number_of_a_cost_is_text_too(tmp_path):
+    shutil.copy(WINGDINGS, tmp_path / "Signs.ttf")
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 0.3], "name": "cost"}])
+    lay["fonts"] = {"signs": {"regular": "Signs.ttf"}, **lay["fonts"]}
+    found = draw(lay, {"cost": "{3}{ember}"}, font_dirs=[FONT_DIR, str(tmp_path)])
+    assert found[1] == [{"field": "cost", "kind": "font", "message": 'the font "signs" has no "3", so the card shows a box or a gap in its place'}]
+
+
+def test_the_number_of_a_cost_is_drawn_by_the_bold_file(tmp_path):
+    shutil.copy(Path(FONT_DIR, "Cinzel[wght].ttf"), tmp_path / "Heavy.ttf")
+    lay = tiny([{"kind": "icons", "takes": "cost", "box": [0, 0, 1, 0.3]}])
+    lay["fonts"]["body"]["bold"] = "Heavy.ttf"
+    asked, real = [], D.Fonts.lacking
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(D.Fonts, "lacking", lambda self, *a: (asked.append(a), real(self, *a))[1])
+        draw(lay, {"cost": "{3}"}, font_dirs=[FONT_DIR, str(tmp_path)])
+    assert asked == [("body", "text", "3", 800)]
+    assert D.Fonts(lay, [FONT_DIR, str(tmp_path)]).run_file("body", "text", 800) == ("bold", "Heavy.ttf")
+
+
+def test_a_tab_is_a_blank():
+    lay = tiny([rules_block()])
+    plain, tab = draw(lay, {"rules": "one two **three four**"}), draw(lay, {"rules": "one\ttwo **three\tfour**"})
+    assert tab[1] == plain[1] == [] and tab[0].tobytes() == plain[0].tobytes()
+    lay = tiny([{"kind": "list", "takes": "rules", "box": [0, 0, 1, 1], "color": "#ffffff"}])
+    plain, tab = draw(lay, {"rules": "one two|3|4"}), draw(lay, {"rules": "one\ttwo|3|4"})
+    assert tab[1] == plain[1] and tab[0].tobytes() == plain[0].tobytes()
+
+
+@pytest.mark.parametrize("regular", ["Plain.ttf", "Gone.ttf"])
+@pytest.mark.parametrize("italic", ["Slanted.ttf", ""])
+@pytest.mark.parametrize("bold", ["Heavy.ttf", ""])
+def test_the_slot_named_is_the_file_opened(tmp_path, regular, italic, bold):
+    for name in ("Plain.ttf", "Slanted.ttf", "Heavy.ttf"):
+        own_font(tmp_path, name)
+    lay = tiny([])
+    lay["fonts"]["mine"] = {"regular": regular, "italic": italic, "bold": bold}
+    fonts = D.Fonts(lay, [FONT_DIR, str(tmp_path)])
+    files = {"regular": regular if regular == "Plain.ttf" else C.FALLBACK_FONT, "italic": italic, "bold": bold}
+    for kind in ("text", "bold", "italic", "both"):
+        for weight in (None, 400, 599, 600, 800):
+            slot, name = fonts.run_file("mine", kind, weight)
+            assert name == files[slot] == os.path.basename(fonts.run_font("mine", kind, 20, weight).path), (kind, weight)
+            assert slot == C.run_slot(kind, weight, bool(italic), bool(bold))
+
+
+def test_a_role_without_its_file_is_judged_by_the_font_that_draws_it():
+    lay = tiny([rules_block("mine")])
+    lay["fonts"]["mine"] = {"regular": "Gone.ttf"}
+    said = [w["message"] for w in draw(lay, {"rules": "\u0416 \u2665"})[1] if w["field"]]
+    assert said == [HEART.replace("body", "mine")]                      # the pack's body font has the first of the two
+
+
+def test_a_table_that_cannot_be_read_says_nothing(monkeypatch):
+    lay, card = tiny([rules_block()]), {"rules": "A heart \u2665"}
+    before = draw(lay, card)
+    monkeypatch.setattr(C, "font_chars", lambda data: None)
+    after = draw(lay, card)
+    assert messages(before) == [HEART] and after[1] == [] and after[0].tobytes() == before[0].tobytes()
+
+
+def test_the_characters_of_a_file_are_read_once(monkeypatch):
+    lay, read, real = tiny([rules_block()]), [], C.font_chars
+    monkeypatch.setattr(C, "font_chars", lambda data: (read.append(len(data)), real(data))[1])
+    fonts = D.Fonts(lay, [FONT_DIR])
+    for i in range(40):
+        assert messages(draw(lay, {"rules": f"card {i} \u2665 **\u2665** *x*"}, fonts=fonts)) == [HEART]
+    assert sorted(read) == sorted(os.path.getsize(os.path.join(FONT_DIR, name)) for name in lay["fonts"]["body"].values())
+
+
+def test_what_a_field_lacks_is_said_whatever_becomes_of_it(monkeypatch):
+    lay = tiny([{**rules_block(), "box": [2, 0, 1, 1]}, {**rules_block(), "takes": "name"}])
+    assert messages(draw(lay, {"rules": "\u2665", "name": "x"})) == [HEART, '"rules" lies outside the card']           # and only in its own field
+
+    def text(self, *a, **k):
+        raise OSError("invalid reference")
+
+    monkeypatch.setattr(D.ImageDraw.ImageDraw, "text", text)
+    assert messages(draw(tiny([rules_block()]), {"rules": "\u2665"})) == ['"rules" cannot be drawn with its font, so the field is left empty', HEART]
+
+
+@pytest.mark.parametrize("name", list(DECKS))
+def test_no_starter_warns_of_a_character(name):
+    lay = layout(name)
+    fonts = D.Fonts(lay, [FONT_DIR])
+    for card in C.read_deck(Path(D.CARDS_DIR, "decks", f"{DECKS[name]}.json").read_text(encoding="utf-8"))["cards"]:
+        assert not [m for m in messages(draw(lay, card, dpi=100, fonts=fonts)) if 'has no "' in m or "has no U+" in m]

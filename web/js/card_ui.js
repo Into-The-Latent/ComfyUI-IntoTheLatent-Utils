@@ -95,8 +95,8 @@ const FONTS_DIR = "itl/cards/fonts";     // of the user's own ones, in ComfyUI's
 const LIST_REST = 5000;                 // ms until the page looks again for a font that a layout names and that was not there
 let ownFonts = new Map();               // the user's font files in code point order -> the size and the date of each
 let listedAt = -Infinity, listing = null, lookAgain = 0;        // when their folder was read last, the reading that is under way, and the next one
-// Font file -> { stamp, family, axes, face, ready, lostAt }. axes are its fontAxes, null for a file that cannot be used, undefined
-// until that is known. A file that was replaced is loaded under another family, so nothing measured with the old one counts for it.
+// Font file -> { stamp, family, axes, chars, face, ready, lostAt }. axes are its fontAxes, null for a file that cannot be used, and
+// chars its fontChars, null when they are not known; both are undefined until the file is loaded. A file that was replaced is loaded under another family, so nothing measured with the old one counts for it.
 const loaded = new Map();
 let ownLoads = 0;
 let looks = new Map();                  // the files of a role in a layout -> the ones it draws with now
@@ -176,15 +176,16 @@ function loadFont(file) {
   const font = { stamp, family: `itl-card-${isPack ? file.replace(/\.[^.]*$/, "") : `own-${++ownLoads}`}`, axes: undefined };
   loaded.set(file, font);
   font.ready = (async () => {
-    let axes = null;
+    let axes = null, chars = null;
     try {
-      const bytes = await fontBytes(file, isPack).catch((e) => { font.lostAt = performance.now(); throw e; });
-      axes = C.fontAxes(new Uint8Array(bytes));
+      const bytes = await fontBytes(file, isPack).catch((e) => { font.lostAt = performance.now(); throw e; }), data = new Uint8Array(bytes);
+      axes = C.fontAxes(data);
+      chars = C.fontChars(data);
       // One family per file, for every weight: a variable font then gets the weight that is asked for.
       if (axes) font.face = await new FontFace(font.family, bytes, { weight: "1 1000" }).load();
-    } catch { axes = null; }
+    } catch { axes = chars = null; }
     if (loaded.get(file) !== font) return;                  // replaced again meanwhile
-    font.axes = axes;
+    Object.assign(font, { axes, chars });
     if (known?.face) document.fonts.delete(known.face);
     if (font.face) document.fonts.add(font.face);
     forgetLooks();
@@ -236,11 +237,18 @@ function lookOf(layout, role) {
   return looks.get(key);
 }
 
-/** The CSS font family of a role. Without an italic or bold file it is the one of the regular file. */
-export function fontFamily(layout, role, italic = false, weight = 400) {
-  const look = lookOf(layout, role), font = look && loaded.get(look[italic ? "italic" : weight >= 600 ? "bold" : "regular"] || look.regular);
-  return font ? `"${font.family}", serif` : "serif";
+/**
+ * What draws a run of a role (its kind as parseRuns gives it): { slot, family, weight }, the file by its slot, its CSS font family, and the
+ * weight that is set: bold words have at least 700. It is the one place that chooses the file, as Fonts.run_file of nodes/card_draw.py.
+ */
+export function runFile(layout, role, kind, weight = null) {
+  const look = lookOf(layout, role), slot = C.runSlot(kind, weight, Boolean(look?.italic), Boolean(look?.bold)), font = look && loaded.get(look[slot]);
+  const least = kind === "bold" || kind === "both" ? C.BOLD_WEIGHT : 0;
+  return { slot, family: font ? `"${font.family}", serif` : "serif", weight: Math.max(least, weight || C.REGULAR_WEIGHT) };
 }
+
+/** The CSS font family of a role. Without an italic or bold file it is the one of the regular file. */
+export const fontFamily = (layout, role, italic = false, weight = 400) => runFile(layout, role, italic ? "italic" : "text", weight).family;
 
 /**
  * The axes of the files a role draws with, by slot, for fontLacks: null where it has none. Of a file that is not loaded yet nothing bad is
@@ -249,6 +257,15 @@ export function fontFamily(layout, role, italic = false, weight = 400) {
 export function roleAxes(layout, role) {
   const look = lookOf(layout, role);
   return look && Object.fromEntries(C.FONT_SLOTS.map((slot) => [slot, look[slot] ? loaded.get(look[slot])?.axes ?? [C.WEIGHT_AXIS] : null]));
+}
+
+/**
+ * The characters of the files a role draws with, by slot, for charsLacking: null where it has no file, and for one that is not loaded yet or
+ * whose characters are not known. null for a role that is not among the fonts of the layout.
+ */
+export function roleChars(layout, role) {
+  const look = lookOf(layout, role);
+  return look && Object.fromEntries(C.FONT_SLOTS.map((slot) => [slot, loaded.get(look[slot])?.chars ?? null]));
 }
 
 /** The sentence for a role that is not among the fonts of the layout (the one of nodes/card_draw.py), or "". */

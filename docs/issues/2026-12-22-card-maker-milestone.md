@@ -73,8 +73,8 @@ ITL Card Layout ──layout──► ITL Card Deckbuilder ──deck──► I
 ## The issues, in build order
 One issue is one pull request, and each pull request goes into the milestone branch `feature/card-maker`, not into
 `main`. After each one there is something to use and to judge on screen. The rows are in the
-order to build them. Issues 11 and 12 were asked for after the first ten were written, and issue 13 on 2026-12-23, while the
-milestone was built, so their numbers are out of line.
+order to build them. Issues 11 and 12 were asked for after the first ten were written, issue 13 on 2026-12-23, while the
+milestone was built, and issue 14 on 2026-12-24, after its thirteen parts were merged, so their numbers are out of line.
 
 | Step | Issue | Needs | What you can do afterwards |
 |---|---|---|---|
@@ -91,6 +91,7 @@ milestone was built, so their numbers are out of line.
 | 11 | 8: [A frame from the layout](2026-12-22-card-maker-8-frame-from-layout.md) | 2 | Let Ideogram or Qwen draw a frame whose panels sit where the layout wants them. |
 | 12 | 9: [Example workflow and README chapter](2026-12-22-card-maker-9-example-and-readme.md) | 1 to 7 | Open one workflow that walks through the steps 1 to 5. |
 | 13 | 10: [Your own fonts in a card layout](2026-12-22-card-maker-10-own-fonts.md) | 2 | Bring in a font file and use it on the cards. |
+| 14 | 14: [A character the font does not have is said](2026-12-24-card-maker-14-missing-characters.md) | 1, 6, 10 | See in the draft which characters of a card its font cannot draw, before a run shows boxes. |
 
 Issue 3 and issue 4 do not need each other, and neither do 7, 8 and 10. Steps 1 to 9 give a deck of finished cards and
 are the owner's wishes in their order; steps 10 to 13 round it off.
@@ -143,7 +144,7 @@ are the owner's wishes in their order; steps 10 to 13 round it off.
 - **In the Utils pack, not in a pack of its own.** The card nodes are pure Pillow, with no model and no download, so
   they carry none of the registry risk that moved the speech nodes out.
 - **A milestone branch, `feature/card-maker`.** The owner on 2026-12-22: "make it a milestone branch dont merge to main
-  yet". The pull requests of all thirteen issues go into it. Nothing of the milestone goes to `main` before the owner
+  yet". The pull requests of all its issues go into it. Nothing of the milestone goes to `main` before the owner
   says so. The name starts with `feature/` because only `feature/`, `bugfix/` and `hotfix/` are allowed.
 - **Sample wording of our own.** A reviewer found the first sample decks close to the two best-known card games in
   their wording; the owner on 2026-12-22: "reword them". So the samples say `Beast · Drake` for a type line, `5 · 4`
