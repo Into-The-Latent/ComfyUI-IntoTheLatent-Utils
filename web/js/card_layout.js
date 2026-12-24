@@ -488,14 +488,16 @@ class LayoutEditor {
     const builder = await this.choosePromptBuilder();
     if (!builder) return;
     const obj = F.frameCaption(this.layout), { high_level_description } = obj;
-    const old = builder._boxes.length, other = C.strip(textOnly(builder._itlScene().high_level_description));
+    // A description that comes into the builder through a wire is the one a run uses: the layout's is not asked about, and said to be unused.
+    const isWired = (name) => builder.inputs?.find((i) => i.name === name)?.link != null, isDescriptionWired = isWired("high_level_description");
+    const old = builder._boxes.length, other = isDescriptionWired ? "" : C.strip(textOnly(builder._itlScene().high_level_description));
     const goes = [old && `${old} box${old === 1 ? "" : "es"}`, other && other !== high_level_description && "description"].filter(Boolean);
     if (goes.length && await ask(this.send, `Replace the ${goes.join(" and the ")} of the Prompt Builder?`, ["Replace", "Cancel"]) !== "Replace") return;
     const scene = { ...builder._itlScene(), high_level_description };
     const wired = [], [width, height] = F.sketchSize(this.layout);
     for (const [name, value] of [["width", width], ["height", height]]) {
       const widget = builder.widgets?.find((w) => w.name === name);
-      if (builder.inputs?.find((i) => i.name === name)?.link != null) wired.push([name, value]);
+      if (isWired(name)) wired.push([name, value]);
       else if (widget) {
         widget.value = value;
         widget.callback?.(value);
@@ -505,7 +507,8 @@ class LayoutEditor {
     keepStep();                                             // what the builder had comes back with ComfyUI's undo
     const count = F.framePanels(this.layout).length, names = wired.map(([name]) => name), isBoth = wired.length > 1;
     const byHand = wired.length ? ` The Prompt Builder's ${names.join(" and ")} come${isBoth ? "" : "s"} through a wire: set ${isBoth ? "them" : "it"} to ${wired.map(([, value]) => value).join(" x ")} there.` : "";
-    this.status.say(`${count} box${count === 1 ? "" : "es"} sent to the Prompt Builder.${byHand}`, byHand ? "warn" : "ok");
+    const unused = isDescriptionWired ? " Its description comes through a wire, so the one of this layout is not used in a run." : "";
+    this.status.say(`${count} box${count === 1 ? "" : "es"} sent to the Prompt Builder.${byHand}${unused}`, byHand || unused ? "warn" : "ok");
   }
 
   // ----- the layout -----

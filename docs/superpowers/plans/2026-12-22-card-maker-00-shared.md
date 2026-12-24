@@ -786,16 +786,52 @@ def page_count(cards, per_page) -> int
 
 ### Plan 08
 ```python
-# nodes/card_frame.py (twin: web/js/card_frame.js)
+# nodes/card_frame.py (twin: web/js/card_frame.js; shared cases "frame_boxes", "frame_words", "frame_defaults" in tests/card_cases.json)
 PANEL_KINDS = ("plate", "window", "badge", "none")
+PANEL_WORDS, CARD_WORDS, MOST_FRAME_WORDS = 300             # the default words of a panel and of the frame; the rest of longer ones is left out
+SKETCH_LONG = 1568, SKETCH_GROUND, SKETCH_COLOURS, SKETCH_LINE, SKETCH_LINE_PX = 4
 def panel_kind(field: dict) -> str                          # the field's "frame" key, or the default of its kind
-def frame_panels(layout: dict) -> list[dict]                # [{"name", "kind", "box", "words"}], hidden fields left out
-def sketch_size(layout: dict) -> tuple[int, int]            # longer side 1568, both multiples of 32
+def frame_panels(layout: dict) -> list[dict]                # [{"name", "kind", "box", "words"}]; hidden fields, "none" and what is off the card left out
+def sketch_size(layout: dict) -> tuple[int, int]            # longer side 1568, both multiples of 32, none under 64
+def badge_line(width: int, height: int) -> int              # px of the line around a badge of this size; 0 is no line
 def frame_caption(layout: dict) -> dict                     # the caption the ITL Ideogram 4 Prompt Builder reads
 def frame_boxes(layout: dict) -> str                        # frame_caption as JSON text
-# nodes/card_draw.py: def render_sketch(layout: dict) -> "Image.Image"
-# ITLCardLayout gains the outputs "sketch" (IMAGE) and "frame_boxes" (STRING)
+# nodes/card_draw.py: def render_sketch(layout: dict) -> "Image.Image"     (RGB, no text)
+# ITLCardLayout has the outputs "layout" (its text as it came), "sketch" (IMAGE) and "frame_boxes" (STRING)
+# A field can hold "frame" (one of PANEL_KINDS) and "frameWords"; a layout can hold "frameWords". read_layout keeps them.
 ```
+```js
+// web/js/ideogram4_prompt_builder.js: every builder node has node._itlScene() (its scene as it is) and
+//   node._itlLoadCaption({ obj, format }, kept) (kept: a scene that is applied in place of the caption's own). Nothing else of that file is used.
+// web/js/card_deckbuilder.js exports wrongLayoutWire(node) (the name of an output of ITL Card Layout that is wired into `layout` and is
+//   no layout, or "") and saidOfWrongWire(output); upstreamLayoutNode counts only output 0.
+// web/js/card_core.js exports isSet (what counts as set in a hand-made file: `hide`).
+```
+
+**What the build and the two reviews of plan 08 settled** (merged 2026-12-24):
+
+- **The layout owns the boxes and the description, the Prompt Builder owns the rest.** "Send boxes to the Prompt Builder" replaces
+  the boxes and the description and keeps the builder's background, style, aesthetics, lighting, medium and colours. The first build
+  sent a whole caption, and a second send emptied what had been typed in the builder. The question before it names what goes.
+- **What comes into the other node through a wire is not the button's to set, and it says so:** `width`, `height`, and the
+  description.
+- **A button that fills another node names everything it replaces there,** and is tried twice in a row with the other node edited
+  in between: the first check sent once.
+- **A second output of a type that an input of our own nodes takes can be wired in by mistake.** Only output 0 of ITL Card Layout
+  is a layout: the Deckbuilder's and the Print Sheet's page say `"layout" is wired to the output frame_boxes: take the output layout`,
+  and `read_layout` has its own sentence for the boxes of a frame.
+- **The Layout node hands its text on unchanged** as its first output, so the stamps of a run stay those of the text. The frame
+  settings are part of that text: a change of them makes the cards again (known and left).
+- **What both languages strip from the edges of words is one list of 30 characters:** all that Python's `strip()` or JavaScript's
+  `trim()` takes off. Each language's own blank test differs from the other's (U+FEFF, U+0085, U+001C to U+001F).
+- **What counts as set in a hand-made file is one rule** (`isSet`; Python's truth of the value): `"hide": []` is not hidden.
+- **The defaults of a twin are pinned in the shared cases,** not compared with the module's own constants: a default changed in
+  one language only went unnoticed.
+- **The sketch for an image model has no text and no line outside a panel's box;** a badge thinner than twice its line gets a
+  thinner one.
+- **Not run:** a frame from Ideogram 4.6 with the boxes, and the sketch through a Qwen edit (steps 3 and 5 of the issue). They
+  are for the owner; no model was downloaded.
+- **Known and left:** the list at the end of Task 5 of plan 08.
 
 ### Plan 10
 ```python

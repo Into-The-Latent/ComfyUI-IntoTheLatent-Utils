@@ -142,6 +142,12 @@ t("a wrong value outside the fields is named", () => {
   }
 });
 
+t("a text that is JSON and no object is no layout", () => {
+  for (const text of ["3", "null", "[1]", '"compositional_deconstruction"', "true"]) {
+    assert.deepEqual(C.readLayout(text), { ok: false, error: 'This is not a card layout: a layout file says "format": "itl-card-layout".' }, text);
+  }
+});
+
 t("where a problem is uses texts only", () => {
   for (const [field, words] of [[{ name: { toString: 1 } }, 'field 2 (name): "name" must be a text.'],
     [{ name: 5, takes: null }, 'field 2 (text): "name" must be a text.'], [{ takes: 5 }, 'field 2 (text): "takes" must be a text.'],

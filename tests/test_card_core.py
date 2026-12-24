@@ -327,6 +327,13 @@ def test_a_wrong_value_outside_the_fields_is_named(case):
     assert all(w in str(e.value) for w in case["words"]), str(e.value)
 
 
+@pytest.mark.parametrize("text", ["3", "null", "[1]", '"compositional_deconstruction"', "true"])
+def test_a_text_that_is_json_and_no_object_is_no_layout(text):
+    with pytest.raises(ValueError) as e:
+        C.read_layout(text)
+    assert str(e.value) == 'This is not a card layout: a layout file says "format": "itl-card-layout".'
+
+
 def test_where_a_problem_is_uses_texts_only():
     # the same sentences as in tests/js/card_core.check.mjs, whatever the name of the field is
     for field, words in [({"name": {"toString": 1}}, 'field 2 (name): "name" must be a text.'),

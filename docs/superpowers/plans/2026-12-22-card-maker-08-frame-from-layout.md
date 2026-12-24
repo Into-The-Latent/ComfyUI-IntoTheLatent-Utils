@@ -429,3 +429,16 @@ The page code has no test in the repo; Parts A and B are checked in the browser.
 - [ ] **F3: A comment on pull request 42** with what this task changed, the test output, and what was left. No new pull request, no merge.
 
 **Known and left, from the review:** a change of the frame settings alone makes every card again at the next run and the Deckbuilder checks every card again (the settings are part of the layout's text, which is handed on unchanged; 1,000 cards were checked again within 4 s); a panel thinner than a thousandth of the card arrives as a box of width or height 0; the inputs for the words count UTF-16 units, so they take 150 emoji where the README says 300 characters; a card 1e-323 mm wide with a turned field is a ZeroDivisionError; half emoji are escaped by JavaScript and not by Python (the same value). Not from this part: ComfyUI cannot turn the Prompt Builder into a subgraph (its saved data holds `ideo.dock`); Ctrl+M typed in an input of the Layout editor mutes the node in the old design.
+
+**How Task 5 ended** (2026-12-24, head of the fixes `d2692f6`): built as written, with these differences, all accepted.
+- A1 came out as four changed lines and two new ones in `web/js/ideogram4_prompt_builder.js`; they are exactly the changes A1 lists.
+- C1: the editor's list of fields, its boxes and the dot use `isSet` for `hide` too, or the editor and the button would count differently.
+- C3: the line of a badge in the editor's flat sketch is an inner shadow; a CSS border has a whole pixel at least.
+- E2: the editor does not name the sketch's size; the README points to a Preview Image on `sketch`.
+- B2: the Print Sheet's page speaks of its layout wire and says the sentence too; the Composer's page says nothing of that wire.
+
+**The second review** (a fresh reviewer on the diff of Task 5) said "fit to merge": every point built, nothing broken against `646506c`, Python and JavaScript alike on 160,000 random layouts, 64 of 68 broken rules noticed. Done after it, by the session itself and checked in the browser in both node designs (`mine.py`, 14 checks each, and the 48 of `steps.py` once more):
+- A description that comes into the builder through a wire is the one a run uses. The button no longer asks about the text under that wire, and its line says: `Its description comes through a wire, so the one of this layout is not used in a run.`
+- Three tests for rules that could be broken unnoticed: `badge_line` in Python with the sizes of the JavaScript check, and in both languages a text that is JSON and no object (`3`, `null`, `[1]`) with the plain sentence of a layout that is none.
+
+**Known and left, from the second review:** `frame_boxes` or `layout` through a reroute into the Deckbuilder's `layout`: a wrong wire is named, the right one through a reroute shows "No layout is wired in" as before this part (the Deckbuilder does not look through reroutes for its layout; a run works); a builder description made only of U+FEFF looks empty and is still asked about; `frame_boxes` led out of a subgraph into a `layout` input was not tried.

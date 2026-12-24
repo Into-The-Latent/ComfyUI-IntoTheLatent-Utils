@@ -144,6 +144,11 @@ def test_the_size_of_the_sketch():
     assert F.sketch_size(layout_of({"kind": "shape", "box": [0, 0, 1, 1]}, (2000, 0.5))) == (1568, 64)
 
 
+def test_the_line_around_a_badge():
+    sizes = [(100, 50), (9, 40), (8, 8), (7, 40), (40, 3), (2, 40), (1, 40)]       # the same as in the JavaScript check
+    assert [F.badge_line(w, h) for w, h in sizes] == [4, 4, 4, 3, 1, 1, 0]
+
+
 def test_the_boxes_of_a_frame_are_no_layout():
     with pytest.raises(ValueError, match='^This is not a card layout but the boxes of a frame .*its output "layout"\\.$'):
         C.read_layout(F.frame_boxes(layout("creature-duel")))

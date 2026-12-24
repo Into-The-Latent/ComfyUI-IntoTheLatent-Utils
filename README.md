@@ -642,7 +642,8 @@ These settings are part of the layout, so after a change of them the next run ma
   with the boxes and are not in the sketch. Left empty, each has a plain default.
 - **Send boxes to the Prompt Builder** gives it one box per panel, the description and the size of the sketch. The builder's
   background, style, lighting and colours stay as they are. It asks first when there are boxes or a description of your own. With
-  several builders it takes the one that `frame_boxes` is wired to, else it asks which.
+  several builders it takes the one that `frame_boxes` is wired to, else it asks which. A width, height or description that comes
+  into the builder through a wire stays what the wire brings, and the Layout node says so.
 - **The other way is a wire** from `frame_boxes` into the builder's `import_json`: a run then fills a builder that has no boxes yet, and
   with `import_mode` on `always` any builder. An import replaces everything in the builder, so on this way its background, style
   and lighting are emptied too. The wire does not bring the size: set the builder's `width` and `height` by hand to the size of
