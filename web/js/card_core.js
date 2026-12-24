@@ -7,6 +7,9 @@
  * keep the two in sync. Where Python raises a ValueError, a reader here gives
  * { ok: false, error } with the same sentence.
  *
+ * What a font file can do is read from its bytes: fontAxes, fontChars. charsLacking, charName and lackingSentence say which characters
+ * of a text it does not have, runSlot which file of a role draws a run.
+ *
  * No DOM and no ComfyUI import, so the functions can be checked outside the browser
  * (tests/js/card_core.check.mjs, which shares tests/card_cases.json with tests/test_card_core.py).
  */
@@ -53,6 +56,14 @@ export const PACK_FONTS = ["BebasNeue-Regular.ttf", "Cinzel[wght].ttf", "EBGaram
 export const FALLBACK_FONT = "EBGaramond[wght].ttf";            // draws a role whose own font is not there
 const FONT_HEADS = ["\0\x01\0\0", "OTTO", "true"];             // how a file with one font begins
 const MOST_FONT_TABLES = 512, MOST_FONT_AXES = 64;
+// The tables of characters a font can have, best first: all of Unicode, then its first 65,536 code points.
+const CHAR_TABLES = [[3, 10], [0, 6], [0, 4], [3, 1], [0, 3], [0, 2], [0, 1], [0, 0]], MOST_CODE = 0x10ffff;
+export const MOST_CHARS_NAMED = 8;      // characters a sentence names; the rest is counted
+// Code points that a sentence names as U+XXXX: a reader would not see them, or they would join their neighbours.
+const UNSEEN = [[0x00, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x300, 0x36f], [0x2000, 0x200f], [0x2028, 0x202f], [0x205f, 0x206f],
+  [0x3000, 0x3000], [0xd800, 0xf8ff], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xfff0, 0xffff], [0xe0000, 0x10ffff]];
+export const REGULAR_WEIGHT = 400, BOLD_WEIGHT = 700;
+export const BOLD_FROM = 600;           // the weight from which on the bold file of a role draws
 export const MOST_FONT_MB = 10;         // of a font file that the page stores; one that is put into the folder by hand can be larger
 const LONG_KEYS = ["takes", "showIf", "label", "name"];
 export const MOST_CHARS = 2000;         // of the texts above; more is no name and no pattern, and takes long to read
@@ -470,25 +481,41 @@ export function roleFiles(files, present) {
 export const missingFonts = (layout, present) =>
   [...new Set(Object.values(layout.fonts).flatMap((files) => roleFiles(files, present).missing.map(([, name]) => name)))];
 
+const u16 = (b, at) => b[at] * 256 + b[at + 1];
+const u32 = (b, at) => ((b[at] * 256 + b[at + 1]) * 256 + b[at + 2]) * 256 + b[at + 3];
+const tagAt = (b, at) => String.fromCharCode(...b.subarray(at, at + 4));
+
+// The table list of a font file, a Map of tag -> [start, length] as it says it, or null for bytes that are no single font.
+function fontTables(b) {
+  if (b.length < 12 || !FONT_HEADS.includes(tagAt(b, 0))) return null;
+  const count = u16(b, 4), tables = new Map();
+  if (count > MOST_FONT_TABLES || 12 + 16 * count > b.length) return null;
+  for (let i = 0; i < count; i++) {
+    const at = 12 + 16 * i, tag = tagAt(b, at);
+    if (!tables.has(tag)) tables.set(tag, [u32(b, at + 8), u32(b, at + 12)]);
+  }
+  return tables;
+}
+
+// [start, length] of a table of a font file, or null when it is not there or reaches beyond the file.
+function fontTable(b, tag) {
+  const found = fontTables(b)?.get(tag);
+  return found && found[0] + found[1] <= b.length ? found : null;
+}
+
 /**
  * The tags of the variation axes of a font file from its bytes (a Uint8Array), in the file's order: ["opsz", "wght"]. [] for a
  * font of one weight, null for bytes that are no single TrueType or OpenType font. It never throws.
  */
 export function fontAxes(bytes) {
-  const textAt = (at) => String.fromCharCode(...bytes.subarray(at, at + 4)), data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 12 || !FONT_HEADS.includes(textAt(0))) return null;
-  const count = data.getUint16(4);
-  if (count > MOST_FONT_TABLES || 12 + 16 * count > bytes.length) return null;
-  for (let i = 0; i < count; i++) {
-    const entry = 12 + 16 * i;
-    if (textAt(entry) !== "fvar") continue;
-    const start = data.getUint32(entry + 8), length = data.getUint32(entry + 12);
-    if (length < 16 || start + 16 > bytes.length) return null;
-    const first = data.getUint16(start + 4), axes = data.getUint16(start + 8), size = data.getUint16(start + 10);
-    if (axes > MOST_FONT_AXES || size < 4 || start + first + axes * size > bytes.length) return null;
-    return Array.from({ length: axes }, (_, k) => textAt(start + first + k * size));
-  }
-  return [];
+  const tables = fontTables(bytes);
+  if (!tables) return null;
+  if (!tables.has("fvar")) return [];
+  const [start, length] = tables.get("fvar");
+  if (length < 16 || start + 16 > bytes.length) return null;
+  const first = u16(bytes, start + 4), axes = u16(bytes, start + 8), size = u16(bytes, start + 10);
+  if (axes > MOST_FONT_AXES || size < 4 || start + first + axes * size > bytes.length) return null;
+  return Array.from({ length: axes }, (_, k) => tagAt(bytes, start + first + k * size));
 }
 
 /**
@@ -504,6 +531,140 @@ export function fontLacks(role, kind, axes) {
     said.push(`the font "${role}" has no bold file and no weight to raise, so nothing in it is drawn bold`);
   }
   return said;
+}
+
+// Rising ranges with those that touch made one.
+function fontMerged(ranges) {
+  const out = [];
+  for (const [start, end] of ranges) {
+    const last = out.at(-1);
+    if (last && start <= last[1] + 1) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
+// Format 4: runs of codes, each with a number to add or with a list of glyphs.
+function fontFormat4(b, at, end) {
+  if (at + 16 > end) return null;
+  const count = u16(b, at + 6) >> 1;
+  const ends = at + 14, starts = ends + 2 * count + 2, deltas = ends + 4 * count + 2, offsets = ends + 6 * count + 2;
+  if (count === 0 || offsets + 2 * count > end) return null;
+  const ranges = [];
+  let before = -1;
+  for (let i = 0; i < count; i++) {
+    const last = u16(b, ends + 2 * i), first = u16(b, starts + 2 * i), delta = u16(b, deltas + 2 * i), offset = u16(b, offsets + 2 * i);
+    if (first > last || first <= before) return null;
+    before = last;
+    if (offset === 0) {
+      const gap = (65536 - delta) & 0xffff;
+      if (first <= gap && gap <= last) { if (first <= gap - 1) ranges.push([first, gap - 1]); if (gap + 1 <= last) ranges.push([gap + 1, last]); }
+      else ranges.push([first, last]);
+      continue;
+    }
+    let run = null;
+    for (let code = first; code <= last; code++) {
+      const place = offsets + 2 * i + offset + 2 * (code - first), glyph = place + 2 <= end ? u16(b, place) : 0;
+      if (glyph && ((glyph + delta) & 0xffff)) { if (!run) ranges.push(run = [code, code]); run[1] = code; }
+      else run = null;
+    }
+  }
+  return ranges;
+}
+
+// Formats 12 and 13: groups of [first code, last code, glyph].
+function fontGroups(b, at, end, sameGlyph) {
+  if (at + 16 > end) return null;
+  const count = u32(b, at + 12);
+  if (at + 16 + 12 * count > end) return null;
+  const ranges = [];
+  let before = -1;
+  for (let i = 0; i < count; i++) {
+    const g = at + 16 + 12 * i, first = u32(b, g), last = u32(b, g + 4), glyph = u32(b, g + 8);
+    if (first > last || last > MOST_CODE || first <= before) return null;
+    before = last;
+    if (glyph) ranges.push([first, last]);
+    else if (!sameGlyph && first < last) ranges.push([first + 1, last]);
+  }
+  return ranges;
+}
+
+// Formats 6 and 10: one glyph per code from a first code on.
+function fontList(b, at, end, wide) {
+  const head = wide ? 20 : 10;
+  if (at + head > end) return null;
+  const first = wide ? u32(b, at + 12) : u16(b, at + 6), count = wide ? u32(b, at + 16) : u16(b, at + 8);
+  if (at + head + 2 * count > end || first + count - 1 > MOST_CODE) return null;
+  const ranges = [];
+  let run = null;
+  for (let k = 0; k < count; k++) {
+    if (u16(b, at + head + 2 * k)) { if (!run) ranges.push(run = [first + k, first + k]); run[1] = first + k; }
+    else run = null;
+  }
+  return ranges;
+}
+
+/**
+ * The code points a font file (a Uint8Array) has a glyph for, as rising ranges [[first, last], ...] that do not touch. [] for a font
+ * that has tables of characters but none for Unicode. null when it cannot be told: bytes that are no single font, a font without such
+ * tables, one in a form that is not known, cut or not in order. It never throws.
+ */
+export function fontChars(b) {
+  const found = fontTable(b, "cmap");
+  if (!found) return null;
+  const [start, length] = found, end = start + length;
+  if (length < 4) return null;
+  const count = u16(b, start + 2);
+  if (start + 4 + 8 * count > end) return null;
+  const tables = new Map();
+  for (let i = 0; i < count; i++) {
+    const r = start + 4 + 8 * i, key = `${u16(b, r)},${u16(b, r + 2)}`;
+    if (!tables.has(key)) tables.set(key, start + u32(b, r + 4));
+  }
+  const kind = CHAR_TABLES.find(([p, e]) => tables.has(`${p},${e}`));
+  if (!kind) return tables.size ? [] : null;
+  const at = tables.get(`${kind[0]},${kind[1]}`);
+  if (at + 2 > end) return null;
+  const form = u16(b, at);
+  const ranges = form === 4 ? fontFormat4(b, at, end) : form === 12 || form === 13 ? fontGroups(b, at, end, form === 13) : form === 6 || form === 10 ? fontList(b, at, end, form === 10) : null;
+  return ranges && fontMerged(ranges);
+}
+
+function hasChar(chars, code) {
+  let low = 0, high = chars.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (code < chars[mid][0]) high = mid - 1; else if (code > chars[mid][1]) low = mid + 1; else return true;
+  }
+  return false;
+}
+
+/**
+ * The characters of a text that a font has no glyph for, each once, in the order of the text. `chars` are its fontChars; with null (not
+ * known) nothing is said to lack.
+ */
+export const charsLacking = (text, chars) => (chars === null ? [] : [...new Set([...text].filter((char) => !hasChar(chars, char.codePointAt(0))))]);
+
+/** How a sentence names a character: in quotes, or as U+FE0F when a reader would not see it there. */
+export function charName(char) {
+  const code = char.codePointAt(0);
+  return UNSEEN.some(([first, last]) => first <= code && code <= last) ? `U+${code.toString(16).toUpperCase().padStart(4, "0")}` : `"${char}"`;
+}
+
+/** The sentence for the characters a file of a role has no glyph for. */
+export function lackingSentence(role, slot, lacking) {
+  const named = lacking.slice(0, MOST_CHARS_NAMED).map(charName).join(", "), more = lacking.length > MOST_CHARS_NAMED ? ` and ${lacking.length - MOST_CHARS_NAMED} more` : "";
+  const font = slot === "regular" ? `the font "${role}"` : `the ${slot} file of the font "${role}"`;
+  return `${font} has no ${named}${more}, so the card shows a box or a gap in ${lacking.length === 1 ? "its" : "their"} place`;
+}
+
+/** Which file of a role draws a run: "regular", "italic" or "bold". */
+export function runSlot(kind, weight, hasItalic, hasBold) {
+  if (kind === "both" && !hasItalic) kind = "bold";
+  let w = weight || REGULAR_WEIGHT;
+  if (kind === "bold" || kind === "both") w = Math.max(BOLD_WEIGHT, w);
+  if (kind === "italic" || kind === "both") return hasItalic ? "italic" : "regular";
+  return w >= BOLD_FROM && hasBold ? "bold" : "regular";
 }
 
 // ---------- the edges of the card ----------

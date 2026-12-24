@@ -5,6 +5,8 @@
 # boxes, the file names of finished cards, where cards and cut marks lie on a printed page, units and the file of own
 # sizes, colours and fills, text runs, and fitting text into a box. Standard library only.
 # Mirrored in web/js/card_core.js - keep the two in sync. The drawing is in nodes/card_draw.py.
+# What a font file can do is read from its bytes: font_axes, font_chars. chars_lacking, char_name and lacking_sentence say which
+# characters of a text it does not have, run_slot which file of a role draws a run.
 #
 # The file formats are specified in docs/issues/2026-12-22-card-maker-1-composer.md. A broken file raises
 # ValueError with one readable sentence that names the part and the reason.
@@ -62,6 +64,15 @@ FALLBACK_FONT = "EBGaramond[wght].ttf"          # draws a role whose own font is
 _FONT_HEADS = (b"\x00\x01\x00\x00", b"OTTO", b"true")         # how a file with one font begins
 _MOST_FONT_TABLES = 512
 _MOST_FONT_AXES = 64
+# The tables of characters a font can have, best first: all of Unicode, then its first 65,536 code points.
+_CHAR_TABLES = ((3, 10), (0, 6), (0, 4), (3, 1), (0, 3), (0, 2), (0, 1), (0, 0))
+_MOST_CODE = 0x10FFFF
+MOST_CHARS_NAMED = 8        # characters a sentence names; the rest is counted
+# Code points that a sentence names as U+XXXX: a reader would not see them, or they would join their neighbours.
+_UNSEEN = ((0x00, 0x20), (0x7F, 0xA0), (0xAD, 0xAD), (0x300, 0x36F), (0x2000, 0x200F), (0x2028, 0x202F), (0x205F, 0x206F),
+           (0x3000, 0x3000), (0xD800, 0xF8FF), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFF0, 0xFFFF), (0xE0000, 0x10FFFF))
+REGULAR_WEIGHT, BOLD_WEIGHT = 400, 700
+BOLD_FROM = 600             # the weight from which on the bold file of a role draws
 _LONG_KEYS = ("takes", "showIf", "label", "name")
 _MOST_CHARS = 2000          # of the texts above; more is no name and no pattern, and takes long to read
 MOST_SHOWN = 4000           # characters of a card that a field shows; the drawing leaves out the rest and says so
@@ -476,28 +487,44 @@ def missing_fonts(layout, present):
     return list(dict.fromkeys(missing))
 
 
-def font_axes(data):
-    """The tags of the variation axes of a font file from its bytes, in the file's order: ``["opsz", "wght"]``.
-
-    ``[]`` for a font of one weight, ``None`` for bytes that are no single TrueType or OpenType font. It never raises.
-    """
+def _font_tables(data):
+    """The table list of a font file, ``{tag: (start, length)}`` as it says it, or ``None`` for bytes that are no single font."""
     if len(data) < 12 or bytes(data[:4]) not in _FONT_HEADS:
         return None
     count = struct.unpack_from(">H", data, 4)[0]
     if count > _MOST_FONT_TABLES or 12 + 16 * count > len(data):
         return None
+    tables = {}
     for i in range(count):
         tag, _, start, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
-        if tag != b"fvar":
-            continue
-        if length < 16 or start + 16 > len(data):
-            return None
-        first, _, axes, size = struct.unpack_from(">HHHH", data, start + 4)
-        if axes > _MOST_FONT_AXES or size < 4 or start + first + axes * size > len(data):
-            return None
-        places = [start + first + k * size for k in range(axes)]
-        return [bytes(data[at:at + 4]).decode("latin-1") for at in places]
-    return []
+        tables.setdefault(tag, (start, length))
+    return tables
+
+
+def _font_table(data, tag):
+    """``(start, length)`` of a table of a font file, or ``None`` when it is not there or reaches beyond the file."""
+    found = (_font_tables(data) or {}).get(tag)
+    return found if found and sum(found) <= len(data) else None
+
+
+def font_axes(data):
+    """The tags of the variation axes of a font file from its bytes, in the file's order: ``["opsz", "wght"]``.
+
+    ``[]`` for a font of one weight, ``None`` for bytes that are no single TrueType or OpenType font. It never raises.
+    """
+    tables = _font_tables(data)
+    if tables is None:
+        return None
+    if b"fvar" not in tables:
+        return []
+    start, length = tables[b"fvar"]
+    if length < 16 or start + 16 > len(data):
+        return None
+    first, _, axes, size = struct.unpack_from(">HHHH", data, start + 4)
+    if axes > _MOST_FONT_AXES or size < 4 or start + first + axes * size > len(data):
+        return None
+    places = [start + first + k * size for k in range(axes)]
+    return [bytes(data[at:at + 4]).decode("latin-1") for at in places]
 
 
 def font_lacks(role, kind, axes):
@@ -514,6 +541,179 @@ def font_lacks(role, kind, axes):
     elif kind in ("bold", "both") and axes["bold"] is None and WEIGHT_AXIS not in axes["regular"]:
         said.append(f'the font "{role}" has no bold file and no weight to raise, so nothing in it is drawn bold')
     return said
+
+
+def _font_merged(ranges):
+    """Rising ranges with those that touch made one."""
+    out = []
+    for start, end in ranges:
+        if out and start <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return out
+
+
+def _font_format4(data, at, end):
+    """Format 4: runs of codes, each with a number to add or with a list of glyphs."""
+    if at + 16 > end:
+        return None
+    count = struct.unpack_from(">H", data, at + 6)[0] // 2
+    ends, starts, deltas, offsets = (at + 14 + k for k in (0, 2 * count + 2, 4 * count + 2, 6 * count + 2))
+    if count == 0 or offsets + 2 * count > end:
+        return None
+    ranges, before = [], -1
+    for i in range(count):
+        last, first, delta, offset = (struct.unpack_from(">H", data, base + 2 * i)[0] for base in (ends, starts, deltas, offsets))
+        if first > last or first <= before:                # not in rising order: no table to trust
+            return None
+        before = last
+        if offset == 0:                                     # glyph = code + delta; glyph 0 is "not there"
+            gap = (-delta) & 0xFFFF
+            if first <= gap <= last:
+                ranges += [r for r in ([first, gap - 1], [gap + 1, last]) if r[0] <= r[1]]
+            else:
+                ranges.append([first, last])
+            continue
+        run = None
+        for code in range(first, last + 1):
+            place = offsets + 2 * i + offset + 2 * (code - first)
+            glyph = struct.unpack_from(">H", data, place)[0] if place + 2 <= end else 0
+            if glyph and (glyph + delta) & 0xFFFF:
+                if run is None:
+                    run = [code, code]
+                    ranges.append(run)
+                run[1] = code
+            else:
+                run = None
+    return ranges
+
+
+def _font_groups(data, at, end, same_glyph):
+    """Formats 12 and 13: groups of (first code, last code, glyph)."""
+    if at + 16 > end:
+        return None
+    count = struct.unpack_from(">I", data, at + 12)[0]
+    if at + 16 + 12 * count > end:
+        return None
+    ranges, before = [], -1
+    for i in range(count):
+        first, last, glyph = struct.unpack_from(">III", data, at + 16 + 12 * i)
+        if first > last or last > _MOST_CODE or first <= before:
+            return None
+        before = last
+        if same_glyph:
+            if glyph:
+                ranges.append([first, last])
+        elif glyph:
+            ranges.append([first, last])
+        elif first < last:                                  # the first code has glyph 0, the rest count up from 1
+            ranges.append([first + 1, last])
+    return ranges
+
+
+def _font_list(data, at, end, wide):
+    """Formats 6 and 10: one glyph per code from a first code on."""
+    head = 20 if wide else 10
+    if at + head > end:
+        return None
+    first, count = struct.unpack_from(">II", data, at + 12) if wide else struct.unpack_from(">HH", data, at + 6)
+    if at + head + 2 * count > end or first + count - 1 > _MOST_CODE:
+        return None
+    ranges, run = [], None
+    for k in range(count):
+        if struct.unpack_from(">H", data, at + head + 2 * k)[0]:
+            if run is None:
+                run = [first + k, first + k]
+                ranges.append(run)
+            run[1] = first + k
+        else:
+            run = None
+    return ranges
+
+
+def font_chars(data):
+    """The code points a font file has a glyph for, as rising ranges ``[[first, last], ...]`` that do not touch.
+
+    ``[]`` for a font that has tables of characters but none for Unicode. ``None`` when it cannot be told: bytes that are no
+    single font, a font without such tables, one in a form that is not known, cut or not in order. It never raises.
+    """
+    found = _font_table(data, b"cmap")
+    if found is None:
+        return None
+    start, length = found
+    end = start + length
+    if length < 4:
+        return None
+    count = struct.unpack_from(">H", data, start + 2)[0]
+    if start + 4 + 8 * count > end:
+        return None
+    tables = {}
+    for i in range(count):
+        platform, encoding, offset = struct.unpack_from(">HHI", data, start + 4 + 8 * i)
+        tables.setdefault((platform, encoding), start + offset)
+    at = next((tables[kind] for kind in _CHAR_TABLES if kind in tables), None)
+    if at is None:
+        return [] if tables else None       # a symbol font: Pillow draws none of its glyphs for a text
+    if at + 2 > end:
+        return None
+    form = struct.unpack_from(">H", data, at)[0]
+    if form == 4:
+        ranges = _font_format4(data, at, end)
+    elif form in (12, 13):
+        ranges = _font_groups(data, at, end, form == 13)
+    elif form in (6, 10):
+        ranges = _font_list(data, at, end, form == 10)
+    else:
+        ranges = None
+    return None if ranges is None else _font_merged(ranges)
+
+
+def _has_char(chars, code):
+    low, high = 0, len(chars) - 1
+    while low <= high:
+        mid = (low + high) // 2
+        if code < chars[mid][0]:
+            high = mid - 1
+        elif code > chars[mid][1]:
+            low = mid + 1
+        else:
+            return True
+    return False
+
+
+def chars_lacking(text, chars):
+    """The characters of a text that a font has no glyph for, each once, in the order of the text. ``chars`` are its
+    ``font_chars``; with ``None`` (not known) nothing is said to lack."""
+    if chars is None:
+        return []
+    return list(dict.fromkeys(char for char in text if not _has_char(chars, ord(char))))
+
+
+def char_name(char):
+    """How a sentence names a character: in quotes, or as ``U+FE0F`` when a reader would not see it there."""
+    code = ord(char)
+    return f"U+{code:04X}" if any(first <= code <= last for first, last in _UNSEEN) else f'"{char}"'
+
+
+def lacking_sentence(role, slot, lacking):
+    """The sentence for the characters a file of a role has no glyph for."""
+    named = ", ".join(char_name(char) for char in lacking[:MOST_CHARS_NAMED])
+    more = f" and {len(lacking) - MOST_CHARS_NAMED} more" if len(lacking) > MOST_CHARS_NAMED else ""
+    font = f'the font "{role}"' if slot == "regular" else f'the {slot} file of the font "{role}"'
+    return f"{font} has no {named}{more}, so the card shows a box or a gap in {'its' if len(lacking) == 1 else 'their'} place"
+
+
+def run_slot(kind, weight, has_italic, has_bold):
+    """Which file of a role draws a run: "regular", "italic" or "bold"."""
+    if kind == "both" and not has_italic:
+        kind = "bold"
+    weight = weight or REGULAR_WEIGHT
+    if kind in ("bold", "both"):
+        weight = max(BOLD_WEIGHT, weight)
+    if kind in ("italic", "both"):
+        return "italic" if has_italic else "regular"
+    return "bold" if weight >= BOLD_FROM and has_bold else "regular"
 
 
 # ---------- the edges of the card ----------

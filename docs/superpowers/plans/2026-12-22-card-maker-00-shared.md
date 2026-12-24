@@ -119,7 +119,7 @@ Work folder: `E:\AI\ideas\trading-card-game-with-comfyui`. Read from it, write n
 
 | File | Responsibility | Made in |
 |---|---|---|
-| `nodes/card_core.py` | Standard library only. File formats, columns, text runs, fitting, sizes, CSV, names, picture matching, placing, the deck check, the print grid. | 01, grows in 03, 04, 05, 11, 06, 07, 08, 10 |
+| `nodes/card_core.py` | Standard library only. File formats, columns, text runs, fitting, sizes, CSV, names, picture matching, placing, the deck check, the print grid, what a font file can do; which characters of a text a font does not have (`font_chars`, `chars_lacking`, `char_name`, `lacking_sentence`) and which file of a role draws a run (`run_slot`). | 01, grows in 03, 04, 05, 11, 06, 07, 08, 10, 14 |
 | `nodes/card_draw.py` | Pillow. Fonts, drawing a card from a layout and a card, the flat sketch. | 01, grows in 03, 05, 11, 08, 10 |
 | `nodes/card_print.py` | Pillow. Pages, PDF, PNG pages, single cards with one back. | 07 |
 | `nodes/card_frame.py`, `web/js/card_frame.js` | The frame's panels and its boxes for the Prompt Builder. They use `card_core` and the pack's `layout_formats`. | 08 |

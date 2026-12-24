@@ -2,12 +2,14 @@
 import json
 import random
 import re
+import struct
 import time
 from pathlib import Path
 
 import pytest
 
 CARDS = Path(__file__).resolve().parent.parent / "web" / "cards"
+FONTS = CARDS / "fonts"
 STARTERS = ["creature-duel", "oracle-deck", "stat-battle", "party-quiz", "monster-battle", "card-back"]
 SAMPLE_DECKS = {"creature-duel": "latent-realms", "oracle-deck": "oracle-of-dawn", "stat-battle": "beast-battle",
                 "party-quiz": "pub-quiz", "monster-battle": "wild-drakes", "card-back": "card-back"}
@@ -1185,3 +1187,62 @@ def test_the_axes_of_the_packs_fonts_and_of_broken_ones():
 @pytest.mark.parametrize("kind, regular, italic, bold, said", CASES["font_lacks"])
 def test_what_the_fonts_of_a_role_cannot_do(kind, regular, italic, bold, said):
     assert C.font_lacks("t", kind, {"regular": regular, "italic": italic, "bold": bold}) == said
+
+
+@pytest.mark.parametrize("what, data, chars", CASES["font_chars"], ids=[what for what, *_ in CASES["font_chars"]])
+def test_font_chars(what, data, chars):
+    assert C.font_chars(bytes.fromhex(data)) == chars
+
+
+def test_font_chars_of_the_pack():
+    fonts = {name: (FONTS / name).read_bytes() for name in C.PACK_FONTS}
+    chars = {name: C.font_chars(data) for name, data in fonts.items()}
+    assert {name: [len(r), sum(b - a + 1 for a, b in r)] for name, r in chars.items()} == {
+        "BebasNeue-Regular.ttf": [72, 461], "Cinzel[wght].ttf": [52, 367], "EBGaramond-Italic[wght].ttf": [200, 1972],
+        "EBGaramond[wght].ttf": [199, 2091], "Inter[opsz,wght].ttf": [206, 2849]}
+    for name, r in chars.items():
+        assert r == sorted(r) and all(a <= b for a, b in r) and all(r[i][1] + 1 < r[i + 1][0] for i in range(len(r) - 1)), name
+        assert C.chars_lacking("Gr\u00f6\u00dfe \u00e4\u00f6\u00fc \u00c4\u00d6\u00dc \u00df \u20ac \u2014 \u00b7 \u00d7 \u00bd 0189 AZ az", r) == [], name
+        assert C.chars_lacking("\u2665\u2605\u2713\ufe0f", r) == ["\u2665", "\u2605", "\u2713", "\ufe0f"] or name.startswith("Inter"), name
+    assert C.chars_lacking("\u1e9e\u0416", chars["Cinzel[wght].ttf"]) == ["\u1e9e", "\u0416"]
+    assert C.chars_lacking("\u1e9e\u0416", chars["Inter[opsz,wght].ttf"]) == []
+
+
+def test_font_chars_never_raises():
+    inter = (FONTS / "Inter[opsz,wght].ttf").read_bytes()
+    rnd = random.Random(14)
+    for cut in rnd.sample(range(len(inter)), 400):
+        C.font_chars(inter[:cut])
+    for _ in range(4000):
+        C.font_chars(rnd.choice((b"\0\1\0\0", b"OTTO", b"true")) + rnd.randbytes(rnd.randint(0, 300)))
+    at, length = C._font_table(inter, b"cmap")
+    head = b"\0\1\0\0" + struct.pack(">HHHH", 1, 16, 0, 0) + b"cmap" + struct.pack(">III", 0, 28, length)     # a font of this one table
+    assert C.font_chars(head + inter[at:at + length]) == C.font_chars(inter)
+    for _ in range(3000):                                                                           # the table with 1 to 6 bytes changed
+        table = bytearray(inter[at:at + length])
+        for _ in range(rnd.randint(1, 6)):
+            table[rnd.randrange(length)] = rnd.choice((0, 1, 255, rnd.randrange(256)))
+        got = C.font_chars(head + bytes(table))
+        assert got is None or all(0 <= a <= b <= 0x10FFFF for a, b in got)
+
+
+def test_the_characters_of_a_font_are_read_quickly():
+    inter = (FONTS / "Inter[opsz,wght].ttf").read_bytes()                                           # the largest table of the pack
+    start = time.perf_counter()
+    for _ in range(50):
+        C.font_chars(inter)
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("what, text, chars, lacking", CASES["chars_lacking"], ids=[what for what, *_ in CASES["chars_lacking"]])
+def test_chars_lacking(what, text, chars, lacking):
+    assert C.chars_lacking(text, chars) == lacking
+
+
+def test_char_names_sentences_and_slots():
+    for char, name in CASES["char_names"]:
+        assert C.char_name(char) == name, name
+    for role, slot, lacking, sentence in CASES["lacking_sentences"]:
+        assert C.lacking_sentence(role, slot, lacking) == sentence
+    for kind, weight, has_italic, has_bold, slot in CASES["run_slot"]:
+        assert C.run_slot(kind, weight, has_italic, has_bold) == slot, (kind, weight, has_italic, has_bold)
