@@ -187,7 +187,7 @@ const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 // A key of the object itself: a plain lookup would also find "constructor" and the like.
 const own = (object, key) => (object != null && Object.hasOwn(object, key) ? object[key] : undefined);
 // Whether Python takes a value for true: an empty list or object is not.
-const isSet = (v) => (Array.isArray(v) ? v.length > 0 : isDict(v) ? Object.keys(v).length > 0 : Boolean(v));
+export const isSet = (v) => (Array.isArray(v) ? v.length > 0 : isDict(v) ? Object.keys(v).length > 0 : Boolean(v));
 
 // A value as Python writes it into a sentence; a text inside a list or an object stands in quotes there.
 function shownValue(v, inside = false) {
@@ -335,6 +335,10 @@ export function readLayout(raw) {
   return guarded(() => {
     const data = typeof raw === "string" ? loadJson(raw, "The card layout") : structuredClone(raw);
     if (!isDict(data) || own(data, "format") !== LAYOUT_FORMAT) {
+      if (isDict(data) && Object.hasOwn(data, "compositional_deconstruction")) {
+        throw new Refused('This is not a card layout but the boxes of a frame (the output "frame_boxes" of ITL Card Layout): '
+          + 'a card layout comes from its output "layout".');
+      }
       throw new Refused(`This is not a card layout: a layout file says "format": "${LAYOUT_FORMAT}".`);
     }
     checkVersion(data, "The card layout");

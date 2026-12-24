@@ -144,7 +144,8 @@ def test_the_progress_bar_goes_one_step_per_card(monkeypatch):
 def test_the_layout_node_hands_its_layout_on():
     from nodes.card_nodes import ITLCardLayout
     text = (Path(__file__).resolve().parent.parent / "web" / "cards" / "layouts" / "party-quiz.json").read_text(encoding="utf-8")
-    (out,) = ITLCardLayout.execute(layout_json=text).result
+    out, *_ = ITLCardLayout.execute(layout_json=text).result
+    assert out == text                                                # not written anew: the stamps of a run are made of it
     assert json.loads(out)["name"] == "Party quiz"
     cards, _, _ = run(layout=out, deck=json.dumps({"category": "Nature", "question": "Why?", "answer": "so", "id": "1"}))
     assert cards.shape == (1, 750, 1050, 3)
@@ -152,12 +153,31 @@ def test_the_layout_node_hands_its_layout_on():
         ITLCardLayout.execute(layout_json='{"format": "x"}')
 
 
+def test_the_layout_node_gives_sketch_and_boxes():
+    from nodes.card_nodes import ITLCardLayout
+    text = (Path(__file__).resolve().parent.parent / "web" / "cards" / "layouts" / "creature-duel.json").read_text(encoding="utf-8")
+    out, sketch, boxes = ITLCardLayout.execute(layout_json=text).result
+    assert json.loads(out)["name"] == "Creature duel"
+    assert sketch.shape == (1, 1568, 1120, 3) and sketch.dtype == torch.float32 and float(sketch.min()) == 0 and float(sketch.max()) <= 1.0
+    assert sketch[0, 10, 10].tolist() == [torch.tensor(128 / 255, dtype=torch.float32).item()] * 3      # the ground
+    assert len(json.loads(boxes)["compositional_deconstruction"]["elements"]) == 7
+
+
+def test_the_prompt_builder_reads_the_frame_boxes():
+    from nodes.card_nodes import ITLCardLayout, _read_file
+    from nodes.layout_formats import import_layout, loads_layout
+    boxes = ITLCardLayout.execute(layout_json=_read_file("layouts", "party-quiz")).result[2]
+    found, scene, *_ = import_layout(loads_layout(boxes), "ideogram", 1568, 1120)
+    assert len(found) == len(json.loads(boxes)["compositional_deconstruction"]["elements"]) > 0
+    assert scene["high_level_description"] == "a trading card frame"
+
+
 def test_the_layout_node_starts_with_a_layout_that_can_be_used():
     from nodes.card_core import read_layout
     from nodes.card_nodes import ITLCardLayout
     schema = ITLCardLayout.define_schema()
     assert schema.node_id == "ITLCardLayout" and not schema.is_output_node
-    assert [i.id for i in schema.inputs] == ["layout_json"] and [o.display_name for o in schema.outputs] == ["layout"]
+    assert [i.id for i in schema.inputs] == ["layout_json"] and [o.display_name for o in schema.outputs] == ["layout", "sketch", "frame_boxes"]
     assert read_layout(schema.inputs[0].default)["name"] == "Creature duel"
 
 

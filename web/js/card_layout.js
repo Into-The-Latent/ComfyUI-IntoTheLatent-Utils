@@ -7,6 +7,9 @@
  * as files (fileBar in web/js/card_ui.js), in itl/cards/layouts/ of ComfyUI's user folder; the sizes a person keeps are
  * in itl/cards/sizes.json beside it, one list for all layouts.
  *
+ * It also says what every field is in the frame that an image model draws (web/js/card_frame.js), shows the flat sketch
+ * the node gives out, and sends the panels of the frame as boxes to an ITL Ideogram 4 Prompt Builder of the same workflow.
+ *
  * The layout lives as JSON text in the hidden widget `layout_json`, which is what Python reads and what a workflow
  * saves. On the page, for the other card nodes:
  *   node._cardLayout                   the layout as an object, or null while the text in the widget cannot be read
@@ -24,13 +27,15 @@
 import { addMiddleClickPan, addWheelPassthrough, chainCallback, hideWidgetForGood } from "./utility.js";
 import { supportBar } from "./card_support.js";
 import * as C from "./card_core.js";
+import * as F from "./card_frame.js";
 import { ask, askName, claimKey, el, fileBar, files, injectStyle, isAsking, isTextField, loadFonts, numberField, starterDecks, starterLayouts, statusLine } from "./card_ui.js";
 import { drawCard, samplePictures } from "./card_draw.js";
 import { deckPictures } from "./card_pictures.js";
-import { deckbuildersBehind } from "./card_deckbuilder.js";
+import { deckbuildersBehind, keepStep } from "./card_deckbuilder.js";
+import { downstreamNodes } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
 
-const NODE_ID = "ITLCardLayout";
+const NODE_ID = "ITLCardLayout", BUILDER_ID = "ITLIdeogram4PromptBuilder", MOSS_ID = "ITLMossImagePromptBuilder";
 const LAYOUTS_DIR = "itl/cards/layouts";
 const SIZES_FILE = "itl/cards/sizes.json";
 const DEFAULT_WIDTH = 700, MIN_WIDTH = 620;
@@ -49,6 +54,8 @@ const KIND_LOOK = {
   text: ["Text", "#9ac7f0"], textblock: ["Text block", "#d0a0f0"], picture: ["Picture", "#8fd18f"], icons: ["Icons", "#f0c674"],
   statbar: ["Stat bar", "#f0a07a"], list: ["List", "#7ad0c8"], shape: ["Shape", "#c0c0c0"],
 };
+const FRAME_CHOICES = [["plate", "a plate"], ["window", "a window"], ["badge", "a badge"], ["none", "not in the frame"]];
+const MOST_TITLE = 36;                  // characters of the title of a node on a button
 const FIT_WORDS = { cover: "cover: cut to fill the box", fill: "fill: stretched, for a frame" };
 
 const FONT = `-apple-system,"Segoe UI",Roboto,sans-serif`;
@@ -93,10 +100,12 @@ injectStyle("itl-card-layout-style", `
   .itl-card-layout-legend i{display:inline-block;width:14px;border-top:2px dashed;vertical-align:middle;margin:0 4px 0 8px}
   .itl-card-layout-card{position:relative;overflow:hidden;user-select:none;touch-action:none;outline:1px solid #ffffffaa;background:#1b1b1b}
   .itl-card-layout-card>.itl-card-draft{position:absolute;inset:0;opacity:.6;pointer-events:none}
+  .itl-card-layout-card.flat{background:${F.SKETCH_GROUND}}
   .itl-card-layout-card.flat>.itl-card-draft{display:none}
+  .itl-card-layout-panel{position:absolute}
   .itl-card-layout-box{position:absolute;box-sizing:border-box;border:2px dashed #ffffffaa;cursor:move}
   .itl-card-layout-chosen{position:absolute;box-sizing:border-box;border:2px solid #e0a030;background:#e0a03022;pointer-events:none}
-  .itl-card-layout-box span{position:absolute;left:2px;top:1px;max-width:calc(100% - 4px);box-sizing:border-box;overflow:hidden;
+  .itl-card-layout-panel span{position:absolute;left:2px;top:1px;max-width:calc(100% - 4px);box-sizing:border-box;overflow:hidden;
     text-overflow:ellipsis;font-size:10px;line-height:1.3;color:#111;background:#ffffffcc;padding:0 3px;border-radius:2px;white-space:nowrap}
   .itl-card-layout-handle{position:absolute;width:11px;height:11px;box-sizing:border-box;background:#fff;border:1px solid #000;cursor:nwse-resize}
   .itl-card-layout-near{position:absolute;width:11px;height:11px;background:#ffd23c;clip-path:polygon(0 0,100% 0,100% 100%);pointer-events:none}
@@ -130,6 +139,7 @@ const emptyLayout = () => C.readLayout({
 }).layout;
 
 const fieldName = (f) => f.name || f.label || f.takes || KIND_LOOK[f.kind][0];
+const textOnly = (value) => (typeof value === "string" ? value : "");           // the reader leaves the words for the frame as they are
 const hex = ([r, g, b]) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
 const roundTo = (value, places) => Number(value.toFixed(places));
 const option = (words, value, isDisabled = false) => { const o = new Option(words, value); o.disabled = isDisabled; return o; };
@@ -206,8 +216,8 @@ class LayoutEditor {
     this.sizeGrid = el("div", "itl-card-layout-size");
     this.buildSizeInputs();
     this.pixels = el("div", "itl-card-hint itl-card-layout-info");
-    this.keepSize = this.button("Save as my size\u2026", "Keep this size under a name, for every layout", () => this.sizeJob(() => this.saveSize()));
-    this.dropSize = this.button("Remove from my sizes", "Take this size out of the list. The layouts that have it stay as they are", () => this.sizeJob(() => this.removeSize()));
+    this.keepSize = this.button("Save as my size\u2026", "Keep this size under a name, for every layout", () => this.job(() => this.saveSize()));
+    this.dropSize = this.button("Remove from my sizes", "Take this size out of the list. The layouts that have it stay as they are", () => this.job(() => this.removeSize()));
     const sizeButtons = el("div", "itl-card-layout-row");
     sizeButtons.style.margin = "6px 0 14px";
     sizeButtons.append(this.keepSize, this.dropSize);
@@ -221,7 +231,18 @@ class LayoutEditor {
     for (const [kind, [words]] of Object.entries(KIND_LOOK)) kinds.append(new Option(words, kind));
     const addRow = el("div", "itl-card-layout-row");
     addRow.append(kinds, this.button("+ Add", "Put a new field into the middle of the card", () => this.addField(kinds.value)));
-    left.append(label("Card size"), sizeRow, this.sizeGrid, this.pixels, sizeButtons, label("Fields", "the top one is in front"), this.list, addRow);
+    addRow.style.marginBottom = "14px";
+    this.frameWords = el("input", "", null, "For the image model that draws the frame, such as: an ornate fantasy card frame, ember red and gold");
+    this.frameWords.placeholder = F.CARD_WORDS;
+    this.frameWords.maxLength = F.MOST_FRAME_WORDS;
+    this.frameWords.addEventListener("input", () => this.edit(() => {
+      if (this.frameWords.value) this.layout.frameWords = this.frameWords.value; else delete this.layout.frameWords;
+    }, "typing"));
+    this.send = this.button("Send boxes to the Prompt Builder", "Fill the ITL Ideogram 4 Prompt Builder of this workflow with one box per panel of the frame",
+      () => this.job(() => this.sendBoxes()));
+    this.send.style.cssText = "width:100%;margin-top:6px";
+    left.append(label("Card size"), sizeRow, this.sizeGrid, this.pixels, sizeButtons, label("Fields", "the top one is in front"), this.list, addRow,
+      label("The frame as a whole"), this.frameWords, this.send);
 
     this.tools = el("div", "itl-card-layout-tools");
     const check = (text, on, run, title) => {
@@ -235,7 +256,7 @@ class LayoutEditor {
     };
     check("Guides", true, (on) => { this.guides = on; this.drawCard(); }, "The lines of the bleed, the cut and the safe edge");
     check(`Snap ${SNAP_MM} mm`, true, (on) => { this.snap = on; }, "Dragged boxes land on whole steps of half a millimetre");
-    check("Flat sketch", false, (on) => { this.flat = on; this.drawCard(); }, "The boxes as flat colours with their names, without the card");
+    check("Flat sketch", false, (on) => { this.flat = on; this.drawCard(); }, "The frame's panels as the output sketch has them, with the names of the fields written in");
     this.undo = this.button("\u21b6", "Undo (Ctrl+Z)", () => this.travel("undo"));
     this.redo = this.button("\u21b7", "Redo (Ctrl+Y)", () => this.travel("redo"));
     const steps = el("span", "itl-card-layout-row");
@@ -255,7 +276,8 @@ class LayoutEditor {
     this.draft = el("div");
     this.safeLine = el("div", "itl-card-layout-safe");
     this.boxes = el("div");
-    this.card.append(this.draft, this.safeLine, this.boxes);
+    this.sketch = el("div");                                // the panels of the frame, with "Flat sketch" on
+    this.card.append(this.draft, this.sketch, this.safeLine, this.boxes);
     this.around = el("div", "itl-card-layout-around");      // the card with its bleed
     this.around.append(this.card);
     this.legend = el("div", "itl-card-layout-legend");
@@ -375,8 +397,8 @@ class LayoutEditor {
     this.drawSize();
   }
 
-  // Save or remove a size. What goes wrong is said, and the layout stays as it is.
-  async sizeJob(run) {
+  // Save or remove a size, or send the boxes. What goes wrong is said, and the layout stays as it is.
+  async job(run) {
     try { await run(); } catch (e) { this.status.say(e.message, "error"); }
   }
 
@@ -433,6 +455,60 @@ class LayoutEditor {
     await this.writeSizes((now) => C.removeSize(now, name), read.problem);
     if (this.layout?.size.name === name) this.nameSize(size, "Custom");
     this.status.say(`"${name}" removed from sizes.json. This layout keeps its size as a custom size.`, "ok");
+  }
+
+  // ----- the boxes for the Prompt Builder -----
+  /** The Prompt Builder that gets the boxes, or null when there is none or none was chosen: the only one, else the one behind `frame_boxes`. */
+  async choosePromptBuilder() {
+    const { graph, outputs } = this.node, ofType = (id) => (graph?.nodes ?? []).filter((n) => n.type === id || n.comfyClass === id);
+    const builders = ofType(BUILDER_ID);
+    if (!builders.length) {
+      const moss = ofType(MOSS_ID).length ? " Boxes for MOSS-Image are not built yet." : "";
+      this.status.say(`No ITL Ideogram 4 Prompt Builder was found beside this node. One inside a subgraph, or outside this one, is not seen.${moss}`, "warn");
+      return null;
+    }
+    const behind = downstreamNodes({ graph, outputs: outputs.filter((o) => o.name === "frame_boxes") });
+    const wired = builders.filter((n) => behind.includes(n)), found = builders.length > 1 && wired.length ? wired : builders;
+    if (found.length === 1) return found[0];
+    const names = found.map((n) => `${C.cutText(String(n.title ?? ""), MOST_TITLE)[0]} (#${n.id})`);            // the number: titles can be the same
+    return found[names.indexOf(await ask(this.send, "Which Prompt Builder gets the boxes?", [...names, "Cancel"]))] ?? null;
+  }
+
+  /**
+   * Fill a Prompt Builder with the panels of the frame. The layout owns the boxes and the description; background, style, lighting and
+   * colours are typed in the builder and stay. What is replaced there is asked about.
+   */
+  async sendBoxes() {
+    if (!this.layout) { this.edit(null); return; }          // says what is wrong with it
+    this.status.say("");                                    // what was said of the boxes before
+    if (!F.framePanels(this.layout).length) {
+      this.status.say("This layout has no panel to send: every field is a shape, hidden, or set to 'not in the frame'.", "warn");
+      return;
+    }
+    const builder = await this.choosePromptBuilder();
+    if (!builder) return;
+    const obj = F.frameCaption(this.layout), { high_level_description } = obj;
+    // A description that comes into the builder through a wire is the one a run uses: the layout's is not asked about, and said to be unused.
+    const isWired = (name) => builder.inputs?.find((i) => i.name === name)?.link != null, isDescriptionWired = isWired("high_level_description");
+    const old = builder._boxes.length, other = isDescriptionWired ? "" : C.strip(textOnly(builder._itlScene().high_level_description));
+    const goes = [old && `${old} box${old === 1 ? "" : "es"}`, other && other !== high_level_description && "description"].filter(Boolean);
+    if (goes.length && await ask(this.send, `Replace the ${goes.join(" and the ")} of the Prompt Builder?`, ["Replace", "Cancel"]) !== "Replace") return;
+    const scene = { ...builder._itlScene(), high_level_description };
+    const wired = [], [width, height] = F.sketchSize(this.layout);
+    for (const [name, value] of [["width", width], ["height", height]]) {
+      const widget = builder.widgets?.find((w) => w.name === name);
+      if (isWired(name)) wired.push([name, value]);
+      else if (widget) {
+        widget.value = value;
+        widget.callback?.(value);
+      }
+    }
+    builder._itlLoadCaption({ obj, format: "ideogram" }, scene);
+    keepStep();                                             // what the builder had comes back with ComfyUI's undo
+    const count = F.framePanels(this.layout).length, names = wired.map(([name]) => name), isBoth = wired.length > 1;
+    const byHand = wired.length ? ` The Prompt Builder's ${names.join(" and ")} come${isBoth ? "" : "s"} through a wire: set ${isBoth ? "them" : "it"} to ${wired.map(([, value]) => value).join(" x ")} there.` : "";
+    const unused = isDescriptionWired ? " Its description comes through a wire, so the one of this layout is not used in a run." : "";
+    this.status.say(`${count} box${count === 1 ? "" : "es"} sent to the Prompt Builder.${byHand}${unused}`, byHand || unused ? "warn" : "ok");
   }
 
   // ----- the layout -----
@@ -632,6 +708,7 @@ class LayoutEditor {
     this.drawCard();
     this.drawList();
     this.drawSettings();
+    this.frameWords.value = textOnly(this.shown().frameWords);
   }
 
   drawSize() {
@@ -696,14 +773,22 @@ class LayoutEditor {
       Object.assign(node.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%" });
       return node;
     };
+    // The sketch as render_sketch in nodes/card_draw.py makes it; only the names are the page's.
+    const [sketchW, sketchH] = F.sketchSize(layout), shownPart = parseFloat(this.card.style.width) / sketchW;
+    this.sketch.replaceChildren(...(this.flat ? F.framePanels(layout) : []).map((panel) => {
+      const area = place(el("div", "itl-card-layout-panel"), panel.box);
+      area.style.background = F.SKETCH_COLOURS[panel.kind];
+      // A shadow, because a border has a whole pixel at least and would make a thin badge larger.
+      const [x, y, w, h] = panel.box, px = (from, to, side) => Math.round(to * side) - Math.round(from * side);
+      const line = panel.kind === "badge" ? F.badgeLine(px(x, x + w, sketchW), px(y, y + h, sketchH)) : 0;
+      if (line) area.style.boxShadow = `inset 0 0 0 ${line * shownPart}px ${F.SKETCH_LINE}`;
+      area.append(el("span", "", panel.name));
+      return area;
+    }));
     const boxes = fields.flatMap((field, i) => {
-      if (field.hide) return [];
+      if (C.isSet(field.hide) || (this.flat && F.panelKind(field) === "none")) return [];
       const box = place(el("div", "itl-card-layout-box"), field.box);
       box.dataset.i = i;
-      if (this.flat) {
-        box.style.background = KIND_LOOK[field.kind][1] + "66";
-        box.append(el("span", "", fieldName(field)));
-      }
       if (!C.crossesSafeEdge(field, layout)) return [box];
       const near = el("div", "itl-card-layout-near"), [x, y, w] = field.box;            // in the corner of the box, never outside the card
       near.style.left = `clamp(0px, ${(x + w) * 100}% - 11px, 100% - 11px)`;
@@ -712,7 +797,7 @@ class LayoutEditor {
     });
     const field = fields[this.chosen];
     if (this.near) this.near.hidden = !field || !C.crossesSafeEdge(field, layout);
-    if (field && !field.hide) {                             // over all boxes; the handle never outside the card
+    if (field && !C.isSet(field.hide)) {                    // over all boxes; the handle never outside the card
       const handle = el("div", "itl-card-layout-handle"), [x, y, w, h] = field.box;
       handle.style.left = `clamp(0px, ${(x + w) * 100}% - 7px, 100% - 11px)`;
       handle.style.top = `clamp(0px, ${(y + h) * 100}% - 7px, 100% - 11px)`;
@@ -725,7 +810,7 @@ class LayoutEditor {
   drawList() {
     const { fields } = this.shown(), scroll = this.list.scrollTop;
     this.list.replaceChildren(...fields.map((field, i) => {
-      const row = el("div", (i === this.chosen ? "on" : "") + (field.hide ? " hid" : ""));
+      const row = el("div", (i === this.chosen ? "on" : "") + (C.isSet(field.hide) ? " hid" : ""));
       const [words, colour] = KIND_LOOK[field.kind], tag = el("i", "", words);
       tag.style.background = colour;
       const act = (sign, title, run) => {
@@ -736,7 +821,7 @@ class LayoutEditor {
       row.append(tag, el("b", "", fieldName(field), fieldName(field)),
         act("\u25b2", "Bring forward", () => this.moveField(i, i + 1)),
         act("\u25bc", "Send back", () => this.moveField(i, i - 1)),
-        act(field.hide ? "\u25cb" : "\u25cf", "Show or hide on the card", () => this.edit(() => { if (field.hide) delete field.hide; else field.hide = true; })));
+        act(C.isSet(field.hide) ? "\u25cb" : "\u25cf", "Show or hide on the card", () => this.edit(() => { if (C.isSet(field.hide)) delete field.hide; else field.hide = true; })));
       row.addEventListener("click", () => this.choose(i));
       row.draggable = true;
       row.addEventListener("dragstart", (e) => { this.dragged = i; e.dataTransfer.effectAllowed = "move"; e.stopPropagation(); });
@@ -777,6 +862,7 @@ class LayoutEditor {
       this.settings.replaceChildren(...rows);
       return;
     }
+    let fitBox = null;
     const { kind } = field, is = (...kinds) => kinds.includes(kind);
     // An empty value is a key that is not set.
     const set = (key, value, reason = "typing") => this.edit(() => {
@@ -844,12 +930,12 @@ class LayoutEditor {
     }
     if (is("statbar")) row("Label", textInput("label", "The word in front of the bar"));
     if (is("picture")) {
-      const fit = select("fit", Object.entries(FIT_WORDS), field.fit === "fill" ? "fill" : "cover");
+      fitBox = select("fit", Object.entries(FIT_WORDS), field.fit === "fill" ? "fill" : "cover");
       const placing = [el("span", "", "Placing"), four(...this.placeInputs(field).map(([words, input]) => labelled(words, input)))];
       const showPlacing = () => { for (const part of placing) part.hidden = field.fit === "fill"; };             // a stretched picture has none
-      fit.addEventListener("change", showPlacing);
+      fitBox.addEventListener("change", showPlacing);
       showPlacing();
-      row("Fit", fit);
+      row("Fit", fitBox);
       rows.push(...placing);
     }
     // A typed place is held on the card, a typed size is taken as it is, up to twice the card.
@@ -875,6 +961,22 @@ class LayoutEditor {
     row("Turn", select("rotate", (turns.includes(turn) ? turns : [...turns, turn]).map((a) => [a, a]), turn, (v) => Number(v) || null));
     const columns = C.layoutColumns(layout);
     row("Show only if", select("showIf", [["", "always"], ...columns.map((c) => [c, c])], field.showIf || ""));
+    const inFrame = select("frame", FRAME_CHOICES, F.panelKind(field), (kind) => (kind === F.panelKind({ ...field, frame: null }) ? "" : kind));
+    inFrame.title = "What this field is in a frame that an image model draws";
+    const looks = textInput("frameWords", "Words for the image model that draws the frame, such as: a parchment name plate");
+    looks.value = textOnly(field.frameWords);
+    looks.maxLength = F.MOST_FRAME_WORDS;
+    const looksRow = [el("span", "", "What it looks like"), looks];
+    const showInFrame = () => {                             // the default follows the kind, and "fit" of a picture
+      const panel = F.panelKind(field);
+      inFrame.value = panel;
+      looks.placeholder = F.PANEL_WORDS[panel] ?? "";
+      for (const part of looksRow) part.hidden = panel === "none";
+    };
+    for (const box of [inFrame, fitBox]) box?.addEventListener("change", showInFrame);
+    showInFrame();
+    row("In the frame", inFrame);
+    rows.push(...looksRow);
     row("", four(this.button("Duplicate", "A copy of this field beside it", () => this.copyField()),
       this.button("Remove this field", "", () => this.removeField())));
     this.settings.replaceChildren(...rows);

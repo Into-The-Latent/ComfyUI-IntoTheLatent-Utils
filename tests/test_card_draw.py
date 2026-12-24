@@ -8,6 +8,7 @@ from PIL import Image
 
 from nodes import card_core as C
 from nodes import card_draw as D
+from nodes import card_frame as F
 
 FONT_DIR = os.path.join(D.CARDS_DIR, "fonts")
 
@@ -736,3 +737,56 @@ def test_two_fields_and_a_turned_one_use_the_cards_placing():
                 {"kind": "picture", "takes": "art", "box": [0.5, 0.5, 0.5, 0.5], "rotate": 90, "place": "0 0 100"}])
     img = draw(lay, {"art": "x", "art_place": "100 50 100"}, pictures=halves())[0]
     assert img.getpixel((3, 25))[2] > 200 and img.getpixel((75, 53))[2] > 200 and img.getpixel((75, 96))[2] > 200
+
+
+def test_the_flat_sketch():
+    lay = layout("creature-duel")
+    img = D.render_sketch(lay)
+    assert img.size == (1120, 1568) and img.mode == "RGB"
+
+    def at(box, dx=0.5, dy=0.5):
+        return img.getpixel((round((box[0] + box[2] * dx) * 1120), round((box[1] + box[3] * dy) * 1568)))
+
+    panels = {p["name"]: p for p in F.frame_panels(lay)}
+    assert at(panels["art"]["box"]) == (0, 0, 0)                      # the window
+    assert at(panels["rules"]["box"]) == (232, 224, 204)              # a plate
+    assert at(panels["cost"]["box"]) == (232, 224, 204)               # a badge, inside its line
+    assert img.getpixel((10, 10)) == (128, 128, 128)                  # the ground
+    assert {colour for _, colour in img.getcolors()} == {(0, 0, 0), (232, 224, 204), (128, 128, 128), (32, 32, 32)}        # flat, and no text
+    lay["fields"] = [f for f in lay["fields"] if f["kind"] == "shape"]
+    assert [colour for _, colour in D.render_sketch(lay).getcolors()] == [(128, 128, 128)]
+
+
+@pytest.mark.parametrize("size, px", [((63.5, 88.9), (1120, 1568)), ((88.9, 63.5), (1568, 1120)), ((70, 70), (1568, 1568)), ((300, 20), (1568, 96))])
+def test_a_badge_has_its_line_inside_its_box(size, px):
+    lay = C.read_layout({"format": "itl-card-layout", "size": {"width_mm": size[0], "height_mm": size[1]},
+                         "fields": [{"kind": "icons", "box": [0.25, 0.25, 0.5, 0.5]}]})
+    img = D.render_sketch(lay)
+    (w, h), line, inside, ground = px, (32, 32, 32), (232, 224, 204), (128, 128, 128)
+    assert img.size == px
+    row = [img.getpixel((w // 4 + dx, h // 2)) for dx in (-1, 0, 3, 4)]
+    column = [img.getpixel((w // 2, h * 3 // 4 + dy)) for dy in (-5, -4, -1, 0)]
+    assert row == [ground, line, line, inside] and column == [inside, line, line, ground]
+
+
+@pytest.mark.parametrize("px, line", [(8, 4), (7, 3), (3, 1), (2, 1), (1, 0)])
+def test_the_line_of_a_thin_badge_stays_in_its_box(px, line):
+    # Pillow paints a line of 4 px beside a rectangle that is thinner
+    lay = C.read_layout({"format": "itl-card-layout", "size": {"width_mm": 70, "height_mm": 70},
+                         "fields": [{"kind": "icons", "box": [0.25, 0.25, 0.5, px / 1568]}]})
+    img = D.render_sketch(lay)
+    ground = img.copy()
+    ground.paste((128, 128, 128), (392, 392, 392 + 784, 392 + px))
+    assert ground.getcolors() == [(1568 * 1568, (128, 128, 128))]     # nothing outside the box
+    column = [img.getpixel((784, 392 + dy)) for dy in range(px)]
+    assert column == [(32, 32, 32)] * line + [(232, 224, 204)] * (px - 2 * line) + [(32, 32, 32)] * line
+
+
+def test_a_sketch_of_odd_boxes():
+    lay = layout("creature-duel")
+    lay["fields"] = [{"kind": "text", "box": [-0.5, -0.5, 1, 1]}, {"kind": "icons", "box": [0.8, 0.8, 0.002, 0.002]},
+                     {"kind": "text", "box": [0.7, 0.1, 0.0001, 0.5]}, {"kind": "text", "hide": True, "box": [0, 0.9, 1, 0.1]}]
+    img = D.render_sketch(lay)
+    assert img.getpixel((0, 0)) == img.getpixel((559, 783)) == (232, 224, 204)
+    assert img.getpixel((560, 784)) == img.getpixel((784, 400)) == img.getpixel((500, 1500)) == (128, 128, 128)
+    assert img.getpixel((897, 1255)) == (32, 32, 32)                  # 2 px wide: only its line has room

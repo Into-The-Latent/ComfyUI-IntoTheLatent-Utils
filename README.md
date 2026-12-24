@@ -568,7 +568,7 @@ Start with **Open ▾** and one of the five starters, or with **New** for an emp
 - **The list** has the field in front on top. The arrows, or dragging a line, bring a field forward or send it
   back; the dot hides it.
 - **On the card,** drag a box to move it and its white corner to resize it. With "Snap 0.5 mm" on it lands on half
-  millimetres. "Flat sketch" shows the boxes alone, with their names.
+  millimetres. "Flat sketch" shows the panels of the frame as flat areas with their names, see [A frame that fits](#a-frame-that-fits).
 - **Card size:** six standard sizes, your own, and a button that turns the card, see [below](#card-size-bleed-and-safe-edge).
 - **The draft** is drawn by your browser with the same fonts and rules as the finished card, in boxes 2 % narrower, so
   a text that fits here also fits there. Where the two differ, the finished card is right. It shows the card you have chosen in the ITL Card Deckbuilder behind it;
@@ -613,6 +613,52 @@ give away, and **{ } JSON** shows it as text. "● not saved" stands behind the 
 its file, and you are asked before such a layout would be replaced.
 
 A workflow carries its own copy of the layout, so it also works where the file is missing.
+
+### A frame that fits
+
+A frame drawn by an image model looks best when its panels lie exactly where your layout puts the text. The Layout node
+knows these places and gives them to the model in two ways. The card nodes draw no frame themselves: your own picture workflow does.
+
+![The panels of a layout as a flat sketch, and the same panels as boxes in the Prompt Builder](assets/CardMaker-frame.jpg)
+
+| Way | Output | For | How |
+|---|---|---|---|
+| Boxes | `frame_boxes` | Ideogram 4.6 | Put an [ITL Ideogram 4 Prompt Builder](#itl-ideogram-4-prompt-builder) into the workflow and press **Send boxes to the Prompt Builder** |
+| Sketch | `sketch` | an edit model such as Qwen Image Edit | Wire `sketch` into its picture input and ask for a frame in your style that keeps every panel in its place |
+
+**What each field is in the frame** you set in its settings, under **In the frame**:
+
+| In the frame | Default for | In the sketch |
+|---|---|---|
+| a plate | text, text block, list, stat bar | light and flat: a calm panel that text will be set on |
+| a window | a picture with cover | black: the place the art shows through |
+| a badge | icons | light with a dark line: a small plain panel |
+| not in the frame | a shape, and a picture with fill (the frame itself) | nothing, only the grey ground |
+
+These settings are part of the layout, so after a change of them the next run makes the cards again.
+
+- **What it looks like** is a line of words for that panel, such as "a parchment name plate". **The frame as a whole**, under the
+  list of fields, is the sentence for all of it: "an ornate fantasy card frame, ember red and gold". Both go to the Prompt Builder
+  with the boxes and are not in the sketch. Left empty, each has a plain default.
+- **Send boxes to the Prompt Builder** gives it one box per panel, the description and the size of the sketch. The builder's
+  background, style, lighting and colours stay as they are. It asks first when there are boxes or a description of your own. With
+  several builders it takes the one that `frame_boxes` is wired to, else it asks which. A width, height or description that comes
+  into the builder through a wire stays what the wire brings, and the Layout node says so.
+- **The other way is a wire** from `frame_boxes` into the builder's `import_json`: a run then fills a builder that has no boxes yet, and
+  with `import_mode` on `always` any builder. An import replaces everything in the builder, so on this way its background, style
+  and lighting are emptied too. The wire does not bring the size: set the builder's `width` and `height` by hand to the size of
+  the sketch (1120 x 1568 for a poker card; a Preview Image on `sketch` shows it), else the frame has other proportions than the
+  card.
+- **The sketch** has the proportions of the card, its longer side is 1568 px and both sides are multiples of 32. There is no text
+  in it: the names you see with "Flat sketch" on are only in the editor.
+- **A hidden field** (the dot in the list) is in neither. For a frame without the stats panel hide the stats, make the frame, and
+  show them again. A field with "Show only if" is a panel like the others.
+
+**Back into the deck** in three steps:
+
+1. Save the finished frame as a picture into the folder you use for your frames.
+2. In the ITL Card Deckbuilder read that folder again with **⟳**, see [Pictures from folders](#pictures-from-folders).
+3. Choose the frame in the `frame` column of the cards.
 
 ### ITL Card Deckbuilder
 
@@ -971,6 +1017,8 @@ A layout is one JSON file; the starters are in `web/cards/layouts/` and are good
 - `size` needs `width_mm` and `height_mm`. `dpi` (300), `corner_mm`, `bleed_mm` and `safe_mm` (3 each) may be left out.
 - `takes` is a column of the deck (`name`), or a pattern with columns in brackets (`[power] · [guard]`).
 - Every field may have `name`, `rotate` (degrees), `showIf` (drawn only when that column has a value) and `hide`.
+- For [a frame that fits](#a-frame-that-fits) a field may have `frame` (`plate`, `window`, `badge` or `none`) and `frameWords`, and the
+  layout itself `frameWords` for the whole frame; at most 300 characters each.
 - `max`, `min`, `lineW` and `borderW` are pixels at 300 dpi and grow with the DPI.
 - `fonts` names the files of the roles the fields use. These come with the pack: `Cinzel[wght].ttf`,
   `EBGaramond[wght].ttf`, `EBGaramond-Italic[wght].ttf`, `BebasNeue-Regular.ttf`, `Inter[opsz,wght].ttf`.

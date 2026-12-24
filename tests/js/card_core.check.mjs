@@ -89,6 +89,11 @@ t("a layout written and read again is the same, unknown keys kept, number lists 
   }
   const out = C.writeLayout({ ...C.readLayout(file("web/cards/layouts/oracle-deck.json")).layout, mine: { a: 1 } });
   assert.equal(JSON.parse(out).mine.a, 1);
+  const framed = layout("creature-duel");                             // what a frame is made of
+  Object.assign(framed.fields[2], { frame: "badge", frameWords: "a disc" });
+  framed.frameWords = "red and gold";
+  const again = C.readLayout(C.writeLayout(framed)).layout;
+  assert.deepEqual([again.frameWords, again.fields[2].frame, again.fields[2].frameWords], ["red and gold", "badge", "a disc"]);
   assert.match(out, /"box": \[0, 0, 1, 1\]/);
 });
 
@@ -134,6 +139,12 @@ t("a wrong value outside the fields is named", () => {
     const r = C.readLayout({ ...layoutWith({}), ...c.change });
     assert.equal(r.ok, false, JSON.stringify(c));
     for (const word of c.words) assert.ok(r.error.includes(word), `${JSON.stringify(c)}: ${r.error}`);
+  }
+});
+
+t("a text that is JSON and no object is no layout", () => {
+  for (const text of ["3", "null", "[1]", '"compositional_deconstruction"', "true"]) {
+    assert.deepEqual(C.readLayout(text), { ok: false, error: 'This is not a card layout: a layout file says "format": "itl-card-layout".' }, text);
   }
 });
 

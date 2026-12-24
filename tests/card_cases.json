@@ -236,7 +236,10 @@
     {"change": {"fonts": {"title": {"regular": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ttf"}}}, "words": ["title", "200 characters"]},
     {"change": {"fonts": {"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": {"regular": "a.ttf"}}}, "words": ["font role", "200 characters"]},
     {"change": {"fonts": {"r0": {"regular": "a.ttf"}, "r1": {"regular": "a.ttf"}, "r2": {"regular": "a.ttf"}, "r3": {"regular": "a.ttf"}, "r4": {"regular": "a.ttf"}, "r5": {"regular": "a.ttf"}, "r6": {"regular": "a.ttf"}, "r7": {"regular": "a.ttf"}, "r8": {"regular": "a.ttf"}, "r9": {"regular": "a.ttf"}, "r10": {"regular": "a.ttf"}, "r11": {"regular": "a.ttf"}, "r12": {"regular": "a.ttf"}, "r13": {"regular": "a.ttf"}, "r14": {"regular": "a.ttf"}, "r15": {"regular": "a.ttf"}, "r16": {"regular": "a.ttf"}, "r17": {"regular": "a.ttf"}, "r18": {"regular": "a.ttf"}, "r19": {"regular": "a.ttf"}, "r20": {"regular": "a.ttf"}, "r21": {"regular": "a.ttf"}, "r22": {"regular": "a.ttf"}, "r23": {"regular": "a.ttf"}, "r24": {"regular": "a.ttf"}, "r25": {"regular": "a.ttf"}, "r26": {"regular": "a.ttf"}, "r27": {"regular": "a.ttf"}, "r28": {"regular": "a.ttf"}, "r29": {"regular": "a.ttf"}, "r30": {"regular": "a.ttf"}, "r31": {"regular": "a.ttf"}, "r32": {"regular": "a.ttf"}, "r33": {"regular": "a.ttf"}, "r34": {"regular": "a.ttf"}, "r35": {"regular": "a.ttf"}, "r36": {"regular": "a.ttf"}, "r37": {"regular": "a.ttf"}, "r38": {"regular": "a.ttf"}, "r39": {"regular": "a.ttf"}, "r40": {"regular": "a.ttf"}, "r41": {"regular": "a.ttf"}, "r42": {"regular": "a.ttf"}, "r43": {"regular": "a.ttf"}, "r44": {"regular": "a.ttf"}, "r45": {"regular": "a.ttf"}, "r46": {"regular": "a.ttf"}, "r47": {"regular": "a.ttf"}, "r48": {"regular": "a.ttf"}, "r49": {"regular": "a.ttf"}, "r50": {"regular": "a.ttf"}}}, "words": ["51 font roles", "at most 50"]},
-    {"change": {"background": "white"}, "words": ["background"]}
+    {"change": {"background": "white"}, "words": ["background"]},
+    {"change": {"format": null, "compositional_deconstruction": {}}, "words": ["This is not a card layout but the boxes of a frame (the output \"frame_boxes\" of ITL Card Layout): a card layout comes from its output \"layout\"."]},
+    {"change": {"format": "itl-card-deck", "compositional_deconstruction": null}, "words": ["the boxes of a frame"]},
+    {"change": {"format": null}, "words": ["This is not a card layout: a layout file says \"format\": \"itl-card-layout\"."]}
   ],
   "numbers": [
     ["63,5", 63.5],
@@ -741,5 +744,50 @@
     {"count": 3, "copies": null, "order": [0, 1, 2], "notes": []},
     {"count": 2, "copies": ["0", "0"], "error": "There is nothing to print: the column copies of every card says 0."},
     {"count": 1, "copies": ["0", "0"], "order": [0], "notes": ["The sheet holds 1 of 2 cards."]}
+  ],
+  "frame_defaults": {
+    "words": {"plate": "a calm plain panel for text", "window": "an empty window, flat black", "badge": "a small plain badge"},
+    "card_words": "a trading card frame",
+    "ground": "#808080",
+    "colours": {"plate": "#e8e0cc", "window": "#000000", "badge": "#e8e0cc"},
+    "line": "#202020",
+    "line_px": 4,
+    "long": 1568
+  },
+  "frame_boxes": [
+    {"what": "a portrait card", "size": [63.5, 88.9], "field": {"kind": "text", "box": [0.085, 0.05, 0.56, 0.06]}, "kind": "plate", "box": [0.085, 0.05, 0.56, 0.06], "bbox": [50, 85, 110, 645]},
+    {"what": "a landscape card", "size": [88.9, 63.5], "field": {"kind": "picture", "box": [0, 0, 1, 0.5]}, "kind": "window", "box": [0, 0, 1, 0.5], "bbox": [0, 0, 500, 1000]},
+    {"what": "a square card", "size": [70, 70], "field": {"kind": "icons", "box": [0.75, 0.05, 0.2, 0.1]}, "kind": "badge", "box": [0.75, 0.05, 0.2, 0.1], "bbox": [50, 750, 150, 950]},
+    {"what": "halves of the grid go up", "size": [70, 70], "field": {"kind": "text", "box": [0.0125, 0.0625, 0.5, 0.25]}, "kind": "plate", "box": [0.0125, 0.0625, 0.5, 0.25], "bbox": [63, 13, 313, 513]},
+    {"what": "past the left edge and the lower one", "size": [70, 70], "field": {"kind": "list", "box": [-0.2, 0.9, 0.5, 0.5]}, "kind": "plate", "box": [0, 0.9, 0.3, 0.1], "bbox": [900, 0, 1000, 300]},
+    {"what": "off the card", "size": [70, 70], "field": {"kind": "text", "box": [2, 2, 1, 1]}, "kind": null},
+    {"what": "no width", "size": [70, 70], "field": {"kind": "text", "box": [0.2, 0.2, 0, 0.1]}, "kind": null},
+    {"what": "no height", "size": [70, 70], "field": {"kind": "text", "box": [0.2, 0.2, 0.1, 0]}, "kind": null},
+    {"what": "a width below zero", "size": [70, 70], "field": {"kind": "text", "box": [0.5, 0.2, -0.3, 0.1]}, "kind": null},
+    {"what": "a quarter turn", "size": [50, 100], "field": {"kind": "text", "rotate": 90, "box": [0.1, 0.45, 0.8, 0.1]}, "kind": "plate", "box": [0.4, 0.3, 0.2, 0.4], "bbox": [300, 400, 700, 600]},
+    {"what": "upside down", "size": [50, 100], "field": {"kind": "text", "rotate": 180, "box": [0.1, 0.45, 0.8, 0.1]}, "kind": "plate", "box": [0.1, 0.45, 0.8, 0.1], "bbox": [450, 100, 550, 900]},
+    {"what": "a shape", "size": [70, 70], "field": {"kind": "shape", "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "a shape as a plate", "size": [70, 70], "field": {"kind": "shape", "frame": "plate", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "a picture as a badge", "size": [70, 70], "field": {"kind": "picture", "fit": "fill", "frame": "badge", "box": [0, 0, 1, 1]}, "kind": "badge", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "a word that is none of the four", "size": [70, 70], "field": {"kind": "statbar", "frame": "Window", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide []", "size": [70, 70], "field": {"kind": "text", "hide": [], "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide {}", "size": [70, 70], "field": {"kind": "text", "hide": {}, "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide ''", "size": [70, 70], "field": {"kind": "text", "hide": "", "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide 0", "size": [70, 70], "field": {"kind": "text", "hide": 0, "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide false", "size": [70, 70], "field": {"kind": "text", "hide": false, "box": [0, 0, 1, 1]}, "kind": "plate", "box": [0, 0, 1, 1], "bbox": [0, 0, 1000, 1000]},
+    {"what": "hide '0'", "size": [70, 70], "field": {"kind": "text", "hide": "0", "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide [0]", "size": [70, 70], "field": {"kind": "text", "hide": [0], "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide {'a': 1}", "size": [70, 70], "field": {"kind": "text", "hide": {"a": 1}, "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide true", "size": [70, 70], "field": {"kind": "text", "hide": true, "box": [0, 0, 1, 1]}, "kind": null},
+    {"what": "hide 1", "size": [70, 70], "field": {"kind": "text", "hide": 1, "box": [0, 0, 1, 1]}, "kind": null}
+  ],
+  "frame_words": [
+    {"words": "  a parchment plate \n", "read": "a parchment plate"},
+    {"words": "a \"parchment\" box\n{with} braces <b>and</b> tags", "read": "a \"parchment\" box\n{with} braces <b>and</b> tags"},
+    {"words": " \t\u00a0\r\n", "read": null},
+    {"words": "", "read": null},
+    {"words": null, "read": null},
+    {"words": 5, "read": null},
+    {"words": ["a plate"], "read": null}
   ]
 }
