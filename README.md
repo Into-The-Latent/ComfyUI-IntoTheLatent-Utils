@@ -654,11 +654,12 @@ files and a sample word set in it:
 - **regular** is the file the role is drawn with.
 - **italic** draws the words in `*italic*`. Without one they are drawn upright, and the card says so.
 - **bold** draws the words in `**bold**` and fields of a heavy weight. Most roles need none: a variable font, the kind with `[wght]` in its
-  name at Google Fonts, is made bolder by itself. A font that has just one weight and no bold file is not drawn bold, and the card says so.
+  name at Google Fonts, is made bolder by itself. A font that has just one weight and no bold file
+  is not drawn bold; for words in `**bold**` the card says so.
 - Words that are bold and italic take the italic file and make it bolder. An italic file with just one weight stays as it is; the card
   says that too.
 
-**+ Add a role** asks for a name. The bin beside a role that no field uses removes it.
+**+ Add a role** asks for a name. The bin beside a role that no field uses removes it, except the last role of a layout.
 
 **Add a font file…** brings in your own `.ttf` and `.otf` files, up to 10 MB each. They then stand under "My fonts" in every list, for all your layouts.
 Web fonts (`.woff2`) and collections (`.ttc`) are not taken, and neither is a file with a percent sign in its name: rename that one. Your fonts are kept in
@@ -666,8 +667,11 @@ Web fonts (`.woff2`) and collections (`.ttc`) are not taken, and neither is a fi
 when you open **Fonts…**. If you use ComfyUI with several users, note that a run always reads the fonts of the user `default`.
 
 **A layout names its fonts, it does not hold them.** When you open a layout whose fonts are not here, a line under the file bar names them,
-with a button to add them. Until then their roles are drawn in EB Garamond, in the draft and in the finished cards, and the report of a run says
-so once. As soon as the files are there, everything is right again.
+with a button to add them. Until then a role without its regular file is drawn in EB Garamond, and a role without its italic or bold
+file as if it had none, in the draft and in the finished cards. The report of a run says so once. As soon as the files are there, everything is
+right again: at once when you add them here, and with the next run when you put them into the folder by hand. A letter that a font does not have
+is an empty box on the finished card, while the draft borrows it from another font: with a decorative or a symbol font, look at the finished card.
+A font that your browser reads and the run cannot is drawn in EB Garamond on the finished cards, and the report names it.
 
 Give a font away with a layout only when its licence allows it. Fonts under the Open Font License, such as those from Google Fonts, may be
 passed on; fonts that came with Windows may not.
@@ -784,7 +788,8 @@ second click, or "Show all cards", shows all again.
   end is muted or bypassed; it looks at that again at every change in the deck, and a run corrects it.
 - **After a run** the finished cards have the last word, and the chip says "checked by the last run". The run's word counts as long as
   the card, the layout, the picture folders and these wires are as the run had them: change one of them, and the draft speaks again until
-  the next run. A font file that is added or replaced does the same. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
+  the next run. A font file that is added or replaced through **Fonts…** does the same, and so
+  does one that a run found changed. A run of an ITL Card Composer that has another layout than this node says nothing about the cards here.
 
 #### Bold, italic, icons and costs
 
