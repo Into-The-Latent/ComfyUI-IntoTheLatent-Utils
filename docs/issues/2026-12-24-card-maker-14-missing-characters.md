@@ -5,7 +5,7 @@ Issue 14 of the milestone [Card Maker](2026-12-22-card-maker-milestone.md). Its 
 ## Problem
 A font holds a limited set of characters. When a card's text uses one the font does not have, the finished card shows the font's sign for "not there" in its place: an empty box, or a gap. Pillow draws that sign and says nothing. The draft in the page looks right all the same, because a browser borrows the character from another font. So the user sees a good draft, runs the deck, and finds boxes on the finished cards.
 
-Own fonts (issue 10) make this common: a decorative font often lacks `ß`, an umlaut, `€` or a dash. The pack's own fonts lack things too: none has `♥`, `★` or `✓`, and Cinzel and Bebas Neue have no Cyrillic. An emoji typed on a phone keyboard brings an unseen character with it (U+FE0F) that no text font has.
+Own fonts (issue 10) make this common: a decorative font often lacks `ß`, an umlaut, `€` or a dash. The pack's own fonts lack things too: of `♥`, `★` and `✓` only Inter has them, and Cinzel and Bebas Neue have no Cyrillic. An emoji typed on a phone keyboard brings an unseen character with it (U+FE0F) that no text font has.
 
 The owner on 2026-12-24, asked whether this should be built as a part 14: "okay".
 
@@ -23,9 +23,9 @@ The owner on 2026-12-24, asked whether this should be built as a part 14: "okay"
 ### What counts as "the font does not have it"
 - What the finished card shows decides. The run draws with Pillow, and Pillow draws the "not there" sign for every character the font's table of characters does not hold, also for unseen ones.
 - Both languages read that table from the bytes of the font file, by the same rule. The page then says what the run will say, although its own drawing borrows the character.
-- A font without a table for Unicode (Wingdings, Webdings, Symbol) draws no character of a text at all: every character of the text is named.
+- A TrueType symbol font (Wingdings, Webdings, Symbol: a table for symbols and none for Unicode) draws no character of a text at all: every character of the text is named. Any other font without a table for Unicode can still draw, by the names of its glyphs; of such a font nothing is said.
 - Where the table cannot be read (a form that is not known, a file that is cut), nothing is said. A warning that is wrong would be worse than none.
-- Only text that is drawn is looked at: what is cut off because it is too long, and the name of an icon in braces, is not.
+- Only text that is handed to the drawing is looked at: what lies behind the 4,000 characters a field shows, and the name of an icon in braces, is not. Lines that are drawn below or beside their box are looked at: such a card says "too long for its box" anyway, and the character shows as soon as the text fits.
 - The number in a cost disc is text too, in the first role of the layout.
 
 ### What stays

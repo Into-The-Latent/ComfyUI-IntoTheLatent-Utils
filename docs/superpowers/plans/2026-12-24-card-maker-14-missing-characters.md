@@ -30,7 +30,7 @@ What the prototype showed (2026-12-24, Pillow 12.3.0, the system Python and Comf
 - **Python and JavaScript agree** on all 330 files and on 9,045 broken, cut and hand-made tables; neither raised an error. The slowest file took 38 ms in Python (a CJK font of 16 MB) and 8 ms in JavaScript.
 - **Pillow draws the "not there" sign for every character a font's table lacks,** also for unseen ones: U+FE0F and U+200D add the width of a box in Cinzel. (Measured without Pillow's shaping library, which Windows does not have. See "Known and left".)
 - **A font with only a table for symbols draws no character of a text.** Wingdings, Webdings, Symbol and seven more on this PC: Pillow draws all 94 ASCII characters as "not there".
-- **No starter warns.** No text of the six starters and five sample decks uses a character its fonts lack. The pack's fonts all have `ä ö ü ß € — · × ½`; none has `♥ ★ ✓`; Cinzel and Bebas Neue have no Cyrillic.
+- **No starter warns.** No text of the six starters and five sample decks uses a character its fonts lack. The pack's fonts all have `ä ö ü ß € — · × ½`; of `♥ ★ ✓` only Inter has them (the first text of this plan said none: wrong); Cinzel and Bebas Neue have no Cyrillic.
 - **A tab in a text block reaches Pillow** and is drawn as a box today, while the page shows a blank. One-line fields never hand on a tab.
 
 ## Global Constraints
@@ -267,3 +267,66 @@ Drawing a missing character with another font, in the run or as a box in the dra
 - **Pillow with its shaping library** (the wheels for Linux and macOS have it, Windows has not): there unseen characters such as U+FE0F and U+200D are not drawn at all, so the warning names a character that leaves no box on such a system. The text of a card can also be a little wider or narrower there than on Windows, as before this plan.
 - **The draft does not show the box.** It shows the borrowed character and the sentence. Where the borrowed character is wider than the font's box, the draft can break a line at another place than the card; the finished card is right, as the README says.
 - **A font whose glyph for a character is empty** counts as having it (one font of 330 on the owner's PC, for two ligatures).
+
+---
+
+### Task 5: What the review of pull request #46 found
+
+A fresh review (2026-12-24): the thirteen decisions built as written, Python and JavaScript the same on 94,820 font blobs and 108,000 other inputs, 960 cards without a missing character the same pixels and warnings as before, and of 362,526 characters in 329 fonts none said to be missing that Pillow draws. It found one rule of this plan that is wrong for a kind of font, one list that is too short, and nine breaks no test noticed. Everything below is decided. Same branch, same pull request.
+
+**What the session's own tests added** (`...\proto\p14\tables.py`, fonts made with fontTools from Bebas Neue and from an `.otf` of the PC, 22 files, kept as `...\proto\p14\made\ttf-*.ttf`):
+
+| The font has | Pillow draws |
+|---|---|
+| TrueType, only a table for symbols (3,0), with or without glyph names | nothing |
+| OpenType (`OTTO`), only (3,0), or only the old Mac's (1,0), or both | every letter, by the names of its glyphs |
+| (0,4) and (0,6) | with (0,4) |
+| (0,6) and (3,1); (0,3) and (3,1) | with (3,1) |
+| (0,3) and (0,6) | with (0,6) |
+| (3,1) and (3,10); (0,4) and (3,10) | with (3,10) |
+| two tables of the kind (3,1) | with the last |
+
+The prototype (`chars.py`, `chars.mjs`, `say.py`, `say.mjs`, `cases14.py`, `cases14.json`) is corrected and run again: the same as fontTools on 330 fonts, 6 of 69,884 characters other than Pillow (the one font with empty glyphs), Python and JavaScript the same on 330 fonts and 9,045 broken tables, right or silent on all 22 made fonts.
+
+**Files:**
+- Modify: `nodes/card_core.py`, `web/js/card_core.js`, `tests/card_cases.json`, `README.md`
+- Test: `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/js/card_core.check.mjs`
+
+#### Part A: a font without a table for Unicode (the fault)
+
+Decision 2 said: tables of characters but none for Unicode means the font draws no text. That is true of a TrueType font with a table for symbols, and false of others: FreeType reads such a font's characters from the names of its glyphs. An `.otf` with only a symbol table drew "EMBER 12" cleanly while the draft and the run said it had none of these characters.
+
+- [ ] **A1. `font_chars` gives `[]` only for a font that has no table for Unicode, has a table (3,0), and does not begin with `OTTO`.** In every other case without a table for Unicode it gives `None`: nothing is said. The glyph names are not read.
+- [ ] **A2. The order of the tables is FreeType's:** (3,10), (0,4), (3,1), (0,6), (0,3), (0,2), (0,1), (0,0); and of two tables of one kind the last counts.
+- [ ] **A3.** Take both from the corrected prototype (`chars.py`: `_TABLES`, `_SYMBOLS`, the two changed places in `font_chars`; `chars.mjs` the same), and replace the key `font_chars` of `tests/card_cases.json` by the one of the new `cases14.json` (56 cases; 13 are new or changed: the three "not known" where it said "no character", the symbol table with the old Mac's, the symbol table in an OpenType and in an Apple TrueType font, five on the order, (0,0) alone, two of one kind, and form 4 with a listed glyph 0 and a number to add).
+- [ ] **A4. A test with real bytes** in `tests/test_card_draw.py`: `...\proto\p14\made\` is not in the repository, so make the fonts in the test from the pack's Bebas Neue by changing bytes, without fontTools: copy the font, find its `cmap` table with `core._font_table`, and write the platform and the encoding of its records. Every record set to (3,0): `font_chars` is `[]`, Pillow draws `A` to `Z` as "not there", and a card in that font names its characters. The OpenType case stays with the shared cases alone: a font with CFF outlines cannot be made by changing bytes of a TrueType one. Say so in a comment.
+
+#### Part B: characters that are named by their number
+
+- [ ] `_UNSEEN` / `UNSEEN` get the range 20D0–20FF (combining marks for symbols: the keycap U+20E3 of `3️⃣` sat on the quotation mark). Replace the key `char_names` of the cases by the new one (53 names).
+
+#### Part C: the breaks no test noticed
+
+- [ ] `tests/test_card_draw.py`: the weight of a one-line field reaches the check. A role with Inter as regular and a bold file of Cinzel bytes: a field of the kind `text` with weight 700 and the text `Ж` names the bold file; the label of a stat bar (it is set at weight 700) with `Ж` names it; the second column of a list row names it. Break `cell` so that it hands on no weight, and see all three fail.
+- [ ] The order of (0,4) and (0,6), (0,0) alone, two of one kind, and form 4 with a listed glyph 0 are in the new cases (A3). Break each once in both languages.
+
+#### Part D: README
+
+- [ ] In "Your own fonts", after the sentence that the draft borrows a character from another font, add: "With a symbol font such as Wingdings the draft shows the font's own signs, and the finished card boxes: look at the finished card."
+
+#### Part E: checks
+
+- [ ] `python -m pytest -q`, the nine files of `tests/js`, the run in ComfyUI's environment.
+- [ ] The 594 cards of your pixel check: still the same pixels and warnings as `e4a28e9`.
+- [ ] In the browser, without a window, both node designs: the Wingdings step and the heart step of the issue again; and an `.otf` of `C:\Windows\Fonts` as an own font with a text it has: no warning, in the draft and in the run.
+
+#### Known and left, in addition to the list at the end of this plan
+
+- **Text that is drawn below or beside its box is looked at** (the issue says so now). Such a card also says "too long for its box".
+- **The draft and the run can word one sentence differently** when the plain words' font has no blank, a piece of the line is wider than its box at the smallest size, and a blank follows it: the run drops that blank at the start of the next line and the draft names it (`U+0020`, a count that is one higher, or one sentence more). Such a card says "too long for its box". 3 of 5,419 sentences of random cards.
+- **A font without a table for Unicode that is no TrueType symbol font** says nothing, also when it draws boxes: its glyph names are not read.
+- **Combining marks outside 0300–036F and 20D0–20FF** (Hebrew, Arabic, Thai) are named in quotes and sit on the quotation mark.
+- **A damaged font** (glyph numbers beyond its count, a form 4 table broken by hand) can give a wrong word either way.
+- **Older than this plan:** a role whose name is a number (`"1"`) stands first in the page and where it was written in the run, so the font of a cost disc, and its sentence, can differ between draft and card. A role can be given such a name in "Fonts…".
+- **The page's part has no test in the repository** (`card_ui.js`, `card_draw.js`): seven breaks there went unnoticed. It is driven by browser scripts outside the repository, as in every part.
+- **Reading the largest table one can build** (13 MB, form 12) takes 1.8 s in Python, once per run.
