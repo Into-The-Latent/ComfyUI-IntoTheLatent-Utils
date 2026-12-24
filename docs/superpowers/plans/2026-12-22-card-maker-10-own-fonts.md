@@ -382,3 +382,133 @@ gh auth switch --user Into-The-Latent
 git push -u origin feature/card-own-fonts
 gh pr create --base feature/card-maker --title "Card Layout: your own fonts" --body-file <a file with the report>
 ```
+
+---
+
+### Task 5: What the review of pull request #44 found
+
+A fresh review (2026-12-24) found the eight decisions fulfilled, Python and JavaScript the same on 256,000 inputs, the cards with the
+pack's fonts unchanged in 144 pictures, and no hostile name that got through. It found one fault that stops a run, five places where
+the page and the run say different things, five README sentences that are not true, and 14 of 45 deliberate breaks that no test
+notices. Everything below is decided. Same branch, same pull request.
+
+**Files:**
+- Modify: `nodes/card_draw.py`, `nodes/card_core.py`, `web/js/card_core.js`, `web/js/card_ui.js`, `web/js/card_layout.js`,
+  `web/js/card_deckbuilder.js`, `web/js/card_composer.js`, `README.md`
+- Test: `tests/card_cases.json`, `tests/test_card_core.py`, `tests/test_card_draw.py`, `tests/test_card_nodes.py`,
+  `tests/js/card_core.check.mjs`
+
+#### Part A: a font that opens and cannot draw (the fault)
+
+`C:\Windows\Fonts\monbaiti.ttf` opens with `ImageFont.truetype` and then raises `OSError: invalid reference` at every size in
+`getlength`, `getmask` and `draw.text`. It is one of 325 font files of the owner's PC (prototype
+`...\11_milestone\drafts\proto\p10\probe.py`; both Pillows, 12.3.0). The run of a layout that names it ended with the two words
+`invalid reference`.
+
+- [ ] **A1. `Fonts._axes` tries the font, not only opens it.** After `ImageFont.truetype(path, 20)` it calls `getlength("Ag0")` and
+  `getmask("Ag0")` on it. An `OSError` there is the same as one at opening: the file is "no font that can be read", the note of
+  decision 3 says so, and the role falls back as for a file that is no font. The probe string is a constant `_FONT_PROBE = "Ag0"`.
+  It costs half a millisecond per file and is done once per file and run.
+- [ ] **A2. A net under the drawing.** In `_Card.draw_field`, for a field whose kind is in `WORD_KINDS`, an `OSError` out of
+  `draw_<kind>` becomes a warning of the kind `font` with the message
+  `its text cannot be drawn with the font of this field, so the field is left empty`, and the field is left out. The card and the run
+  go on. Pictures do not come this way: `Pictures` has its own words for a file that cannot be read; check that by reading, and
+  keep the net away from the picture kinds. The page has no twin for this sentence (a canvas does not fail on a glyph); that is the
+  one place where a run can say a thing the draft does not.
+- [ ] **A3. Tests** in `tests/test_card_draw.py`: a font whose `getlength` raises `OSError` (monkeypatch `ImageFont.truetype` for one
+  path to give an object that opens and then raises) is in `notes` as `is no font that can be read`, its role draws with the fallback,
+  and `render_card` gives a card; an `OSError` raised inside the drawing of one text field (monkeypatch `Fonts.run_font`) gives the
+  warning above once, and the other fields of the card are drawn. A third test that takes the real `monbaiti.ttf` and skips where the
+  file is not there, as the other skipped tests do.
+
+#### Part B: where the page and the run disagreed
+
+- [ ] **B1. A font put into the folder by hand, or taken out of it, is seen by the page at the end of the next run.** Until now the
+  Layout node said "not installed" and the Deckbuilder "1 font missing" beside "checked by the last run", until "Fonts…" was opened.
+  `web/js/card_ui.js` exports `lookForFonts()`: it lists the folder now, without regard to `LIST_REST`, and a change goes to the
+  followers as any other (it is `listFonts()` with its errors caught and written to the console). `web/js/card_composer.js` calls it
+  in its `onRun` when the report has a note or when the page counts a font as missing (an exported `isFontMissing()` of
+  `card_ui.js`: whether the newest `loadFonts` of any layout gave a `missing` entry). One request per run at most.
+- [ ] **B2. A run that was under way when a font changed has no word.** `fontsChanged` of the Deckbuilder clears what the runs said;
+  the report of the run that was drawing with the old file arrived afterwards and was taken. The Deckbuilder keeps a flag that
+  `fontsChanged` sets and the api event `execution_start` clears, and `takeRun` drops a report that arrives while it is set. A run
+  that begins after the change reads the folder anew, so its report counts. Look whether the Print Sheet's page keeps a word of a
+  run in the same way; if it does, the same rule there.
+- [ ] **B3. A font that could not be fetched once is tried again when "Fonts…" is opened,** not only after five seconds at the next
+  loading: opening the panel forgets every entry of `loaded` that has a `lostAt`, then reads the fonts again.
+- [ ] **B4. The list of a file that cannot be read names it once.** `showFiles` of `web/js/card_layout.js` put the name in front of
+  the list although the list held it: add it only when the list does not hold it.
+- [ ] **B5. A file of the user's folder that has the name of a pack font, in any case of the letters A to Z, is not listed,** in the
+  run (`Fonts.__init__`: a file of a later folder whose name equals one of `core.PACK_FONTS` that way is left out) and on the page
+  (`listFonts` drops it). The pack's file is then the one both draw with. Until now the run took the user's `cinzel[wght].ttf` and
+  the page the pack's.
+- [ ] **B6. Storing looks for the same name first, then for the name without regard to case.** `web/js/card_core.js` gets two plain
+  functions, JavaScript only (nothing in Python stores a font), and `storeFont` uses them:
+  - `fontRefusal(name, size)`: the sentence of `storeFont` for a name that is no font file name, for a name of the pack, and for a
+    size over 10 MB, else `""`. The three sentences stay word for word; the limit moves to `card_core.js` as `MOST_FONT_MB`.
+  - `sameFont(names, name)`: the entry of `names` that is `name`, else the first that is `name` without regard to the case of A to Z,
+    else `""`. On Linux `my.ttf` beside `My.ttf` then overwrites `my.ttf`.
+  Checks for both in `tests/js/card_core.check.mjs`: each sentence, 10 MB exactly is taken and one byte more is not, the exact name
+  wins over the other case.
+- [ ] **B7. Tests for B5** in `tests/test_card_draw.py`: a user folder with `cinzel[wght].ttf` (the bytes of Bebas Neue) and a layout
+  that names it: the path that is opened is the pack's.
+
+#### Part C: the tests that noticed too little
+
+Each line is a break the reviewer made that no test saw. One test or shared case each; break the code once to see the test fail.
+
+- [ ] `tests/card_cases.json`, `font_names`: a name with U+001F in it is no font file name. `font_axes`: bytes with 64 axes give 64
+  tags, with 65 `None`.
+- [ ] `tests/test_card_draw.py`:
+  - with `budget=0` the `Fonts` keeps `LEAST_FONTS` sizes and no more, and `_kept` is the sum of the files behind what is kept, after
+    200 requests of changing sizes;
+  - a static font asked for at the weights 400 and 700 is one entry of the cache, a variable one two;
+  - a role name and a file name with U+2028 and with a line feed give notes of one line each;
+  - a font file deleted after the `Fonts` was made: `get` raises `ValueError` with `The font file "<name>" cannot be read any more.`;
+  - a role with a bold file: the weight 600 draws with the bold file, 599 with the regular one;
+  - a field of the kind `text` (one line) with `**bold**` in a static font without a bold file has the sentence of decision 4 once.
+- [ ] `tests/test_card_nodes.py`: a font file replaced by one of the same size with another modification time gives another
+  fingerprint.
+
+#### Part D: README, section "Your own fonts" and the Deckbuilder part
+
+Replace the sentences; keep the rest.
+
+- [ ] "A font that has just one weight and no bold file is not drawn bold, and the card says so." becomes "A font that has just one
+  weight and no bold file is not drawn bold; for words in `**bold**` the card says so."
+- [ ] "Until then their roles are drawn in EB Garamond, in the draft and in the finished cards, and the report of a run says so once."
+  becomes "Until then a role without its regular file is drawn in EB Garamond, and a role without its italic or bold file as if it
+  had none, in the draft and in the finished cards. The report of a run says so once."
+- [ ] "As soon as the files are there, everything is right again." becomes "As soon as the files are there, everything is right again:
+  at once when you add them here, and with the next run when you put them into the folder by hand."
+- [ ] "The bin beside a role that no field uses removes it." gets ", except the last role of a layout."
+- [ ] In the Deckbuilder part, "A font file that is added or replaced does the same." becomes "A font file that is added or replaced
+  through **Fonts…** does the same, and so does one that a run found changed."
+- [ ] Two new sentences at the end of the paragraph that begins "**A layout names its fonts**":
+  "A letter that a font does not have is an empty box on the finished card, while the draft borrows it from another font: with a
+  decorative or a symbol font, look at the finished card. A font that your browser reads and the run cannot is drawn in EB Garamond
+  on the finished cards, and the report names it."
+
+#### Part E: checks, in the browser without a window and in both node designs
+
+- [ ] `monbaiti.ttf` as `title` (it is on this PC; copy it, do not move it): the run ends well, its report begins with the note, the
+  cards are there.
+- [ ] B1: a missing font copied into the folder by hand, then one run: the line of the Layout node and the chip of the Deckbuilder
+  are gone without "Fonts…" opened. The other way round (a file removed by hand, one run): the line and the chip come.
+- [ ] B2: a font stored while a run of 60 cards is under way: after the run the chip does not say "checked by the last run"; after a
+  second run it does.
+- [ ] B3 and B4: a font whose request is made to fail once (route it in the test) is drawn right after "Fonts…" was opened; a file
+  that cannot be read stands once in its list.
+- [ ] The four issue steps again, and the 126 cards of the pack's fonts are still the same pixels.
+- [ ] `python -m pytest -q`, the nine files of `tests/js`, and the run in ComfyUI's environment.
+
+#### Known and left
+
+- A letter the font does not have: the draft and the finished card differ and neither says so (README sentence above). To say it,
+  both languages would have to read the font's table of characters; that is a part of its own, for the owner to decide.
+- A font the browser reads and Pillow does not: the page shows it, the run names it.
+- A font replaced during a run: sizes opened after it come from the new file, so one run can mix both; the run after it is right.
+- A font deleted during a run stops it with `The font file "<name>" cannot be read any more.`
+- Three fast replacements of one file can leave a `FontFace` behind (read in the code, not seen in 12 tries).
+- No check in the repo runs the page's loading, storing and panel; they are driven by browser scripts outside the repo.
+- Not tried: Firefox, Safari, Linux, macOS, a disk that tells capitals apart, ComfyUI with several users, 5,000 cards in one run.
