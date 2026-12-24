@@ -322,6 +322,9 @@ def read_layout(raw):
     """
     data = _load_json(raw, "The card layout") if isinstance(raw, str) else copy.deepcopy(raw)
     if not isinstance(data, dict) or data.get("format") != LAYOUT_FORMAT:
+        if isinstance(data, dict) and "compositional_deconstruction" in data:
+            raise ValueError('This is not a card layout but the boxes of a frame (the output "frame_boxes" of ITL Card Layout): '
+                             'a card layout comes from its output "layout".')
         raise ValueError(f'This is not a card layout: a layout file says "format": "{LAYOUT_FORMAT}".')
     _check_version(data, "The card layout")
     fields = data.get("fields")

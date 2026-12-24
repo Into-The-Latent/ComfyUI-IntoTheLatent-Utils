@@ -106,6 +106,13 @@ def test_the_size_of_the_sketch():
     assert F.sketch_size(layout_of({"kind": "shape", "box": [0, 0, 1, 1]}, (2000, 0.5))) == (1568, 64)
 
 
+def test_the_boxes_of_a_frame_are_no_layout():
+    with pytest.raises(ValueError, match='^This is not a card layout but the boxes of a frame .*its output "layout"\\.$'):
+        C.read_layout(F.frame_boxes(layout("creature-duel")))
+    with_the_key = {**layout("creature-duel"), "compositional_deconstruction": {}}
+    assert C.read_layout(with_the_key)["compositional_deconstruction"] == {}            # a layout may have any key
+
+
 def test_the_caption_reads_back_as_the_same_boxes():
     lay = layout("creature-duel")
     lay["frameWords"] = "an ornate fantasy card frame, ember red and gold"

@@ -217,36 +217,55 @@ injectStyle("itl-card-deck-style", `
 `);
 
 // ---------- the nodes around a Deckbuilder ----------
-/** The node wired into an input, or null. */
-function sourceOf(node, inputName) {
+/** What is wired into an input: { source, slot }, a node and which of its outputs, or null. */
+function wireOf(node, inputName) {
   const link = node.inputs?.find((i) => i.name === inputName)?.link;
   if (link == null) return null;
   const { graph } = node, { links } = graph ?? {}, found = links?.get ? links.get(link) : links?.[link];
-  return (found && graph.getNodeById(found.origin_id)) ?? null;
+  const source = found && graph.getNodeById(found.origin_id);
+  return source ? { source, slot: Number(found.origin_slot) } : null;
 }
+
+/** The node wired into an input, or null. */
+const sourceOf = (node, inputName) => wireOf(node, inputName)?.source ?? null;
 
 const isOfType = (node, id) => node?.type === id || node?.comfyClass === id;
 
-/** The ITL Card Layout node wired into `layout`, or null. */
+// Only the first output of an ITL Card Layout is a layout: `frame_boxes` is a text too, and can be wired in by mistake.
+const isLayoutWire = (wire) => isOfType(wire?.source, LAYOUT_ID) && wire.slot === 0;
+
+/** The ITL Card Layout node whose layout is wired into `layout`, or null. */
 export function upstreamLayoutNode(node) {
-  const source = sourceOf(node, "layout");
-  return isOfType(source, LAYOUT_ID) ? source : null;
+  const wire = wireOf(node, "layout");
+  return isLayoutWire(wire) ? wire.source : null;
 }
 
 /** The layout object of the ITL Card Layout wired into "layout", or null: none is wired, or it cannot be read now. */
 export const upstreamLayout = (node) => upstreamLayoutNode(node)?._cardLayout ?? null;
 
-/** The node wired into an input, or null. Reroutes are passed by: it is the one behind them. */
-export function sourceBehind(node, inputName) {
-  let source = sourceOf(node, inputName);
+// What is wired into an input, as wireOf gives it. Reroutes are passed by: it is what comes from behind them.
+function wireBehind(node, inputName) {
+  let wire = wireOf(node, inputName);
   const seen = new Set();
-  while (source && /reroute/i.test(source.type) && source.inputs?.length === 1) {
-    if (seen.has(source)) return null;
-    seen.add(source);
-    source = sourceOf(source, source.inputs[0].name);
+  while (wire && /reroute/i.test(wire.source.type) && wire.source.inputs?.length === 1) {
+    if (seen.has(wire.source)) return null;
+    seen.add(wire.source);
+    wire = wireOf(wire.source, wire.source.inputs[0].name);
   }
-  return source;
+  return wire;
 }
+
+/** The node wired into an input, or null. Reroutes are passed by: it is the one behind them. */
+export const sourceBehind = (node, inputName) => wireBehind(node, inputName)?.source ?? null;
+
+/** The name of the output of an ITL Card Layout that is wired into `layout` and is none, also through reroutes; "" when all is well. */
+export function wrongLayoutWire(node) {
+  const wire = wireBehind(node, "layout");
+  return isOfType(wire?.source, LAYOUT_ID) && !isLayoutWire(wire) ? wire.source.outputs?.[wire.slot]?.name ?? "another one" : "";
+}
+
+/** What the page says of such a wire. */
+export const saidOfWrongWire = (output) => `"layout" is wired to the output ${output}: take the output layout`;
 
 /** The node of a type that is wired into an input, also through reroutes, or null. */
 function sourceOfType(node, inputName, id) {
@@ -258,7 +277,7 @@ function sourceOfType(node, inputName, id) {
 export const deckbuilderOf = (node) => sourceOfType(node, "deck", NODE_ID);
 
 /** The Layout and the Composer wired into an ITL Card Print Sheet, also through reroutes: { layoutNode, composer }, each of them or null. */
-export const sheetSources = (node) => ({ layoutNode: sourceOfType(node, "layout", LAYOUT_ID), composer: sourceOfType(node, "cards", COMPOSER_ID) });
+export const sheetSources = (node) => ({ layoutNode: wrongLayoutWire(node) ? null : sourceOfType(node, "layout", LAYOUT_ID), composer: sourceOfType(node, "cards", COMPOSER_ID) });
 
 /**
  * The Deckbuilders that count an ITL Card Composer among those that make their deck (composersBehind): the deck may come through other
@@ -977,6 +996,7 @@ class DeckEditor {
     if (!isShown) {
       if (layout) this.noLayout.replaceChildren("There is no card to show.");
       else if (upstreamLayoutNode(this.node)) this.noLayout.replaceChildren("The wired layout cannot be read now.");
+      else if (wrongLayoutWire(this.node)) this.noLayout.replaceChildren(saidOfWrongWire(wrongLayoutWire(this.node)));
       else this.noLayout.replaceChildren("Wire an ITL Card Layout into ", el("code", "", "layout"), " to see the card.");
       return;
     }
@@ -1181,9 +1201,9 @@ class DeckEditor {
   drawCheck() {
     const { counts, cards } = this, layout = upstreamLayout(this.node), chips = [];
     const add = (id, words, look, title = "") => chips.push({ id, words, look, title });
-    const number = layout?.fields.length;
+    const number = layout?.fields.length, wrongWire = wrongLayoutWire(this.node);
     if (number) add("layout", `\u2713 Layout: ${shortened(this.layoutFile() || "not saved yet")}, ${counted(number, "field")}`, "good");
-    else add("layout", `\u26a0 ${layout ? "The layout has no fields yet" : upstreamLayoutNode(this.node) ? "The wired layout cannot be read" : "No layout is wired in"}`, "warn");
+    else add("layout", `\u26a0 ${layout ? "The layout has no fields yet" : upstreamLayoutNode(this.node) ? "The wired layout cannot be read" : wrongWire ? saidOfWrongWire(wrongWire) : "No layout is wired in"}`, "warn");
     // While a check runs: what it has found so far. That all is well can only be said at its end.
     const { progress } = this, isBusy = progress !== null, seen = isBusy ? C.checkCounts(cards.slice(0, progress).map((card) => this.reasonsOf(card) ?? [])) : counts;
     const say = (id, good, bad, end = "") => {

@@ -335,6 +335,10 @@ export function readLayout(raw) {
   return guarded(() => {
     const data = typeof raw === "string" ? loadJson(raw, "The card layout") : structuredClone(raw);
     if (!isDict(data) || own(data, "format") !== LAYOUT_FORMAT) {
+      if (isDict(data) && Object.hasOwn(data, "compositional_deconstruction")) {
+        throw new Refused('This is not a card layout but the boxes of a frame (the output "frame_boxes" of ITL Card Layout): '
+          + 'a card layout comes from its output "layout".');
+      }
       throw new Refused(`This is not a card layout: a layout file says "format": "${LAYOUT_FORMAT}".`);
     }
     checkVersion(data, "The card layout");

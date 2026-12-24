@@ -85,6 +85,12 @@ t("the size of the sketch", () => {
   }
 });
 
+t("the boxes of a frame are no layout", () => {
+  const lay = layout("creature-duel");
+  assert.match(C.readLayout(F.frameBoxes(lay)).error, /^This is not a card layout but the boxes of a frame .*its output "layout"\.$/);
+  assert.ok(C.readLayout({ ...lay, compositional_deconstruction: {} }).ok);              // a layout may have any key
+});
+
 t("the caption reads back as the same boxes: what the button sends is what frame_boxes holds", () => {
   const lay = layout("creature-duel");
   lay.frameWords = "an ornate fantasy card frame, ember red and gold";

@@ -15,7 +15,7 @@
 import { chainCallback } from "./utility.js";
 import * as C from "./card_core.js";
 import { addFittingWidget, addSupportBar, keepUnderPreview, onRunOf, scrollingList } from "./card_composer.js";
-import { deckbuilderOf, isAsleep, keepStep, memory, runAlone, serverNames, sheetSources, sourceBehind } from "./card_deckbuilder.js";
+import { deckbuilderOf, isAsleep, keepStep, memory, runAlone, saidOfWrongWire, serverNames, sheetSources, sourceBehind, wrongLayoutWire } from "./card_deckbuilder.js";
 import { el, injectStyle, statusLine } from "./card_ui.js";
 import { downstreamNodes, flowOf, isRoot } from "./ideogram4_prompt_builder.js";
 const { app } = window.comfyAPI.app;
@@ -77,7 +77,8 @@ function picturesFor(composer) {
  * numbers of the pictures that come into `cards`, or null when they are not known. `deck` are the cards of the deck wired into the node, or
  * null. `cards` of the plan is what lies on the sheets: the numbers of the cards, or null.
  */
-function planOf({ size, wrong, made, deck, hasBleed, hasBack, isLayoutLinked, values: v }) {
+function planOf({ size, wrong, made, deck, hasBleed, hasBack, isLayoutLinked, wrongWire, values: v }) {
+  if (wrongWire) return { missing: `${saidOfWrongWire(wrongWire)}.` };
   if (!size) {
     return { missing: isLayoutLinked ? "The layout behind this wire cannot be seen from here, so there is no sketch. A run works all the same."
       : "Wire the ITL Card Layout into layout to see a page here." };
@@ -243,7 +244,7 @@ class Sketch {
     const unseen = reason || (isDeckHidden ? "the deck wired into this node cannot be seen from here" : "");
     const isEdgeWired = isLinked(composer, "edge");
     const from = { size: layoutNode?._cardLayout?.size ?? null, wrong, made: unseen ? null : made, reason: unseen, isEdgeWired, isDeckHidden,
-      hasBleed: !isEdgeWired && widgetOf(composer, "edge")?.value === WITH_BLEED, hasBack: isThere("back") && !isPassed("back"), isLayoutLinked: isLinked(node, "layout"), values,
+      hasBleed: !isEdgeWired && widgetOf(composer, "edge")?.value === WITH_BLEED, hasBack: isThere("back") && !isPassed("back"), isLayoutLinked: isLinked(node, "layout"), wrongWire: wrongLayoutWire(node), values,
       linked: [...INPUTS, "card_file_name"].filter((name) => isLinked(node, name)), deckName: deck?.name ?? "" };
     const copies = deck?.cards.map((card) => C.cellText(card, "copies")) ?? null, look = JSON.stringify([from, copies]);
     if (look === this.look) return;
